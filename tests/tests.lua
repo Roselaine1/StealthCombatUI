@@ -668,10 +668,49 @@ for i = 1, 4 do clock = 61245 + i; tick(0.3) end
 ok(equipped[13] == myTrinket, "stopped for a few seconds: your own gear")
 S.running.items = {}
 GetUnitSpeed = nil
+-- === Argent Dawn set: the Argent Dawn Commission in the Plaguelands ===
+local argent = L(12846)
+local function Copy(tbl) local c = {} for k, v in pairs(tbl) do c[k] = v end return c end
+local savedBags, savedEquipped, savedOriginals = Copy(bagLinks), Copy(equipped), Copy(ns.charDB.wardrobe.originals)
+local zone, instanceID = "Elwynn Forest", 0
+local oldZoneText, oldInstance = GetRealZoneText, GetInstanceInfo
+GetRealZoneText = function() return zone end
+GetInstanceInfo = function() return zone, "none", 0, "", 0, 0, false, instanceID end
+equipped[13] = myTrinket
+bagLinks = { [2] = argent }
+ns.charDB.wardrobe.argentAdded = nil
+fire("BAG_UPDATE_DELAYED"); runTimers()
+ok(S.argent and (S.argent.items[13] == argent or S.argent.items[14] == argent), "the Argent Dawn Commission is added to its set by itself")
+for i = 1, 3 do clock = 61300 + i; tick(0.3) end
+ok(equipped[13] == myTrinket, "outside the Plaguelands: your own trinket")
+zone = "Western Plaguelands"; fire("ZONE_CHANGED_NEW_AREA")
+for i = 1, 3 do clock = 61310 + i; tick(0.3) end
+ok(equipped[13] == argent or equipped[14] == argent, "in Western Plaguelands: the Argent Dawn Commission goes on")
+zone = "Elwynn Forest"; fire("ZONE_CHANGED_NEW_AREA")
+for i = 1, 3 do clock = 61320 + i; tick(0.3) end
+ok(equipped[13] == myTrinket and equipped[14] ~= argent, "leaving: your own trinket back")
+zone, instanceID = "Stratholme", 329; fire("ZONE_CHANGED_NEW_AREA")
+for i = 1, 3 do clock = 61330 + i; tick(0.3) end
+ok(equipped[13] == argent or equipped[14] == argent, "in Stratholme too")
+bagLinks[3] = carrot
+ns.WardrobeAdd("travel", carrot)
+local carrotSlot = S.travel.items[13] == carrot and 13 or 14
+S.argent.items = { [carrotSlot] = argent }
+mounted = true
+for i = 1, 3 do clock = 61340 + i; tick(0.3) end
+ok(equipped[carrotSlot] == carrot, "riding: your Travel set's trinket comes first")
+mounted = false
+for i = 1, 3 do clock = 61350 + i; tick(0.3) end
+ok(equipped[carrotSlot] == argent, "off the mount: the Argent Dawn Commission again")
+zone, instanceID = "Elwynn Forest", 0; fire("ZONE_CHANGED_NEW_AREA")
+for i = 1, 3 do clock = 61360 + i; tick(0.3) end
+S.argent.items = {}; S.travel.items = {}
+GetRealZoneText, GetInstanceInfo = oldZoneText, oldInstance
+bagLinks, equipped, ns.charDB.wardrobe.originals = savedBags, savedEquipped, savedOriginals
 -- === Wardrobe window ===
 ns.WardrobeAdd("travel", carrot)
 swimming = true
-clock = 61300; tick(0.3); clock = 61302
+clock = 61400; tick(0.3); clock = 61402
 ns.ToggleWardrobe()
 ok(SCUI_Wardrobe and SCUI_Wardrobe.shown, "window opens")
 tick(0.3)

@@ -44,6 +44,9 @@ local SETS = {
       tip = "Stays off while hostile enemies are on screen (with enemy nameplates on) and for 10 seconds after a fight, and comes off when you stop or target an enemy, so you fight in your own gear. Armor can't change mid-fight; weapons can, so yours go straight back." },
     { key = "travel",     name = "Travel",     icon = "Interface\\Icons\\Ability_Mount_RidingHorse",
       hint = "While mounted" },
+    { key = "argent",     name = "Argent Dawn", icon = "Interface\\Icons\\INV_Jewelry_Talisman_07",
+      hint = "Plaguelands, Scholomance, Stratholme, Naxxramas",
+      tip = "Scourgestones only drop while you wear the Argent Dawn Commission. Your Argent Dawn Commission is added here by itself when it's in your bags. While you ride, your Travel set still comes first." },
 }
 local SET_BY_KEY = {}
 for i, s in ipairs(SETS) do s.priority = i; SET_BY_KEY[s.key] = s end
@@ -184,6 +187,31 @@ local function EnemiesNear()
     return enemiesNear
 end
 
+-- Where Scourgestones drop: the Plaguelands and the Scourge's dungeons and raid. Checked by
+-- map and instance number, with the zone's name as a fallback.
+local SCOURGE_MAPS = { [1422] = true, [1423] = true }              -- Western, Eastern Plaguelands
+local SCOURGE_INSTANCES = { [289] = true, [329] = true, [533] = true } -- Scholomance, Stratholme, Naxxramas
+local SCOURGE_NAMES = { ["western plaguelands"] = true, ["eastern plaguelands"] = true,
+    ["scholomance"] = true, ["stratholme"] = true, ["naxxramas"] = true }
+local inScourgeLands = false
+local function CheckZone()
+    local hit = false
+    if GetInstanceInfo then
+        local instanceID = select(8, GetInstanceInfo())
+        if SCOURGE_INSTANCES[instanceID or 0] then hit = true end
+    end
+    if not hit and C_Map and C_Map.GetBestMapForUnit then
+        local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
+        if ok and SCOURGE_MAPS[map or 0] then hit = true end
+    end
+    if not hit then
+        local zone = (GetRealZoneText and GetRealZoneText()) or ""
+        if SCOURGE_NAMES[zone:lower()] then hit = true end
+    end
+    inScourgeLands = hit
+end
+ns.WardrobeInScourgeLands = function() CheckZone(); return inScourgeLands end
+
 local lastFightEnded = -100
 local AFTER_FIGHT = 10 -- seconds the Running set waits after a fight (more mobs are often near)
 
@@ -198,6 +226,7 @@ local function IsActive(set)
             and GetTime() - lastFightEnded > AFTER_FIGHT and clear and not EnemyTargeted() and Moving()
     end
     if set.key == "pickpocket" then return Stealthed() and not UnitAffectingCombat("player") end
+    if set.key == "argent" then return inScourgeLands end
     -- gathering and fishing sets come off in a fight (a pole or a skinning knife isn't for
     -- fighting; weapons can change mid-fight, so your own go straight back on)
     if UnitAffectingCombat("player") then return false end
@@ -512,6 +541,39 @@ end)
 for _, ev in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_MOUNT_DISPLAY_CHANGED", "UPDATE_STEALTH", "LOOT_CLOSED" }) do
     ns.On(ev, function() waitUntil = 0 end)
 end
+-- The Argent Dawn set: know where you are, and put the Argent Dawn Commission in the set by
+-- itself the first time it's found (in your bags or worn).
+local ARGENT_COMMISSION = 12846
+for _, ev in ipairs({ "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_ENTERING_WORLD" }) do
+    ns.On(ev, function() CheckZone(); waitUntil = 0 end)
+end
+local function FindCommission()
+    for _, slot in ipairs({ 13, 14 }) do
+        local link = EquippedLink(slot)
+        if link and ns.ItemIDFromLink(link) == ARGENT_COMMISSION then return link end
+    end
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local link = C_Container.GetContainerItemLink(bag, slot)
+            if link and ns.ItemIDFromLink(link) == ARGENT_COMMISSION then return link end
+        end
+    end
+end
+local function AutoAddCommission()
+    if not ns.charDB then return end
+    local data = Data()
+    if data.argentAdded then return end
+    local def = data.sets.argent
+    if not def or next(def.items) then data.argentAdded = true return end -- you've set it up yourself
+    local link = FindCommission()
+    if link and ns.WardrobeAdd("argent", link) then
+        data.argentAdded = true
+        Print("Added your Argent Dawn Commission to the Argent Dawn set: it goes on by itself in the Plaguelands, Scholomance, Stratholme and Naxxramas.")
+    end
+end
+ns.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(2, AutoAddCommission) end)
+ns.On("BAG_UPDATE_DELAYED", function() C_Timer.After(0.5, AutoAddCommission) end)
+
 -- A fight ended: your own gear comes back now (even if you're running), and the Running set
 -- waits a while before it can go on again.
 ns.On("PLAYER_REGEN_ENABLED", function() lastFightEnded = GetTime() end)
