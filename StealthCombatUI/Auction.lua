@@ -44,9 +44,27 @@ local function Median(hist)
     return math.floor((list[n / 2] + list[n / 2 + 1]) / 2)
 end
 
+-- === ARTISAN LEDGER ===========================================================
+-- When Artisan Ledger is installed it is the one auction scanner: the game allows a single full
+-- scan per 15 minutes per account, so two addons scanning would fight over it. StealthCombatUI
+-- then skips its own scan, Scan button and tooltip line, and asks Artisan Ledger for prices.
+-- Without it, everything below works on its own as before.
+local function AL()
+    local api = ArtisanLedgerAPI
+    if type(api) == "table" and (api.version or 0) >= 1 then return api end
+end
+ns.ArtisanLedger = AL
+
 -- Auction value of one item, plus how many days old the newest price is.
 function ns.AuctionPrice(itemID)
-    if not (ns.db and itemID) then return nil end
+    if not itemID then return nil end
+    local al = AL()
+    if al then
+        local unit, _, seen = al.GetAuctionPrice(itemID)
+        if unit and unit > 0 then return unit, seen and math.max(0, Today() - math.floor(seen / 86400)) or 0 end
+        return nil
+    end
+    if not ns.db then return nil end
     local rec = MarketPrices()[itemID]
     if not rec or not rec.h then return nil end
     return Median(rec.h), Today() - (rec.d or Today()), rec.m
@@ -60,6 +78,13 @@ end
 
 -- What one of this item is worth: the auction price if we've seen it, else the vendor price.
 function ns.ItemValue(itemID)
+    local al = AL()
+    if al then
+        -- Artisan Ledger's best way to cash it in: auction (after the cut), vendor or disenchant.
+        local value, way = al.GetValue(itemID, 1)
+        if value then return value, (way == "ah" and "auction") or (way == "de" and "disenchant") or "vendor" end
+        return VendorPrice(itemID), "vendor"
+    end
     local price = ns.AuctionPrice(itemID)
     if price and price > 0 then return price, "auction" end
     return VendorPrice(itemID), "vendor"
@@ -183,6 +208,7 @@ local autoWatch
 local function StopWatching() if autoWatch then autoWatch:Cancel(); autoWatch = nil end end
 
 local function TryAutoScan()
+    if AL() then StopWatching() return end -- Artisan Ledger scans
     if not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then StopWatching() return end
     if scan.state ~= "idle" or SCAN_COOLDOWN - (time() - (ns.db.auction.lastScan or 0)) > 0 then
         StopWatching() return
@@ -195,7 +221,7 @@ end
 -- A Scan button on the auction house window, for scanning exactly when you choose.
 local scanButton
 local function AddScanButton()
-    if scanButton or not AuctionHouseFrame then return end
+    if scanButton or not AuctionHouseFrame or AL() then return end
     scanButton = CreateFrame("Button", "SCUI_AHScanButton", AuctionHouseFrame, "UIPanelButtonTemplate")
     scanButton:SetSize(110, 22)
     scanButton:SetPoint("TOPRIGHT", AuctionHouseFrame, "TOPRIGHT", -60, -1)
@@ -236,6 +262,15 @@ end)
 
 -- One line describing what prices we actually have, for the ledger and /stealthui ah.
 function ns.AuctionStatus()
+    local al = AL()
+    if al then
+        local last = al.LastFullScan() or 0
+        if last == 0 then return "Prices from Artisan Ledger: no full scan yet", 0 end
+        local mins = math.floor((time() - last) / 60)
+        local age = mins < 60 and (mins .. " min ago") or (mins < 2880 and (math.floor(mins / 60) .. "h ago")
+            or (math.floor(mins / 1440) .. " days ago"))
+        return "Prices from Artisan Ledger (last full scan " .. age .. ")", 1
+    end
     local n = 0
     for _ in pairs(MarketPrices()) do n = n + 1 end
     local done = ns.db.auction.lastComplete or 0
@@ -253,6 +288,7 @@ end
 
 local function AddPriceLines(tooltip, itemID)
     if not (ns.db and ns.db.auction.tooltip and itemID) or ns.IsSecret(itemID) then return end
+    if AL() then return end -- Artisan Ledger already shows its prices
     local price, age = ns.AuctionPrice(itemID)
     if not price then return end
     local when = age == 0 and "today" or (age == 1 and "1 day ago" or (age .. " days ago"))
@@ -270,6 +306,16 @@ end
 ns.Command("ah", function(rest)
     local sub = string.lower(rest or "")
     local a = ns.db.auction
+    local al = AL()
+    if al and (sub == "scan" or sub == "auto" or sub == "tooltip") then
+        if sub == "scan" then
+            local ok, why = al.CanFullScan()
+            if ok then al.StartFullScan() else Print(why or "Artisan Ledger can't scan right now.") end
+        else
+            Print("Artisan Ledger handles auction prices now; change this in its options.")
+        end
+        return
+    end
     if sub == "scan" then
         if not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then Print("Open the auction house first.") return end
         if Selling() then Print("Switch to the Browse tab first (scanning while selling upsets Blizzard's Sell tab).") return end

@@ -60,6 +60,7 @@ local OPTIONS = {
     { "toasts.quietChat", "Keep loot out of chat", "Loot and coin lines are left out of the chat window." },
     { "lure.enabled", "One-click lure button", "While a fishing pole is equipped, one click puts your best lure on it, with a timer." },
     { "lockpick.enabled", "One-click lockpicking window", "When a lockbox is in your bags, one button picks it, then opens it.", only = "ROGUE" },
+    { "restock.enabled", "Restock at vendors", "Buys what's missing from your restock list when you open a vendor that sells it. Edit the list with /stealthui restock." },
     { "merchant.sellJunk", "Sell junk at vendors", "Gray items are sold when you open a vendor." },
     { "merchant.repair", "Repair at vendors", "Gear is repaired when the vendor can." },
     { "merchant.guildRepair", "Use guild bank for repairs", "When your guild allows it." },

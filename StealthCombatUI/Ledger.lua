@@ -271,6 +271,9 @@ ns.On("LOOT_OPENED", function()
     if not kind then current = nil; ns.lootKind = nil return end
     current = { kind = kind, money = GetMoney(), slots = {} }
     ns.lootKind = (kind == "pick") and "Pickpocket" or "Lockbox"
+    -- Artisan Ledger's Gold tab: this money is pickpocketing / a lockbox, not ordinary loot.
+    local al = ns.ArtisanLedger and ns.ArtisanLedger()
+    if al and al.SetMoneySource then al.SetMoneySource(kind == "pick" and "pickpocket" or "lockbox", 3) end
     for slot = 1, GetNumLootItems() do
         local link = GetLootSlotLink(slot)
         local itemID = ns.ItemIDFromLink(link)

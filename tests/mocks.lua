@@ -142,6 +142,10 @@ IsInGuild = function() return false end
 InCombatLockdown = function() return false end
 IsAltKeyDown = function() return altDown == true end
 ctrlDown = false
+xpNow, xpMax = 1000, 5000
+UnitLevel = UnitLevel or function() return 58 end
+UnitXP = function() return xpNow end
+UnitXPMax = function() return xpMax end
 IsControlKeyDown = function() return ctrlDown end
 GetInventoryItemTexture = function(_, slot) return 1000 + slot end
 IsShiftKeyDown = function() return false end

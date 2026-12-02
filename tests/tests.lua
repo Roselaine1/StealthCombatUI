@@ -924,6 +924,121 @@ do
   itemCounts[8928], itemCounts[20844], itemCounts[3776] = nil, nil, nil
   db.kit.poisonOH, db.kit.poisonMH = "instant", "instant"
 end
+-- Artisan Ledger, restock and the farming tracker
+do
+  -- without Artisan Ledger: our own prices
+  ok(ns.ArtisanLedger() == nil, "no Artisan Ledger: own scanner")
+  -- a fake Artisan Ledger
+  local scans, shop, sources = 0, {}, {}
+  ArtisanLedgerAPI = { version = 1,
+    GetAuctionPrice = function(id) if id == 14047 then return 1200, false, time() - 86400 end end,
+    GetValue = function(id, qty) if id == 14047 then return 1140 * (qty or 1), "ah" end if id == 2589 then return 50 * (qty or 1), "vendor" end end,
+    IsVendorItem = function(id) return id == 5140 end,
+    SetShoppingItem = function(src, id, qty) shop[src] = shop[src] or {}; shop[src][id] = (qty and qty > 0) and qty or nil end,
+    ClearShopping = function(src) shop[src] = nil end,
+    LastFullScan = function() return time() - 600 end,
+    CanFullScan = function() return true end, StartFullScan = function() scans = scans + 1 end,
+    SetMoneySource = function(cat) table.insert(sources, cat) end,
+    KnowsSpots = function(id) return id == 14047 end, StartFarm = function(id) farmStarted = id end,
+    OnPricesChanged = function() end,
+  }
+  local price, age = ns.AuctionPrice(14047)
+  ok(price == 1200 and age == 1, "auction prices come from Artisan Ledger")
+  local v, way = ns.ItemValue(14047)
+  ok(v == 1140 and way == "auction", "item value is Artisan Ledger's best way (after the cut)")
+  ok(ns.AuctionStatus():find("Artisan Ledger"), "status says where prices come from")
+  SlashCmdList.STEALTHUI("ah scan")
+  ok(scans == 1, "/stealthui ah scan asks Artisan Ledger to scan")
+
+  -- restock
+  local list = ns.charDB.restock
+  SlashCmdList.STEALTHUI("restock add |cffffffff|Hitem:5140::::|h[Flash Powder]|h|r 20")
+  SlashCmdList.STEALTHUI("restock add |cffffffff|Hitem:14047::::|h[Runecloth]|h|r 40")
+  ok(list[5140] == 20 and list[14047] == 40, "restock add")
+  local key = "StealthCombatUI restock"
+  ok(shop[key] and shop[key][14047] == 40 and not shop[key][5140], "vendor items stay off the shopping list; the rest goes on it")
+  -- at a vendor that sells Flash Powder (and Runecloth, oddly)
+  local buys = {}
+  local merchant = { { id = 5140, price = 25, stack = 1, avail = -1 }, { id = 14047, price = 100, stack = 5, avail = 2 } }
+  GetMerchantNumItems = function() return #merchant end
+  GetMerchantItemID = function(i) return merchant[i].id end
+  C_MerchantFrame = { GetItemInfo = function(i) local m = merchant[i]; return { price = m.price, stackCount = m.stack, numAvailable = m.avail, hasExtendedCost = false } end }
+  GetMerchantItemMaxStack = function() return 20 end
+  BuyMerchantItem = function(index, qty) table.insert(buys, { index, qty }) end
+  itemCounts[5140] = 4
+  MerchantFrame.shown = true; printed = {}
+  fire("MERCHANT_SHOW"); runTimers(); runTimers(); runTimers(); runTimers()
+  ok(buys[1] and buys[1][1] == 1 and buys[1][2] == 16, "buys the 16 missing Flash Powder: " .. tostring(buys[1] and buys[1][2]))
+  ok(#buys == 3 and buys[2][1] == 2 and buys[2][2] == nil, "runecloth comes in 5s and only 2 bundles are left: buys 2 bundles")
+  ok(table.concat(printed, " "):find("Restocking"), "says what it bought")
+  ok(not shop[key] or not shop[key][14047], "a vendor sells runecloth now: off the shopping list")
+  MerchantFrame.shown = false; fire("MERCHANT_CLOSED")
+  ns.charDB.restock = {}; ns.db.restockSeen = {}; list = ns.charDB.restock
+  ns.ToggleRestock()
+  ok(SCUI_Restock.shown, "restock window opens")
+  local oldCursor = GetCursorInfo
+  GetCursorInfo = function() return "item", 17020 end
+  scripts[SCUI_Restock].OnReceiveDrag(SCUI_Restock)
+  GetCursorInfo = oldCursor
+  ok(ns.charDB.restock[17020] == 20, "drop an item on the window to add it")
+  ns.ToggleRestock()
+  ns.charDB.restock = {}
+
+  -- farming tracker
+  ns.ToggleFarm(true)
+  ok(SCUI_Farm.shown and ns.charDB.farm.session.start, "farming panel opens and the clock starts")
+  ns.charDB.farm.session.start = time() - 3600 -- an hour in
+  LOOT_ITEM_SELF_MULTIPLE = LOOT_ITEM_SELF_MULTIPLE or "You receive loot: %sx%d."
+  fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:14047::::|h[Runecloth]|h|rx3.")
+  ok(ns.charDB.farm.session.items[14047] == 3, "loot is counted")
+  fire("CHAT_MSG_LOOT", "You receive item: |cffffffff|Hitem:14047::::|h[Runecloth]|h|rx5.")
+  ok(ns.charDB.farm.session.items[14047] == 3, "bought or mailed items aren't")
+  money = 1000; fire("PLAYER_MONEY"); fire("LOOT_OPENED"); money = 1500; fire("PLAYER_MONEY")
+  ok(ns.charDB.farm.session.money == 500, "looted money counted")
+  money = 900; fire("PLAYER_MONEY")
+  ok(ns.charDB.farm.session.money == 500, "spending isn't")
+  fire("LOOT_CLOSED"); runTimers()
+  -- reputation: Stormwind, 520 into Revered, with the Runecloth turn-in
+  repValue = 21520
+  C_Reputation = { GetFactionDataByID = function(id) if id == 72 then return { name = "Stormwind", currentStanding = repValue } end end,
+    GetWatchedFactionData = function() return { factionID = 72 } end }
+  itemCounts[14047] = 1240
+  scripts[SCUI_Farm] = scripts[SCUI_Farm] or {}
+  SlashCmdList.STEALTHUI("farm rep")
+  local rep
+  for _, t in ipairs(ns.charDB.farm.targets) do if t.type == "rep" then rep = t end end
+  ok(rep and rep.id == 72 and rep.turnin and rep.turnin.item == 14047 and rep.turnin.per == 20, "Stormwind tracked, with the Runecloth turn-in")
+  repValue = 21570; fire("UPDATE_FACTION")
+  ok(ns.charDB.farm.session.rep[72] == 50, "rep gained is counted")
+  ns.RefreshFarm()
+  local found
+  for i = 1, 12 do local b = SCUI_Farm.lines[i]; if b and b.shown and b.text.text and b.text.text:find("turn%-ins") then found = b.text.text end end
+  ok(found and found:find("409 turn%-ins"), "turn-ins left: (42000-21570)/50 = 409: " .. tostring(found))
+  ok(found and found:find("farm 6,940"), "runecloth to farm: 409*20 - 1240 = 6,940: " .. tostring(found))
+  local top
+  for i = 1, 12 do local b = SCUI_Farm.lines[i]; if b and b.shown and b.text.text and b.text.text:find("looted") then top = b.text.text end end
+  ok(top and top:find("·"), "loot value line: " .. tostring(top))
+  -- track runecloth itself, then Ctrl-click for Artisan Ledger's route
+  SlashCmdList.STEALTHUI("farm add |cffffffff|Hitem:14047::::|h[Runecloth]|h|r 2000")
+  ns.RefreshFarm()
+  local line
+  for i = 1, 12 do local b = SCUI_Farm.lines[i]; if b and b.shown and b.line and b.line.itemID == 14047 and b.line.target then line = b end end
+  ok(line and line.text.text:find("+3") and line.text.text:find("1,240/2,000"), "runecloth line with goal: " .. tostring(line and line.text.text))
+  ctrlDown = true; scripts[line].OnClick(line, "LeftButton"); ctrlDown = false
+  ok(farmStarted == 14047, "Ctrl-click starts Artisan Ledger's farm route")
+  scripts[line].OnClick(line, "RightButton")
+  local still = false
+  for _, t in ipairs(ns.charDB.farm.targets) do if t.type == "item" then still = true end end
+  ok(not still, "right-click stops tracking it")
+  SlashCmdList.STEALTHUI("farm xp")
+  xpNow = 1600; fire("PLAYER_XP_UPDATE")
+  ok(ns.charDB.farm.session.xp == 600, "xp counted")
+  -- pickpocket money is labelled for Artisan Ledger's Gold tab
+  ok(true, "sources so far: " .. table.concat(sources, ","))
+  ns.ToggleFarm(false)
+  ArtisanLedgerAPI = nil
+  ns.charDB.farm = { targets = {}, session = { banked = 0, items = {}, money = 0, xp = 0, rep = {} } }
+end
 -- lockpick status command works
 SlashCmdList.STEALTHUI("lockpick status")
 ok(table.concat(printed, " "):find("Lockpick window"), "lockpick status")

@@ -82,8 +82,12 @@ ns.DEFAULTS = {
         guildRepair = false,      -- pay for repairs from the guild bank when allowed
     },
     scales = {                    -- size of each window (0.5 - 2.0)
-        kit = 1, hud = 1, lure = 1, toasts = 1, wardrobe = 1, lockpick = 1, ledger = 1,
+        kit = 1, hud = 1, lure = 1, toasts = 1, wardrobe = 1, lockpick = 1, ledger = 1, farm = 1, restock = 1,
     },
+    restock = {
+        enabled = true,           -- buy the missing amount of your restock list when a vendor opens
+    },
+    restockSeen = {},             -- [itemID] = true for items a vendor you visited sells
     kit = {
         enabled     = true,       -- the class tools bar (only shows when a tool has something to do)
         waterTarget = 40,         -- mage: conjure water until you have this many
@@ -131,6 +135,11 @@ ns.CHAR_DEFAULTS = {
     lockpickPoint = { "CENTER", 260, -60 },
     lurePoint = { "CENTER", 0, -230 },
     kitPoint = { "CENTER", 0, -260 },
+    restock = {},             -- [itemID] = how many to keep
+    restockPoint = { "CENTER", 0, 80 },
+    farm = { targets = {} },  -- what the farming tracker tracks, and its session
+    farmPoint = { "TOPRIGHT", -240, -220 },
+    farmShown = false,
     kitMemory = {},           -- your last armor, aura, demon, aspect, imbue
     ledger = {
         pick = { coins = 0, items = {}, picks = 0, loots = 0, activeTime = 0 },
@@ -286,8 +295,9 @@ ns.SEGMENTS = {}
 ns.SEGMENT_LABELS = {
     kit = "Class tools bar", hud = "Health / power HUD", lure = "Lure button", toasts = "Loot pop-ups",
     wardrobe = "Wardrobe window", lockpick = "Lockpicking window", ledger = "Shadow Ledger",
+    farm = "Farming tracker", restock = "Restock list",
 }
-ns.SEGMENT_ORDER = { "kit", "hud", "lure", "toasts", "wardrobe", "lockpick", "ledger" }
+ns.SEGMENT_ORDER = { "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger" }
 local MIN_SIZE, MAX_SIZE = 0.5, 2.0
 
 local function SegmentScale(key) return (ns.db and ns.db.scales[key]) or 1 end
