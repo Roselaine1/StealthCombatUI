@@ -535,6 +535,17 @@ tick(0.3)
 ok(equipped[16] == pole, "pressing Fishing without a pole puts the Fishing set on")
 clock = 50100; tick(0.3)
 ok(equipped[16] == dagger, "and your weapon comes back when you stop fishing")
+-- attacked while fishing: weapons can change in combat, so the dagger goes straight back
+clock = 50200
+fire("UI_ERROR_MESSAGE", 50, "Requires Fishing Pole")
+tick(0.3)
+ok(equipped[16] == pole, "fishing again")
+local oldCombatF = UnitAffectingCombat
+UnitAffectingCombat = function() return true end
+fire("PLAYER_REGEN_DISABLED"); runTimers(); clock = 50201; tick(0.3)
+ok(equipped[16] == dagger, "attacked while fishing: your dagger goes straight back on, mid-fight")
+UnitAffectingCombat = oldCombatF
+fire("PLAYER_REGEN_ENABLED"); runTimers()
 -- === Paired slots: trinkets, rings, weapons ===
 -- fresh sets for this part
 for _, def in pairs(ns.charDB.wardrobe.sets) do def.items = {} end
@@ -627,8 +638,33 @@ ok(equipped[13] == myTrinket, "targeting an enemy takes the Running set off, rea
 UnitCanAttack, UnitExists = oldAttack, oldExists
 for i = 1, 3 do clock = 61210 + i; tick(0.3) end
 ok(equipped[13] == runTrinket, "running again")
+-- hostile enemies on screen: stays off (a mob can pull you into combat before you target it)
+local oldReaction, oldCanAttack = UnitReaction, UnitCanAttack
+platesList = { { namePlateUnitToken = "nameplate1" } }
+UnitCanAttack = function(_, u) return u == "nameplate1" end
+UnitReaction = function(u) if u == "nameplate1" then return 2 end return 5 end
+for i = 1, 3 do clock = 61213 + i * 0.5; tick(0.3) end
+ok(equipped[13] == myTrinket, "a hostile enemy on screen: the Running set comes off")
+UnitReaction = function(u) if u == "nameplate1" then return 4 end return 5 end
+for i = 1, 8 do clock = 61216 + i * 0.5; tick(0.3) end
+ok(equipped[13] == runTrinket, "only a neutral one: it goes back on (after a couple of seconds)")
+platesList = {}
+UnitReaction, UnitCanAttack = oldReaction, oldCanAttack
+-- jumped while running: armor can't change mid-fight; after it, your gear first, then a pause
+local oldCombatR = UnitAffectingCombat
+UnitAffectingCombat = function() return true end
+fire("PLAYER_REGEN_DISABLED"); runTimers()
+for i = 1, 3 do clock = 61222 + i; tick(0.3) end
+ok(equipped[13] == runTrinket, "mid-fight: armor is left alone (the game won't allow it)")
+UnitAffectingCombat = oldCombatR
+clock = 61226
+fire("PLAYER_REGEN_ENABLED"); runTimers()
+for i = 1, 3 do clock = 61226 + i; tick(0.3) end
+ok(equipped[13] == myTrinket, "fight over, still running: your own gear comes straight back")
+for i = 1, 4 do clock = 61236 + i; tick(0.3) end
+ok(equipped[13] == runTrinket, "and the Running set waits 10 seconds before going back on")
 speed = 0
-for i = 1, 4 do clock = 61215 + i; tick(0.3) end
+for i = 1, 4 do clock = 61245 + i; tick(0.3) end
 ok(equipped[13] == myTrinket, "stopped for a few seconds: your own gear")
 S.running.items = {}
 GetUnitSpeed = nil

@@ -40,8 +40,8 @@ local SETS = {
       hint = "Stealthed, out of combat",
       tip = "If you open on a mob from stealth you'll fight in this set: armor can't change in combat." },
     { key = "running",    name = "Running",    icon = "Interface\\Icons\\Ability_Rogue_Sprint",
-      hint = "On foot and moving, out of combat",
-      tip = "Comes off when you stop for a couple of seconds or target an enemy, so you fight in your own gear." },
+      hint = "On foot and moving, no enemies around",
+      tip = "Stays off while hostile enemies are on screen (with enemy nameplates on) and for 10 seconds after a fight, and comes off when you stop or target an enemy, so you fight in your own gear. Armor can't change mid-fight; weapons can, so yours go straight back." },
     { key = "travel",     name = "Travel",     icon = "Interface\\Icons\\Ability_Mount_RidingHorse",
       hint = "While mounted" },
 }
@@ -161,16 +161,46 @@ local function EnemyTargeted()
     return UnitExists("target") and UnitCanAttack("player", "target") and not UnitIsDead("target") or false
 end
 
+-- Hostile enemies on screen: any living, red (hostile) unit with a nameplate. A mob can pull
+-- you into combat before you target it, and armor can't change in combat, so the Running set
+-- stays off while enemies are around. Needs enemy nameplates on (V); checked twice a second.
+local enemiesCheckedAt, enemiesNear = 0, false
+local function Plain(v) if ns.IsSecret(v) then return nil end return v end
+local function EnemiesNear()
+    local now = GetTime()
+    if now - enemiesCheckedAt < 0.5 then return enemiesNear end
+    enemiesCheckedAt = now
+    enemiesNear = false
+    if not (C_NamePlate and C_NamePlate.GetNamePlates) then return false end
+    local ok, plates = pcall(C_NamePlate.GetNamePlates)
+    if not ok or type(plates) ~= "table" then return false end
+    for _, plate in ipairs(plates) do
+        local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+        if unit and Plain(UnitCanAttack("player", unit)) and not Plain(UnitIsDead(unit)) then
+            local reaction = Plain(UnitReaction(unit, "player"))
+            if (reaction and reaction <= 3) or Plain(UnitIsPlayer(unit)) then enemiesNear = true break end
+        end
+    end
+    return enemiesNear
+end
+
+local lastFightEnded = -100
+local AFTER_FIGHT = 10 -- seconds the Running set waits after a fight (more mobs are often near)
+
 local function IsActive(set)
     local def = Data().sets[set.key]
     if not def or not def.enabled or not next(def.items) then return false end
     if set.key == "travel" then return IsMounted() and true or false end
     if set.key == "swimming" then return Swimming() end
     if set.key == "running" then
+        local clear = Steady("clear", not EnemiesNear(), 2.0, 0) -- enemies gone for 2s before it goes on
         return not IsMounted() and not Swimming() and not UnitAffectingCombat("player")
-            and not EnemyTargeted() and Moving()
+            and GetTime() - lastFightEnded > AFTER_FIGHT and clear and not EnemyTargeted() and Moving()
     end
     if set.key == "pickpocket" then return Stealthed() and not UnitAffectingCombat("player") end
+    -- gathering and fishing sets come off in a fight (a pole or a skinning knife isn't for
+    -- fighting; weapons can change mid-fight, so your own go straight back on)
+    if UnitAffectingCombat("player") then return false end
     return gathering == set.key or (activeUntil[set.key] or 0) > GetTime()
 end
 
@@ -285,9 +315,14 @@ local function Remember(data, slot)
     if data.originals[slot] == nil then data.originals[slot] = EquippedLink(slot) or false end
 end
 
+-- In combat only weapons can change (armor can't): then only weapon slots are handled.
+local WEAPON_SLOT = { [16] = true, [17] = true, [18] = true }
 local function Reconcile()
     if not (ns.db and ns.db.wardrobe.enabled and ns.charDB) then return end
-    if GetTime() < waitUntil or Busy() then return end
+    if GetTime() < waitUntil then return end
+    local busy = Busy()
+    if busy and busy ~= "combat" then return end
+    local weaponsOnly = busy == "combat"
     CheckAttempts()
     local data = Data()
     local want, from = Wanted()
@@ -295,7 +330,11 @@ local function Reconcile()
 
     -- 1) Put on set pieces that should be on.
     for slot, link in pairs(want) do
-        local key, pair = ItemKey(link), PAIR[slot]
+        if weaponsOnly and not WEAPON_SLOT[slot] then link = nil end
+        local key, pair = link and ItemKey(link), PAIR[slot]
+        if not link then
+            -- armor in combat: leave it for after the fight
+        else
         local wornInPair = pair and EquippedKey(pair) == key
         if EquippedKey(slot) == key then
             failures[slot] = nil -- it's on: any earlier trouble is over
@@ -320,11 +359,12 @@ local function Reconcile()
                 end
             end
         end
+        end
     end
 
     -- 2) Give back your own gear in slots no set wants any more.
     for slot, original in pairs(data.originals) do
-        if not want[slot] then
+        if not want[slot] and not (weaponsOnly and not WEAPON_SLOT[slot]) then
             local pair = PAIR[slot]
             if original == false then
                 if not EquippedLink(slot) or Unequip(slot) then data.originals[slot] = nil end
@@ -472,6 +512,14 @@ end)
 for _, ev in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_MOUNT_DISPLAY_CHANGED", "UPDATE_STEALTH", "LOOT_CLOSED" }) do
     ns.On(ev, function() waitUntil = 0 end)
 end
+-- A fight ended: your own gear comes back now (even if you're running), and the Running set
+-- waits a while before it can go on again.
+ns.On("PLAYER_REGEN_ENABLED", function() lastFightEnded = GetTime() end)
+-- A fight started: weapons can still change, so put your own back on straight away.
+ns.On("PLAYER_REGEN_DISABLED", function()
+    waitUntil = 0
+    C_Timer.After(0.1, function() pcall(Reconcile) end)
+end)
 -- Mounting, dismounting and stealthing: the situation changed, so check right away, keep
 -- re-checking for a couple of seconds (the game can refuse a swap mid-transition), and
 -- forget earlier failed attempts.
