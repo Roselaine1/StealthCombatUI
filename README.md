@@ -30,25 +30,31 @@ Type `/stealthui` in game for every command.
 
 ## Install
 
-Copy the `StealthCombatUI` folder into:
+**Easy way (Windows, updates itself):** download **[Install-Addons.bat](https://github.com/Roselaine1/StealthCombatUI/releases/latest/download/Install-Addons.bat)** and double-click it. See [Automatic updates](#automatic-updates).
+
+**By hand:** download `StealthCombatUI-v….zip` from the [latest release](https://github.com/Roselaine1/StealthCombatUI/releases/latest) and unzip it so the `StealthCombatUI` folder lands in:
 
 ```
 World of Warcraft\_forever_\Interface\AddOns\
 ```
 
-## Automatic updates (Windows)
+**Developer copy:** `tools/windows/Setup-AutoUpdate.ps1` links `AddOns\StealthCombatUI` to a Git clone of this repository instead (needs Git for Windows). The updater leaves that copy alone.
 
-Instead of copying the folder, you can have the game load the addon straight from a clone of this repository, which updates itself:
+## Automatic updates
 
-1. Install [Git for Windows](https://git-scm.com/download/win).
-2. Download `tools/windows/Setup-AutoUpdate.ps1` and run it:
-   ```
-   powershell -ExecutionPolicy Bypass -File Setup-AutoUpdate.ps1
-   ```
-   If your game isn't in `C:\Program Files (x86)\World of Warcraft\_forever_`, add `-WowPath "<your _forever_ folder>"`.
-3. The first time, Git opens a browser window to sign in to GitHub (the repository is private).
+`Install-Addons.bat` (attached to every [release](https://github.com/Roselaine1/StealthCombatUI/releases/latest)) installs any of Rose Laine's WoW: Forever addons (StealthCombatUI, Artisan Ledger, Tides Aloft) and keeps them updated:
 
-After that, a scheduled task pulls the newest version when you log in to Windows and every hour. `tools/windows/Update-Now.bat` updates right away. Type `/reload` in game to load an update.
+- It finds your `_forever_` folder, asks which addons you want, and installs the newest versions.
+- A hidden Windows task then checks GitHub when you log in and every hour. If the game is open, type `/reload` to load an update.
+- Your settings (in `WTF`) are never touched, and neither is anything an addon creates in its own folder.
+- Double-click the file again to add or remove addons. To turn automatic updates off, run in PowerShell:
+  `& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Roselaine1/ArtisanLedger/main/updater/RoseAddons.ps1'))) -Uninstall`
+
+What it did last is in `%LOCALAPPDATA%\RoseAddons\update.log`.
+
+### For the developer: releasing
+
+Just push to `main`. Any push that changes the addon publishes a new release by itself and bumps the last number of `## Version:` (for example 2.3.0 to 2.3.1); change the version yourself for bigger jumps. Pushes that only touch the README, tests or tools release nothing, and `[skip release]` in a commit message holds that push back. Everyone's updater installs new releases within the hour.
 
 ## Repository layout
 
@@ -58,7 +64,9 @@ After that, a scheduled task pulls the newest version when you log in to Windows
 | `tests/` | Offline tests: the addon runs against mocked game APIs |
 | `tools/make_textures.py` | Draws the spell-effect particle textures |
 | `tools/preview_spell_fx.py` | Runs the real spell-effect code offline and renders a preview image |
-| `tools/windows/` | Automatic-update setup for Windows |
+| `tools/windows/` | Developer setup: load the addon straight from a Git clone |
+| `.github/workflows/release.yml` | Publishes a release when `## Version` changes |
+| `Install-Addons.bat` | Player installer and updater (attached to every release) |
 
 ## Running the tests
 
