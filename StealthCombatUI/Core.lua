@@ -53,6 +53,14 @@ ns.DEFAULTS = {
         timers   = true,          -- Slice and Dice and weapon poison / imbue bars (rogues, shamans)
         finisher = true,          -- finisher buttons glow at full combo points (rogues, druids)
     },
+    unitFrames = {
+        enabled      = true,      -- StealthCombatUI's own player / target frames
+        hideBlizzard = true,      -- hide Blizzard's player and target frames while ours are on
+        effects      = true,      -- class effects around the portraits
+        numbers      = true,      -- "4,708 / 4,708" on the bars
+        player       = { "TOPLEFT", 20, -24 },
+        target       = { "TOPLEFT", 290, -24 },
+    },
     warnings = {
         durability   = true,      -- a heads-up when your gear gets low
         durabilityAt = 25,        -- percent
@@ -90,7 +98,7 @@ ns.DEFAULTS = {
         guildRepair = false,      -- pay for repairs from the guild bank when allowed
     },
     scales = {                    -- size of each window (0.5 - 2.0)
-        kit = 1, hud = 1, lure = 1, toasts = 1, wardrobe = 1, lockpick = 1, ledger = 1, farm = 1, restock = 1,
+        kit = 1, hud = 1, lure = 1, toasts = 1, wardrobe = 1, lockpick = 1, ledger = 1, farm = 1, restock = 1, playerframe = 1, targetframe = 1,
     },
     restock = {
         enabled = true,           -- buy the missing amount of your restock list when a vendor opens
@@ -304,8 +312,9 @@ ns.SEGMENT_LABELS = {
     kit = "Class tools bar", hud = "Health / power HUD", lure = "Lure button", toasts = "Loot pop-ups",
     wardrobe = "Wardrobe window", lockpick = "Lockpicking window", ledger = "Shadow Ledger",
     farm = "Farming tracker", restock = "Restock list",
+    playerframe = "Player frame", targetframe = "Target frame",
 }
-ns.SEGMENT_ORDER = { "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger" }
+ns.SEGMENT_ORDER = { "playerframe", "targetframe", "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger" }
 local MIN_SIZE, MAX_SIZE = 0.5, 2.0
 
 local function SegmentScale(key) return (ns.db and ns.db.scales[key]) or 1 end

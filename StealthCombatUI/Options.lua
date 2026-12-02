@@ -27,6 +27,12 @@ local OPTIONS = {
     { "uiScale.value", "UI size", "How big the whole interface is. Type /stealthui scale pixel for the sharpest size for your screen.",
         function(value) ns.SetUIScale(value) end, { 0.30, 1.00, 0.01 } },
 
+    { "Unit frames" },
+    { "unitFrames.enabled", "Player and target frames", "StealthCombatUI's own frames with 3D portraits and your class's look, instead of Blizzard's. Takes effect after /reload.",
+        function() ns.Print("Type /reload to switch unit frames.") end },
+    { "unitFrames.effects", "Portrait effects", "Your class's effect around the portraits (smoke, runes, flames...). Subtle out of combat, stronger in it." },
+    { "unitFrames.numbers", "Health and power numbers", "Show \"4,708 / 4,708\" on the bars." },
+
     { "CLASS" }, -- shows as your class name
     { "hud.enabled", "Health / power HUD", "A slim health and mana, rage or energy display under your character (with combo points for rogues and druids). Hold your peek key (Alt) and drag it to move it." },
     { "hud.timers", "Slice and Dice / poison timers", "Thin bars under the HUD for Slice and Dice and the poison (or imbue) on each weapon.", function() if ns.UpdateHUDTimers then ns.UpdateHUDTimers() end end, nil, classes = { ROGUE = true, SHAMAN = true } },

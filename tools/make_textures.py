@@ -126,3 +126,37 @@ rim = np.exp(-(d / 0.035) ** 2)
 inner = 0.18 * np.exp(-(np.maximum(-d, 0) / 0.12) ** 2) * (d < 0)
 r = np.maximum(np.abs(x), np.abs(y))
 save("frame", np.clip(outside * 0.85 + rim * 0.9 + inner, 0, 1) * (1 - sstep(0.94, 1.0, r)), 128, 128)
+
+# --- unit frame art (grey shading in the colour channels, so a tint keeps the bevel) ---
+def save_rgba(name, rgb, a, w, h):
+    a = np.clip(a, 0, 1).reshape(h, SS, w, SS).mean(axis=(1, 3))
+    rgb = np.clip(rgb, 0, 1).reshape(h, SS, w, SS).mean(axis=(1, 3))
+    img = np.dstack([rgb * 255, rgb * 255, rgb * 255, a * 255]).astype(np.uint8)
+    Image.fromarray(img, "RGBA").save(os.path.join(out, name + ".tga"), compression=None)
+
+# portrait border: a bevelled square ring with a soft shadow falling inward
+x, y = grid(128, 128)
+edge = np.maximum(np.abs(x), np.abs(y))
+ring = sstep(0.80, 0.83, edge) * (1 - sstep(0.97, 1.0, edge))
+bevel = 0.75 + 0.25 * np.clip((y - x) * 0.7, -1, 1)          # lit from the top left
+groove = 1 - 0.35 * np.exp(-((edge - 0.895) / 0.02) ** 2)      # a fine line along the middle
+inner = np.exp(-((0.80 - edge).clip(0) / 0.06) ** 2) * (edge < 0.80) * 0.55
+rgb = np.where(edge >= 0.80, bevel * groove, 0.0)
+save_rgba("uf_border", rgb, np.maximum(ring, inner), 128, 128)
+
+# level medallion: a round coin with a bright rim and a dark face
+x, y = grid(64, 64); r = np.hypot(x, y)
+coin = 1 - sstep(0.92, 1.0, r)
+rim = sstep(0.70, 0.76, r)
+light = 0.8 + 0.2 * np.clip((y - x) * 0.6, -1, 1)
+rgb = np.where(r > 0.74, light, 0.13 + 0.05 * (1 - r))
+save_rgba("uf_badge", rgb, coin, 64, 64)
+
+# trim: a thin glowing line, fading at both ends
+x, y = grid(128, 16)
+line = np.exp(-(y / 0.18) ** 2) * (1 - sstep(0.75, 1.0, np.abs(x)))
+save("uf_trim", line, 128, 16)
+
+# gloss: soft shine across the top half of a bar
+x, y = grid(16, 32)
+save("uf_gloss", sstep(-0.1, 0.9, y) * 0.55, 16, 32)

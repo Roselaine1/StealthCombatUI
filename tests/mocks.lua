@@ -44,6 +44,9 @@ function Frame(kind)
   f.GetPoint = function(self) local a = self.anchors and self.anchors[#self.anchors]
     if a and a[4] then return a[1], a[2], a[3], a[4], a[5] end return "CENTER", nil, nil, 10, 20 end
   f.scale = 1
+  f.GetFrameLevel = function(self) return self.frameLevel or 1 end
+  f.SetFrameLevel = function(self, v) self.frameLevel = v end
+  f.GetEffectiveAlpha = function(self) return self.alpha or 1 end
   f.SetValue = function(self, v) self.value = v end
   f.SetMinMaxValues = function(self, a, b) self.minV, self.maxV = a, b end
   f.SetTexture = function(self, t) self.texture = t end
@@ -302,4 +305,17 @@ function tick(dt)
   for f, s in pairs(scripts) do if s.OnUpdate and f.shown ~= false then s.OnUpdate(f, dt or 0.05) end end
 end
 C_Container.GetContainerNumFreeSlots = function(bag) if bag == 0 then return freeSlots, 0 end return 0, 0 end
+UnitIsVisible = UnitIsVisible or function() return true end
+UnitReaction = UnitReaction or function() return 2 end
+UnitClassification = UnitClassification or function() return "normal" end
+SetPortraitTexture = SetPortraitTexture or function() end
+CreateColor = CreateColor or function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+BreakUpLargeNumbers = BreakUpLargeNumbers or function(n)
+  local s = tostring(math.floor(n)); while true do local k; s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2"); if k == 0 then return s end end end
+UnitCastingInfo = UnitCastingInfo or function() return nil end
+UnitChannelInfo = UnitChannelInfo or function() return nil end
+RegisterUnitWatch = RegisterUnitWatch or function(f) unitWatched = unitWatched or {}; unitWatched[f] = true end
+GameTooltip_SetDefaultAnchor = GameTooltip_SetDefaultAnchor or function() end
+RAID_CLASS_COLORS = RAID_CLASS_COLORS or { ROGUE = { r = 1, g = 0.96, b = 0.41 }, MAGE = { r = 0.25, g = 0.78, b = 0.92 } }
+UnitPowerMax = UnitPowerMax or function() return 100 end
 return true

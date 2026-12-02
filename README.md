@@ -6,6 +6,7 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
 
 - **Hides the interface until you need it.** Bars, frames, chat, buffs and the tracker fade out and come back in combat, when you target an enemy, or while you hold Alt.
 - **Cursor tooltip and world sparkles.** The tooltip follows your mouse, and sparkles appear on clickable objects such as chests and quest items.
+- **Unit frames.** Player, target and target-of-target frames with 3D portraits and a class-themed look: each class has its own living effect around the portrait (shadow smoke, arcane rune, fel flames, holy rays, radiance, leaves, lightning, wilds, embers) that flares up in combat. NPC targets are coloured by hostility, gold for elites, silver for rares.
 - **HUD.** A slim health and power display under your character, with combo points for rogues and druids and darkened screen edges while stealthed.
 - **Glowing spell presses.** Action buttons light up in the spell's element (fire, frost, arcane, shadow, holy, nature, lightning or physical).
 - **Class tools bar.** One-click buttons that only appear when there's something to do:
@@ -25,6 +26,8 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
 - **Window sizes.** Every window can be resized on its own: hold Ctrl and scroll over it, or use `/stealthui size`.
 
 Type `/stealthui` in game for every command.
+
+![Unit frames](docs/unit-frames.png)
 
 ![Spell effects](docs/spell-effects.png)
 
@@ -51,6 +54,7 @@ Just push to `main`. Any push that changes the addon publishes a new release by 
 | `StealthCombatUI/` | The addon itself (what goes in AddOns) |
 | `tests/` | Offline tests: the addon runs against mocked game APIs |
 | `tools/make_textures.py` | Draws the spell-effect particle textures |
+| `tools/preview_unit_frames.py` | Draws each class theme of the unit frames, with the real effect code |
 | `tools/preview_spell_fx.py` | Runs the real spell-effect code offline and renders a preview image |
 | `tools/windows/Link-Addon.ps1` | Links `AddOns\StealthCombatUI` to your GitHub Desktop clone (run once) |
 | `.github/workflows/release.yml` | Publishes a release when `## Version` changes |

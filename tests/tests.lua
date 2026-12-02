@@ -1146,6 +1146,79 @@ do
   durability[5] = nil; freeSlots = 10
   ns.Toast = oldToast
 end
+-- Unit frames
+do
+  local hidCalls = 0
+  PlayerFrame.UnregisterAllEvents = function() hidCalls = hidCalls + 1 end
+  TargetFrame.UnregisterAllEvents = function() hidCalls = hidCalls + 1 end
+  fire("PLAYER_LOGIN")
+  local P, T, TT = SCUI_PlayerFrame, SCUI_TargetFrame, SCUI_TargetTargetFrame
+  ok(P and T and TT, "player, target and target-of-target frames exist")
+  ok(P.attrs.unit == "player" and P.attrs["*type1"] == "target" and P.attrs["*type2"] == "togglemenu", "click to target, right-click menu")
+  ok(unitWatched[T] and unitWatched[TT], "target frames show and hide with the target (secure unit watch)")
+  ok(ns.UnitFramesActive(), "unit frames active")
+  -- player: rogue theme, smoke, numbers
+  ok(P.effect == ns.UF_EFFECTS.smoke, "rogue portrait: shadow smoke")
+  ok(P.health.text.text == "50 / 100", "health numbers: " .. tostring(P.health.text.text))
+  ok(P.level.text == 58 or P.level.text == "58", "level medallion")
+  local oldHealth = UnitHealth
+  UnitHealth = function() return SECRET end
+  fire("UNIT_HEALTH", "player")
+  ok(rawequal(P.health.value, SECRET), "hidden health still goes to the bar")
+  UnitHealth = oldHealth; fire("UNIT_HEALTH", "player")
+  -- effects: subtle out of combat, more in it
+  P.fx.live = {}; P.fx.acc = 0; P.fx.heat = 0.35
+  for _ = 1, 20 do tick(0.1) end
+  local calm = #P.fx.live
+  local oldCombat = UnitAffectingCombat
+  UnitAffectingCombat = function() return true end
+  for _ = 1, 40 do tick(0.1) end
+  local busy = #P.fx.live
+  ok(calm > 0 and busy > calm, ("effects: %d particles out of combat, %d in combat"):format(calm, busy))
+  ok(P.combat.alpha and P.combat.alpha > 0, "the portrait glows red in combat")
+  UnitAffectingCombat = oldCombat
+  for _ = 1, 40 do tick(0.1) end
+  -- target: a hostile elite NPC, then a mage
+  local oldExists, oldPlayer, oldClass, oldReaction, oldCls = UnitExists, UnitIsPlayer, UnitClass, UnitReaction, UnitClassification
+  UnitExists = function(u) return u == "player" or u == "target" end
+  UnitIsPlayer = function(u) return u == "player" end
+  UnitReaction = function() return 2 end
+  UnitClassification = function(u) if u == "target" then return "elite" end return "normal" end
+  fire("PLAYER_TARGET_CHANGED")
+  ok(T.tag.text == "Elite" and T.effect == ns.UF_EFFECTS.gold, "hostile elite: gold border, Elite tag, gold motes")
+  local r, g = T.name.textColor and T.name.textColor[1], T.name.textColor and T.name.textColor[2]
+  UnitClassification = function() return "normal" end
+  fire("PLAYER_TARGET_CHANGED")
+  ok(T.effect == nil and T.tag.text == "", "an ordinary hostile mob: no effect")
+  UnitIsPlayer = function(u) return u == "player" or u == "target" end
+  UnitClass = function(u) if u == "target" then return "Mage", "MAGE" end return oldClass(u) end
+  fire("PLAYER_TARGET_CHANGED")
+  ok(T.effect == ns.UF_EFFECTS.arcane, "a mage target wears the arcane theme")
+  -- cast bar
+  local oldCast = UnitCastingInfo
+  UnitCastingInfo = function(u) if u == "target" then return "Fireball", nil, 135812, 1000, 3500, false, 1, false end end
+  fire("UNIT_SPELLCAST_START", "target")
+  ok(T.cast.shown and T.cast.text.text == "Fireball" and T.cast.maxV == 3500, "target cast bar")
+  UnitCastingInfo = function() return nil end
+  fire("UNIT_SPELLCAST_STOP", "target")
+  ok(not T.cast.shown, "cast bar hides when the cast ends")
+  UnitCastingInfo = oldCast
+  -- fading follows the UI
+  ns.fadeContext.playerAlpha, ns.fadeContext.targetAlpha = 0.25, 0
+  tick(0.05)
+  ok(P.alpha and T.alpha ~= nil, "frames follow the interface's fading")
+  -- preview cycles class themes on the target frame
+  SlashCmdList.STEALTHUI("frames preview")
+  ok(T.attrs.unit == "player" and T.previewClass == "ROGUE", "preview shows you, in the rogue theme first")
+  for _ = 1, 3 do for _, tk in ipairs(tickers or {}) do if not tk.t.cancelled then tk.fn() end end end
+  ok(T.previewClass ~= "ROGUE", "and moves on to other classes: " .. tostring(T.previewClass))
+  for _ = 1, 12 do for _, tk in ipairs(tickers or {}) do if not tk.t.cancelled then tk.fn() end end end
+  ok(T.previewClass == nil and T.attrs.unit == "target", "then the target frame goes back to your target")
+  UnitExists, UnitIsPlayer, UnitClass, UnitReaction, UnitClassification = oldExists, oldPlayer, oldClass, oldReaction, oldCls
+  SlashCmdList.STEALTHUI("frames numbers")
+  ok(not db.unitFrames.numbers and P.health.text.text == "", "numbers can be turned off")
+  SlashCmdList.STEALTHUI("frames numbers")
+end
 -- lockpick status command works
 SlashCmdList.STEALTHUI("lockpick status")
 ok(table.concat(printed, " "):find("Lockpick window"), "lockpick status")

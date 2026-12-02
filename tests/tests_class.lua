@@ -38,10 +38,15 @@ local function aura(name, spellId, left, mine)
 end
 
 fire("ADDON_LOADED", "StealthCombatUI")
+fire("PLAYER_LOGIN")
 fire("PLAYER_ENTERING_WORLD", true, false)
 runTimers()
 for _ = 1, 10 do tick(0.05) end
 ok(ns.CLASS == MOCK_CLASS, "class is " .. MOCK_CLASS)
+local themeFx = ({ MAGE = "arcane", WARLOCK = "fel", PRIEST = "holy", PALADIN = "radiance", DRUID = "leaves",
+  SHAMAN = "storm", HUNTER = "wilds", WARRIOR = "embers" })[MOCK_CLASS]
+ok(SCUI_PlayerFrame and SCUI_PlayerFrame.effect == ns.UF_EFFECTS[themeFx], "player frame wears the " .. themeFx .. " theme")
+for _ = 1, 30 do tick(0.1) end
 ok(ns.commands.ledger == nil and ns.commands.lockpick == nil, "no ledger or lockpick commands")
 ok(ns.commands.fx and ns.commands.wardrobe and ns.commands.hud and ns.commands.kit, "shared commands kept")
 local titles = table.concat(sectionTitles, ",")

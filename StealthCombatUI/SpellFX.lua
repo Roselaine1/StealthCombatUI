@@ -201,6 +201,9 @@ local function Ring(fx, col, grow)
         col = col or fx.style.color, fadeIn = 0.04 })
 end
 
+-- Shared with the unit frames' portrait effects.
+ns.FX = { Emit = Emit, Step = StepParticles, TEX = TEX, EdgePoint = EdgePoint, rand = rand, pick = pick }
+
 local STYLES = {}
 
 STYLES.fire = {
