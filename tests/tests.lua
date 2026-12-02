@@ -1353,5 +1353,36 @@ printed = {}
 SlashCmdList.STEALTHUI("bars")
 ok(table.concat(printed, " "):find("bonus bar") and table.concat(printed, " "):find("MainActionBar"), "/stealthui bars shows the page and what was blocked")
 ok(table.concat(printed, " "):find("OtherAddon: Foo"), "/stealthui bars also lists blocks blamed on other addons")
+-- the modules window
+do
+  local n = 0
+  for _ in pairs(ns.moduleLoaded) do n = n + 1 end
+  ok(n == #ns.MODULE_INFO, ("every module running by default (%d of %d)"):format(n, #ns.MODULE_INFO))
+  SlashCmdList.STEALTHUI("modules")
+  local win = SCUI_ModulesWindow
+  local listed = false
+  for _, name in ipairs(UISpecialFrames) do if name == "SCUI_ModulesWindow" then listed = true end end
+  ok(win and win:IsShown() and listed, "/stealthui modules opens the window (Esc closes it)")
+  ok(#ns.ModuleRows == #ns.MODULE_INFO, "a switch for every module")
+  local row
+  for _, r in ipairs(ns.ModuleRows) do if r.key == "Wisp" then row = r end end
+  ok(row.check:GetChecked() and row.status.text:find("running"), "Wisps: ticked, running")
+  row.check:SetChecked(false); row.check:GetScript("OnClick")(row.check)
+  ok(db.modules.Wisp == false and row.status.text:find("off after reload"), "unticking it: off after the next reload")
+  row.check:SetChecked(true); row.check:GetScript("OnClick")(row.check)
+  ok(db.modules.Wisp == nil and row.status.text:find("running"), "ticking it again: nothing waiting")
+  ns.SetModuleWanted("SpellFX", false)
+  ok(db.modules.SpellFX == false and not ns.ModuleWanted("SpellFX"), "a module can be switched off")
+  ok(ns.ModuleBlocked("Finisher") == "needs", "modules that need it won't load without it")
+  ok(ns.moduleLoaded.SpellFX, "it keeps running until a reload")
+  ns.SetModuleWanted("SpellFX", true)
+  ok(db.modules.SpellFX == nil, "and back on")
+  ns.SetModuleWanted("UnitFrames", false)
+  ok(db.unitFrames.enabled == false, "the unit frames switch is the same as their own on/off setting")
+  ns.SetModuleWanted("UnitFrames", true)
+  ok(ns.ModuleBlocked("Ledger") == nil and ns.ModuleBlocked("Lockpick") == nil, "rogue-only modules allowed for a rogue")
+  SlashCmdList.STEALTHUI("modules")
+  ok(not win:IsShown(), "and the same command closes it")
+end
 ok(#errors == 0, "no errors anywhere " .. table.concat(errors, " | "))
 return table.concat(results, "\n") .. "\n\nLEDGER WINDOW:\n" .. ledgerText

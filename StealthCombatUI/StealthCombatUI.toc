@@ -33,3 +33,4 @@ Restock.lua
 FarmTracker.lua
 PvPSounds.lua
 Options.lua
+Modules.lua

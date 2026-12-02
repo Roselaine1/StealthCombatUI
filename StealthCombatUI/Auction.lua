@@ -8,6 +8,7 @@
 -- market per faction and ruleset, so prices are kept per market.
 
 local _, ns = ...
+ns.Define("Auction", function() -- runs only while this module is on (see Core.lua, MODULES)
 local Print, Money = ns.Print, ns.Money
 
 local SCAN_COOLDOWN = 15 * 60  -- seconds between full scans (server rule)
@@ -341,3 +342,4 @@ ns.Command("ah", function(rest)
         print("  |cffffd100/stealthui ah tooltip|r — prices in item tooltips: " .. ns.OnOff(a.tooltip))
     end
 end, "Auction house prices (scan, auto, tooltip)", 60)
+end)

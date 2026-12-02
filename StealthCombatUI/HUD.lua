@@ -11,6 +11,7 @@
 -- to take secret values directly, so the bars are fed the raw numbers and never do maths.
 
 local _, ns = ...
+ns.Define("HUD", function() -- runs only while this module is on (see Core.lua, MODULES)
 local IsSafeFrame = ns.IsSafeFrame
 
 local COMBO_POWER = (Enum and Enum.PowerType and Enum.PowerType.ComboPoints) or 4
@@ -384,3 +385,4 @@ ns.Command("hud", function(rest)
         ns.Print("Usage: /stealthui hud [move||reset||vignette||coins]")
     end
 end, "HUD on/off (move, reset, vignette, coins)", 50)
+end)

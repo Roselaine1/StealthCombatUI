@@ -8,6 +8,7 @@
 -- Below 5 it's empty; at 5 it's full and the glow shows. The game does the comparing.
 
 local _, ns = ...
+ns.Define("Finisher", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local TEX = "Interface\\AddOns\\StealthCombatUI\\Textures\\frame"
 local COMBO_POWER = (Enum and Enum.PowerType and Enum.PowerType.ComboPoints) or 4
@@ -109,3 +110,4 @@ for _, ev in ipairs({ "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED", "UPDAT
     ns.On(ev, function() C_Timer.After(0.2, Rebuild) end)
 end
 ns.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(3.5, Rebuild) end)
+end)

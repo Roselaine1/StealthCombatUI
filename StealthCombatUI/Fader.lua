@@ -4,6 +4,7 @@
 -- the "peek" key. Chat fades too, and comes back for whispers, party and guild talk.
 
 local _, ns = ...
+ns.Define("Fader", function() -- runs only while this module is on (see Core.lua, MODULES)
 local IsSafeFrame, ApplyAlpha = ns.IsSafeFrame, ns.ApplyAlpha
 
 local ACTION_BAR_NAMES = {
@@ -363,3 +364,4 @@ ns.Command("bars", function()
     print(#other == 0 and "  No actions blocked by other addons either."
         or ("  |cffffaa33Blocked because of other addons:|r " .. table.concat(other, ", ")))
 end, "check your action bar page (for stealth bar problems)", 95)
+end)

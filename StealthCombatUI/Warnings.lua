@@ -5,6 +5,7 @@
 -- Each warns once and resets after you repair / make room. Change them in settings.
 
 local _, ns = ...
+ns.Define("Warnings", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 -- === DURABILITY ===============================================================
 
@@ -68,3 +69,4 @@ end
 ns.On("BAG_UPDATE_DELAYED", CheckBags)
 
 ns.WarningsCheck = function() CheckDurability(); CheckBags() end
+end)

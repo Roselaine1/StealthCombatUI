@@ -8,6 +8,7 @@
 -- items: their worth is counted when you open them, under Lockboxes.
 
 local _, ns = ...
+ns.Define("Ledger", function() -- runs only while this module is on (see Core.lua, MODULES)
 local Print, Money = ns.Print, ns.Money
 
 local PICK_POCKET, PICK_LOCK = 921, 1804
@@ -63,7 +64,7 @@ local function Worth(bucket)
         if IsLockbox(itemID) then
             boxes = boxes + qty
         else
-            itemValue = itemValue + qty * (ns.ItemValue(itemID) or 0)
+            itemValue = itemValue + qty * (ns.ItemValue and ns.ItemValue(itemID) or 0)
         end
     end
     return bucket.coins + itemValue, itemValue, boxes
@@ -141,7 +142,8 @@ local function Refresh()
     end
 
     add(" ")
-    local status, priced = ns.AuctionStatus()
+    local status, priced = "Auction prices are off (modules window).", false
+    if ns.AuctionStatus then status, priced = ns.AuctionStatus() end
     add(GRAY .. status .. "|r")
     if priced == 0 then add(GRAY .. "Until then, items count at vendor price.|r") end
 
@@ -343,3 +345,4 @@ end, "Shadow Ledger: pickpocket & lockbox gold (reset, reset all)", 55)
 
 -- Only rogues pick pockets and locks: other classes don't get the ledger's command.
 ns.OnLoad(function() if not ns.IsClass("ROGUE") then ns.commands.ledger = nil end end)
+end)

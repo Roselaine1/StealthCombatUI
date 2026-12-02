@@ -8,6 +8,7 @@
 -- only thing you see over people's heads is the wisp.
 
 local _, ns = ...
+ns.Define("Wisp", function() -- runs only while this module is on (see Core.lua, MODULES)
 local IsSafeFrame, Plain, Print = ns.IsSafeFrame, ns.Plain, ns.Print
 
 local WISP_GLOW_COLOR = { 0.30, 0.70, 1.00 }
@@ -431,3 +432,4 @@ ns.Command("wisp", function(rest)
     end
     RefreshAllPlates()
 end, "Wisp contact orb commands", 30)
+end)

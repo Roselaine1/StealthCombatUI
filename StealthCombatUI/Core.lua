@@ -98,6 +98,7 @@ ns.DEFAULTS = {
         repair      = true,       -- repair gear at vendors that can
         guildRepair = false,      -- pay for repairs from the guild bank when allowed
     },
+    modules = {},                 -- [key] = false for a module switched off in the modules window
     scales = {                    -- size of each window (0.5 - 2.0)
         kit = 1, hud = 1, lure = 1, toasts = 1, wardrobe = 1, lockpick = 1, ledger = 1, farm = 1, restock = 1, playerframe = 1, targetframe = 1,
     },
@@ -373,6 +374,110 @@ ns.On("PLAYER_REGEN_ENABLED", function()
     end
 end)
 
+-- === MODULES ==================================================================
+-- Each part of the addon is a module that can be switched off on its own (the modules window,
+-- /stealthui modules), so a problem can be tracked down by turning things off one at a time.
+-- A module file wraps its code in ns.Define(key, function() ... end); the code only runs at
+-- load if the module is on, so a switched-off module adds nothing at all to the game.
+-- requires: modules it can't work without. classes: only loads for these classes.
+-- setting: a module that already had its own on/off setting uses that same setting.
+
+ns.MODULE_CATEGORIES = {
+    { key = "interface", label = "Interface" },
+    { key = "combat",    label = "Combat" },
+    { key = "class",     label = "Class tools" },
+    { key = "gear",      label = "Gear & bags" },
+    { key = "economy",   label = "Economy & farming" },
+    { key = "social",    label = "Social & fun" },
+}
+ns.MODULE_INFO = {
+    { key = "UIScale",     cat = "interface", label = "UI scale",            desc = "Shrink the whole interface below the game's 64% minimum, and keep your choice." },
+    { key = "Fader",       cat = "interface", label = "Fader",               desc = "Hides the default UI while you explore; each part comes back in combat, on hover, or while you hold Alt." },
+    { key = "HUD",         cat = "interface", label = "HUD",                 desc = "Slim health, energy and combo bars under your character, with Slice and Dice and poison timers.", requires = { "Fader" } },
+    { key = "UnitFrames",  cat = "interface", label = "Unit frames",         desc = "StealthCombatUI's own player and target frames with 3D portraits, instead of Blizzard's.", requires = { "Fader", "SpellFX" }, setting = "unitFrames.enabled" },
+    { key = "Cursor",      cat = "interface", label = "Cursor",              desc = "Tooltips follow the mouse, and things you can click in the world sparkle under it." },
+    { key = "Toasts",      cat = "interface", label = "Loot pop-ups",        desc = "Loot and coins pop up beside your character instead of piling up in chat." },
+    { key = "Warnings",    cat = "interface", label = "Warnings",            desc = "A heads-up when your gear is about to break or your bags are nearly full.", requires = { "Toasts" } },
+    { key = "SpellFX",     cat = "combat",    label = "Spell effects",       desc = "Pressing an action button lights it up in the spell's element: fire, frost, shadow, and so on." },
+    { key = "Finisher",    cat = "combat",    label = "Finisher glow",       desc = "Your finishers glow gold on your bars at full combo points.", requires = { "SpellFX" }, classes = { ROGUE = true, DRUID = true } },
+    { key = "PvPSounds",   cat = "combat",    label = "PvP sounds",          desc = "Your own sounds on an honorable kill, a PvP death, and duels." },
+    { key = "ClassKit",    cat = "class",     label = "Class tools bar",     desc = "A small row of one-click buttons for your class's chores. Only shows a button when there's something to do." },
+    { key = "ClassTools",  cat = "class",     label = "Class tools buttons", desc = "The buttons on that bar: poisons, food and water, healthstones, scrolls and the rest.", requires = { "ClassKit" } },
+    { key = "Buffs",       cat = "class",     label = "Buff helper",         desc = "One button that buffs whoever is missing your buff, at the best rank for their level.", requires = { "ClassKit" } },
+    { key = "Ledger",      cat = "class",     label = "Shadow Ledger",       desc = "Counts what pickpocketing and lockboxes earn you, with gold per hour.", classes = { ROGUE = true } },
+    { key = "Lockpick",    cat = "class",     label = "Lockpicking",         desc = "One-click lockpicking: a button that picks the lock, then opens the box.", requires = { "Ledger" }, classes = { ROGUE = true } },
+    { key = "Wardrobe",    cat = "gear",      label = "Wardrobe",            desc = "Automatic gear swapping for each situation: gathering, fishing, swimming, running, stealth." },
+    { key = "Bags",        cat = "gear",      label = "Bags",                desc = "Keeps your bags in a fixed order, and B opens the reagent bag too." },
+    { key = "Merchant",    cat = "gear",      label = "Merchant",            desc = "Sells gray items and repairs your gear at vendors." },
+    { key = "Lure",        cat = "gear",      label = "Lure button",         desc = "One click puts your best lure on your fishing pole." },
+    { key = "Auction",     cat = "economy",   label = "Auction prices",      desc = "Auction house prices in tooltips (Artisan Ledger's prices when it's installed)." },
+    { key = "Restock",     cat = "economy",   label = "Restock",             desc = "Keeps reagents, poisons and the like topped up at vendors." },
+    { key = "FarmTracker", cat = "economy",   label = "Farming tracker",     desc = "Times your farming and shows items, reputation, gold and XP per hour." },
+    { key = "Wisp",        cat = "social",    label = "Wisps",               desc = "A floating wisp over people you often play with, and glints over friendly NPCs." },
+    { key = "Language",    cat = "social",    label = "Darnassian",          desc = "Night Elf characters speak Darnassian when they log in." },
+}
+local moduleInfo = {}
+for _, m in ipairs(ns.MODULE_INFO) do moduleInfo[m.key] = m end
+ns.moduleInfoByKey = moduleInfo
+
+local defined, definedOrder = {}, {}
+ns.moduleLoaded = {}  -- [key] = true when it ran at this load
+
+function ns.Define(key, body)
+    defined[key] = body
+    table.insert(definedOrder, key)
+end
+
+local function SettingValue(path)
+    local t = ns.db
+    for part in path:gmatch("[^.]+") do
+        if type(t) ~= "table" then return nil end
+        t = t[part]
+    end
+    return t
+end
+
+-- Whether you've left the module switched on (requirements aside).
+function ns.ModuleWanted(key)
+    if not ns.db then return true end
+    local m = moduleInfo[key]
+    if m and m.setting then return SettingValue(m.setting) and true or false end
+    return ns.db.modules[key] ~= false
+end
+
+function ns.SetModuleWanted(key, on)
+    local m = moduleInfo[key]
+    if m and m.setting then
+        local t, last = ns.db, nil
+        local parts = {}
+        for part in m.setting:gmatch("[^.]+") do table.insert(parts, part) end
+        for i = 1, #parts - 1 do t[parts[i]] = t[parts[i]] or {}; t = t[parts[i]] end
+        t[parts[#parts]] = on and true or false
+    end
+    if on then ns.db.modules[key] = nil else ns.db.modules[key] = false end
+end
+
+-- Why a module won't load even though it's switched on (nil if nothing stops it).
+function ns.ModuleBlocked(key)
+    local m = moduleInfo[key]
+    if not m then return nil end
+    if m.classes and not m.classes[ns.CLASS or ""] then return "class" end
+    for _, req in ipairs(m.requires or {}) do
+        if not ns.ModuleWanted(req) or ns.ModuleBlocked(req) then return "needs", req end
+    end
+    return nil
+end
+
+local function RunModules()
+    for _, key in ipairs(definedOrder) do
+        if ns.ModuleWanted(key) and not ns.ModuleBlocked(key) then
+            local ok, err = pcall(defined[key])
+            ns.moduleLoaded[key] = ok
+            if not ok then geterrorhandler()(err) end
+        end
+    end
+end
+
 -- === STARTUP ==================================================================
 
 ns.On("ADDON_LOADED", function(_, loaded)
@@ -383,6 +488,7 @@ ns.On("ADDON_LOADED", function(_, loaded)
     ApplyDefaults(StealthCombatUICharDB, ns.CHAR_DEFAULTS)
     ns.db, ns.charDB = StealthCombatUIDB, StealthCombatUICharDB
     ns.CLASS = select(2, UnitClass("player")) or ns.CLASS
+    RunModules()
     for key in pairs(ns.SEGMENTS) do ns.ApplySegmentScale(key, false) end
     for _, fn in ipairs(loadCallbacks) do
         local ok, err = pcall(fn, ns.db, ns.charDB)

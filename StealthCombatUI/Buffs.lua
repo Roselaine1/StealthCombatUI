@@ -12,6 +12,7 @@
 -- People flagged for PvP are skipped while you aren't, so buffing never flags you.
 
 local _, ns = ...
+ns.Define("Buffs", function() -- runs only while this module is on (see Core.lua, MODULES)
 local Kit = ns.Kit
 
 -- { name, covers = group versions, mana = only mana users, refresh = seconds left that
@@ -181,3 +182,4 @@ ns.Command("buffs", function(rest)
 end, "buff helper: which buffs it hands out", 8)
 
 ns.OnLoad(function() if not BUFFS[ns.CLASS or ""] then ns.commands.buffs = nil end end)
+end)

@@ -25,6 +25,8 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
 - **Small extras.** Custom PvP kill and death sounds, loot pop-ups, and a UI scale below the game's 64% minimum.
 - **Window sizes.** Every window can be resized on its own: hold Ctrl and scroll over it, or use `/stealthui size`.
 
+- **Modules window.** Every part of the addon can be switched off on its own, Leatrix-style, to track down a problem: `/stealthui modules`, or Ctrl-click the minimap button. A module that's off doesn't load at all.
+
 Type `/stealthui` in game for every command.
 
 ![Unit frames](docs/unit-frames.png)
@@ -55,6 +57,7 @@ Just push to `main`. Any push that changes the addon publishes a new release by 
 |---|---|
 | `StealthCombatUI/` | The addon itself (what goes in AddOns) |
 | `tests/` | Offline tests: the addon runs against mocked game APIs |
+| `tests/modules_smoke.py` | Loads the addon with each module off in turn (and all off) and checks for errors |
 | `tools/make_textures.py` | Draws the spell-effect particle textures |
 | `tools/preview_unit_frames.py` | Draws the unit frames (each class theme, or `states`: calm, stealth, combat, elite), with the real effect code |
 | `tools/preview_spell_fx.py` | Runs the real spell-effect code offline and renders a preview image |

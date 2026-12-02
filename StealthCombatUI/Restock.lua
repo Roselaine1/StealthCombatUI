@@ -11,6 +11,7 @@
 -- while the list is open, or with the suggestions for your class.
 
 local _, ns = ...
+ns.Define("Restock", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local SOURCE = "StealthCombatUI restock"
 local MAX_ROWS = 14
@@ -377,3 +378,4 @@ ns.Command("restock", function(rest)
         ns.ToggleRestock()
     end
 end, "keep items in stock: opens the list (add, remove, auto)", 9)
+end)

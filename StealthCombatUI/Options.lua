@@ -23,9 +23,9 @@ local OPTIONS = {
 
     { "Screen" },
     { "uiScale.enabled", "Custom UI scale", "Use the size below instead of the game's own UI scale. It can go smaller than the game's 64% limit, and it stays put after relogs.",
-        function(value) ns.SetUIScale(nil, value) end },
+        function(value) if ns.SetUIScale then ns.SetUIScale(nil, value) end end },
     { "uiScale.value", "UI size", "How big the whole interface is. Type /stealthui scale pixel for the sharpest size for your screen.",
-        function(value) ns.SetUIScale(value) end, { 0.30, 1.00, 0.01 } },
+        function(value) if ns.SetUIScale then ns.SetUIScale(value) end end, { 0.30, 1.00, 0.01 } },
 
     { "Unit frames" },
     { "unitFrames.enabled", "Player and target frames", "StealthCombatUI's own frames with 3D portraits and your class's look, instead of Blizzard's. Takes effect after /reload.",
@@ -50,7 +50,7 @@ local OPTIONS = {
     { "World" },
     { "sparkles.hover", "Sparkles on objects", "Stars drift up when you point at a chest, quest object, herb, ore or other object on the ground. Never on players or NPCs." },
     { "sparkles.npcs", "Glints over friendly NPCs", "Turns on friendly NPC nameplates and shows only a glint.",
-        function(value) ns.SetNPCGlints(value) end },
+        function(value) if ns.SetNPCGlints then ns.SetNPCGlints(value) end end },
     { "wisp.enabled", "Wisp over your contacts", "Friends, guildmates and people you often play with.", Refresh },
     { "wisp.quietPlates", "Hide other friendly nameplates", "Only your contacts keep anything over their heads.", Refresh },
 
@@ -264,6 +264,7 @@ btn:SetScript("OnEnter", function(self)
     GameTooltip:AddLine("Right-Click: Settings", 0.7, 0.85, 1.0)
     if ns.IsClass("ROGUE") then GameTooltip:AddLine("Middle-Click: Shadow Ledger", 0.7, 0.85, 1.0) end
     GameTooltip:AddLine("Shift-Click: Wardrobe (gear sets)", 0.7, 0.85, 1.0)
+    GameTooltip:AddLine("Ctrl-Click: Modules (switch parts on or off)", 0.7, 0.85, 1.0)
     GameTooltip:AddLine("Hold " .. (ns.db and ns.db.peekKey or "ALT") .. ": peek at the whole UI", 0.7, 0.85, 1.0)
     GameTooltip:AddLine("/stealthui for all commands", 0.6, 0.6, 0.6)
     GameTooltip:Show()
@@ -272,13 +273,15 @@ btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 btn:SetScript("OnClick", function(_, button)
     if not ns.db then return end
-    if IsShiftKeyDown() then
-        ns.ToggleWardrobe()
+    if IsControlKeyDown() then
+        if ns.ToggleModules then ns.ToggleModules() end
+    elseif IsShiftKeyDown() then
+        if ns.ToggleWardrobe then ns.ToggleWardrobe() else ns.Print("The Wardrobe module is off (Ctrl-click for modules).") end
     elseif button == "RightButton" then
         OpenSettings()
     elseif button == "MiddleButton" and ns.IsClass("ROGUE") then
-        ns.ToggleLedger()
+        if ns.ToggleLedger then ns.ToggleLedger() end
     else
-        ns.commands.toggle.fn()
+        if ns.commands.toggle then ns.commands.toggle.fn() else ns.Print("The Fader module is off (Ctrl-click for modules).") end
     end
 end)

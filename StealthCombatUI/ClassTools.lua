@@ -16,6 +16,7 @@
 -- Spells are cast by name where the game picks the highest rank itself.
 
 local _, ns = ...
+ns.Define("ClassTools", function() -- runs only while this module is on (see Core.lua, MODULES)
 local Kit = ns.Kit
 local Register = Kit.Register
 
@@ -499,4 +500,5 @@ ns.OnLoad(function()
     elseif ns.IsClass("ROGUE") then
         table.insert(Kit.extraHelp, "  |cffffd100/stealthui kit poison mh||oh <kind>|r — which poison goes on each weapon")
     end
+end)
 end)

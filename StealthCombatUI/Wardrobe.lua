@@ -20,6 +20,7 @@
 -- (see "SELL PROTECTION" at the bottom).
 
 local _, ns = ...
+ns.Define("Wardrobe", function() -- runs only while this module is on (see Core.lua, MODULES)
 local Print = ns.Print
 
 -- === SETS =====================================================================
@@ -1134,3 +1135,4 @@ ns.Command("wardrobe", function(rest)
         ns.ToggleWardrobe()
     end
 end, "Gear sets that swap automatically (status, check, on, off)", 57)
+end)

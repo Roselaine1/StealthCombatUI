@@ -2,6 +2,7 @@
 -- At a vendor: sell gray items and repair your gear, then tell you what it came to.
 
 local _, ns = ...
+ns.Define("Merchant", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local selling -- ticker while junk is being sold one item at a time
 
@@ -79,3 +80,4 @@ ns.Command("vendor", function(rest)
         ns.Print("Usage: /stealthui vendor junk||repair||guild")
     end
 end, "junk||repair||guild — vendor conveniences", 65)
+end)

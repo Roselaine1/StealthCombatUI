@@ -14,6 +14,7 @@
 -- /stealthui farm opens it; /stealthui farm turnin [item] 20 50 sets a turn-in.
 
 local _, ns = ...
+ns.Define("FarmTracker", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local EXALTED = 42000 -- reputation totals run from -42000 (Hated) to 42999 (Exalted)
 local STANDINGS = { { -42000, "Hated" }, { -6000, "Hostile" }, { -3000, "Unfriendly" }, { 0, "Neutral" },
@@ -187,7 +188,7 @@ end)
 -- What the session's loot is worth.
 local function LootValue()
     local total = 0
-    for id, n in pairs(S().items) do total = total + n * (ns.ItemValue(id) or 0) end
+    for id, n in pairs(S().items) do total = total + n * (ns.ItemValue and ns.ItemValue(id) or 0) end
     return total
 end
 
@@ -207,7 +208,7 @@ local function Lines()
             local got = s.items[t.id] or 0
             local rate = PerHour(got)
             local text = ("%s  +%s %s(%s/h)|r"):format(Name(t.id), Comma(got), GRAY, Comma(rate))
-            local tip = { "Looted this session: " .. Comma(got), "Worth about " .. M(got * (ns.ItemValue(t.id) or 0)) }
+            local tip = { "Looted this session: " .. Comma(got), "Worth about " .. M(got * (ns.ItemValue and ns.ItemValue(t.id) or 0)) }
             if t.goal then
                 local have = HaveAll(t.id)
                 local left = math.max(0, t.goal - have)
@@ -272,7 +273,7 @@ local function Lines()
     for _, t in ipairs(F().targets) do if t.type == "item" then tracked[t.id] = true end end
     local best = {}
     for id, n in pairs(s.items) do
-        if not tracked[id] then table.insert(best, { id = id, n = n, v = n * (ns.ItemValue(id) or 0) }) end
+        if not tracked[id] then table.insert(best, { id = id, n = n, v = n * (ns.ItemValue and ns.ItemValue(id) or 0) }) end
     end
     table.sort(best, function(a, b) return a.v > b.v end)
     for i = 1, math.min(3, #best) do
@@ -535,3 +536,4 @@ ns.Command("farm", function(rest)
         ns.ToggleFarm()
     end
 end, "farming tracker (add [item] [goal], rep, xp, turnin, goal, reset)", 9)
+end)

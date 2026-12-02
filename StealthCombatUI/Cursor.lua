@@ -2,6 +2,7 @@
 -- Tooltips follow the mouse, and things you can click in the world sparkle under it.
 
 local _, ns = ...
+ns.Define("Cursor", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 -- === TOOLTIP ON THE CURSOR ====================================================
 -- Blizzard places world and many UI tooltips with GameTooltip_SetDefaultAnchor (bottom-right
@@ -166,7 +167,7 @@ ns.Command("sparkle", function(rest)
         s.hover = not s.hover
         ns.Print("Sparkles at the cursor over objects on the ground: " .. ns.OnOff(s.hover) .. ".")
     elseif sub == "npcs" then
-        ns.SetNPCGlints(not s.npcs)
+        if ns.SetNPCGlints then ns.SetNPCGlints(not s.npcs) else s.npcs = not s.npcs end
         ns.Print("Glints over friendly NPCs: " .. ns.OnOff(s.npcs) .. ".")
     else
         ns.Print("Sparkle commands:")
@@ -174,3 +175,4 @@ ns.Command("sparkle", function(rest)
         print("  |cffffd100/stealthui sparkle npcs|r — glints over friendly NPCs (hides their nameplate bars): " .. ns.OnOff(s.npcs))
     end
 end, "hover||npcs — sparkles on objects on the ground", 21)
+end)

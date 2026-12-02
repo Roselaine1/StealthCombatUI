@@ -9,6 +9,7 @@
 -- The game only finds NEW files after a full restart of the client (/reload isn't enough).
 
 local _, ns = ...
+ns.Define("PvPSounds", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local FOLDER = "Interface\\AddOns\\StealthCombatUI\\Sounds\\"
 local DEDUPE = 1.5        -- one kill can be reported twice; play once
@@ -181,3 +182,4 @@ ns.Command("pvpsound", function(rest)
         print("  |cff8c8c8cNew files need a full game restart before they can play.|r")
     end
 end, "Your own sounds on honorable kills, PvP deaths and duels (test, honor, death, duels)", 70)
+end)

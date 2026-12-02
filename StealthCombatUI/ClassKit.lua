@@ -14,6 +14,7 @@
 -- small helpers they share (ns.Kit).
 
 local _, ns = ...
+ns.Define("ClassKit", function() -- runs only while this module is on (see Core.lua, MODULES)
 local Kit = {}
 ns.Kit = Kit
 
@@ -534,3 +535,4 @@ ns.Command("kit", function(rest)
 end, "your class's one-click tools bar (on/off, tool <name>, reset)", 7)
 Kit.commands = {}
 Kit.extraHelp = {}
+end)

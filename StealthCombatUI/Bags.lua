@@ -17,6 +17,7 @@
 -- and closes it again with the rest.
 
 local _, ns = ...
+ns.Define("Bags", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local ORDER = { consumable = 1, gear = 2, other = 3, empty = 4, quest = 5, junk = 6 }
 local CLASS_CONSUMABLE, CLASS_WEAPON, CLASS_ARMOR, CLASS_QUEST = 0, 2, 4, 12
@@ -376,3 +377,4 @@ ns.Command("sort", function(rest)
         ns.SortBags(true)
     end
 end, "Sort bags now (auto, reagent)", 59)
+end)

@@ -3,6 +3,7 @@
 -- piling up in chat. Pickpocket and lockbox loot is tagged so you can see where it came from.
 
 local _, ns = ...
+ns.Define("Toasts", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local MAX_TOASTS, LIFE, RISE = 6, 3.2, 34
 
@@ -148,3 +149,4 @@ ns.Command("toasts", function(rest)
         ns.Print("Loot pop-ups by your character: " .. ns.OnOff(t.enabled) .. ".")
     end
 end, "Loot pop-ups on/off (chat: keep loot lines out of chat)", 45)
+end)

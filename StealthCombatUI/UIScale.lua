@@ -7,6 +7,7 @@
 -- resets it mid-fight, your scale comes back the moment combat ends.
 
 local _, ns = ...
+ns.Define("UIScale", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local MIN_SCALE, MAX_SCALE = 0.30, 1.00
 local applying = false
@@ -113,3 +114,4 @@ ns.Command("size", function(rest)
     end
     print("  |cffffd100/stealthui size kit 130|r — set one (50–200)")
 end, "<window> <50-200> — resize one of the addon's windows", 5)
+end)

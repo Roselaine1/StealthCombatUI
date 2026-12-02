@@ -21,6 +21,7 @@
 -- (status bars accept hidden values); the numbers show whenever the game lets them.
 
 local _, ns = ...
+ns.Define("UnitFrames", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local TEX = "Interface\\AddOns\\StealthCombatUI\\Textures\\"
 local PORTRAIT = 70
@@ -1272,3 +1273,4 @@ ns.Command("frames", function(rest)
         print("  |cffffd100/stealthui frames on||off|r (then /reload) · |cffffd100frames reset|r")
     end
 end, "player / target frames (move, preview, effects, numbers, on/off, reset)", 6)
+end)

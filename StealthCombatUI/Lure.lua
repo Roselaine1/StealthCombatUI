@@ -8,6 +8,7 @@
 -- Move it like the HUD: hold your peek key (Alt) and drag.
 
 local _, ns = ...
+ns.Define("Lure", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 -- Lures, best first: { item ID, fishing bonus }.
 local LURES = {
@@ -196,3 +197,4 @@ ns.Command("lure", function()
     Update()
     ns.Print("One-click lure button: " .. ns.OnOff(ns.db.lure.enabled) .. ".")
 end, "One-click lure button while a fishing pole is equipped", 58)
+end)

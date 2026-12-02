@@ -22,6 +22,8 @@ function Frame(kind)
   f.SetAlpha = function(self, a) self.alpha = a end
   f.SetVertexColor = function(self, r, g, b) self.col = { r, g, b } end
   f.SetTextColor = function(self, r, g, b) self.textColor = { r, g, b } end
+  f.SetChecked = function(self, v) self.checked = v and true or false end
+  f.GetChecked = function(self) return self.checked end
   f.SetAtlas = function(self, name) self.atlas = name end
   f.IsShown = function(self) return self.shown end
   f.IsVisible = function(self) return self.shown end
@@ -278,6 +280,8 @@ mounted = false
 IsMounted = function() return mounted end
 UIErrorsFrame = { AddMessage = function(_, m) lastError = m end }
 UISpecialFrames = {}
+reloads = 0
+ReloadUI = function() reloads = reloads + 1 end
 NUM_BAG_SLOTS = 0
 C_TooltipInfo = C_TooltipInfo or {}
 buyback = {}

@@ -17,6 +17,7 @@
 -- out, so are the effects. Nothing here touches the buttons themselves, so it's safe in combat.
 
 local _, ns = ...
+ns.Define("SpellFX", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local TEX = "Interface\\AddOns\\StealthCombatUI\\Textures\\"
 local ASPECT = { flame = 1, ray = 0.25, bolt = 0.5, shard = 0.5, slash = 2 } -- width / height
@@ -769,3 +770,4 @@ ns.Command("fx", function(rest)
         print("  |cffffd100/stealthui fx what <spell name>|r — which element a spell gets")
     end
 end, "glowing spell presses (test, on/off, size)", 6)
+end)

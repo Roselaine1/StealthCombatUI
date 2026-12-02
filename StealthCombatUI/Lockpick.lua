@@ -9,6 +9,7 @@
 -- in combat it dims and the button does nothing.
 
 local _, ns = ...
+ns.Define("Lockpick", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local PICK_LOCK = 1804
 
@@ -217,3 +218,4 @@ ns.Command("lockpick", function(rest)
 end, "One-click lockpicking window for lockboxes", 56)
 
 ns.OnLoad(function() if not ns.IsClass("ROGUE") then ns.commands.lockpick = nil end end)
+end)

@@ -2,6 +2,7 @@
 -- Night Elf characters speak Darnassian when they log in.
 
 local _, ns = ...
+ns.Define("Language", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local DARNASSIAN_ID = 2
 
@@ -55,3 +56,4 @@ ns.Command("darnassian", function()
     ns.db.autoDarnassian = not ns.db.autoDarnassian
     ns.Print("Night Elves speak Darnassian on login: " .. ns.OnOff(ns.db.autoDarnassian) .. ".")
 end, "Night Elves speak Darnassian on login", 40)
+end)
