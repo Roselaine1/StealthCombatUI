@@ -1207,7 +1207,7 @@ do
       ok(S.panel:IsShown() and not S.state.down, "a server-specific Slice and Dice number: learned from the spellbook, found in combat")
       printed = {}
       SlashCmdList.STEALTHUI("snd check")
-      ok(table.concat(printed, " "):find("99123") and table.concat(printed, " "):find("Found it"), "/stealthui snd check says what it sees")
+      ok(table.concat(printed, " "):find("99123") and table.concat(printed, " "):find("by number: found"), "/stealthui snd check says what it sees")
       C_UnitAuras.GetAuraDataBySpellName, C_UnitAuras.GetAuraDataByIndex = oldByName, oldByIndex
       C_Spell.GetSpellInfo = oldInfo
       IsPlayerSpell = function(id) return id == 6774 or oldKnown(id) end

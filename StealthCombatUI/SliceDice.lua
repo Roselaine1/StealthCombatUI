@@ -406,18 +406,43 @@ ns.Command("snd", function(rest)
         Place()
         ns.Print("Slice and Dice tracker moved back under your character.")
     elseif arg == "check" then
-        -- what the tracker sees: tell Claude these lines if Slice and Dice isn't picked up
+        -- what the tracker sees, and which of the game's lookups still work right now (in a
+        -- fight some of them may be hidden): tell Claude these lines
         LearnID()
-        local a = Find()
-        ns.Print(("Slice and Dice check: spellbook number %s, known %s, in combat %s."):format(
-            tostring(knownID), tostring(Known()), tostring(Plain(UnitAffectingCombat("player")))))
-        if a then
-            print(("  Found it: spell %s, time left %s, instance %s."):format(tostring(Plain(a.spellId) or "hidden"),
-                ns.IsSecret(a.expirationTime) and "hidden" or tostring(a.expirationTime and math.floor(a.expirationTime - GetTime()) or "?"),
-                tostring(Plain(a.auraInstanceID) or "hidden")))
-        else
-            print("  Not found right now. (Put Slice and Dice up and type this again.)")
+        local inFight = Plain(UnitAffectingCombat("player"))
+        ns.Print(("Slice and Dice check: number %s, known %s, in combat %s."):format(
+            tostring(knownID), tostring(Known()), tostring(inFight)))
+        local function Show(label, a)
+            if a == nil then return label .. " nothing" end
+            local left = ns.IsSecret(a.expirationTime) and "hidden" or tostring(a.expirationTime and math.floor(a.expirationTime - GetTime()))
+            return ("%s found (spell %s, time %s, instance %s)"):format(label, ns.IsSecret(a.spellId) and "hidden" or tostring(a.spellId),
+                left, ns.IsSecret(a.auraInstanceID) and "hidden" or tostring(a.auraInstanceID))
         end
+        local lines = {}
+        if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+            local ok, a = pcall(C_UnitAuras.GetPlayerAuraBySpellID, knownID or 6774)
+            table.insert(lines, ok and Show("by number:", a) or "by number: error")
+        end
+        if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
+            local ok, a = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", SndName(), "HELPFUL")
+            table.insert(lines, ok and Show("by name:", a) or "by name: error")
+        end
+        if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+            local n, hiddenNames = 0, 0
+            for k = 1, 40 do
+                local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", k, "HELPFUL")
+                if not ok or not a then break end
+                n = n + 1
+                if ns.IsSecret(a.name) then hiddenNames = hiddenNames + 1 end
+            end
+            table.insert(lines, ("buff list: %d buffs, %d with hidden names"):format(n, hiddenNames))
+        end
+        if state.instance and C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID then
+            local ok, a = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, "player", state.instance)
+            table.insert(lines, ok and Show("by instance " .. state.instance .. ":", a) or "by instance: error")
+        end
+        table.insert(lines, "timer object: " .. tostring(C_UnitAuras and C_UnitAuras.GetAuraDuration ~= nil))
+        for _, line in ipairs(lines) do print("  " .. line) end
     elseif arg == "test" then
         state.up, state.aura = true, { expirationTime = GetTime() + 12, duration = 21 }
         Sweep()
