@@ -53,7 +53,7 @@ end''')
 THEMES = {  # mirrors UnitFrames.lua
     "ROGUE": ("smoke", (0.42, 0.38, 0.50), (0.55, 0.30, 0.90), (1, 0.96, 0.41), "Rose"),
     "MAGE": ("arcane", (0.45, 0.60, 0.95), (0.80, 0.45, 1.00), (0.25, 0.78, 0.92), "Mage"),
-    "WARLOCK": ("fel", (0.40, 0.55, 0.30), (0.40, 1.00, 0.30), (0.53, 0.53, 0.93), "Warlock"),
+    "WARLOCK": ("demonic", (0.48, 0.30, 0.58), (0.45, 1.00, 0.25), (0.53, 0.53, 0.93), "Warlock"),
     "PRIEST": ("holy", (0.85, 0.85, 0.80), (1.00, 0.92, 0.60), (1, 1, 1), "Priest"),
     "PALADIN": ("radiance", (0.95, 0.75, 0.35), (1.00, 0.85, 0.40), (0.96, 0.55, 0.73), "Paladin"),
     "DRUID": ("leaves", (0.55, 0.42, 0.22), (0.45, 0.95, 0.35), (1, 0.49, 0.04), "Druid"),
@@ -119,6 +119,8 @@ def frame(cls, state="calm", mirrored=False, elite=False, label=None, name=None,
         WS = D * 256 / 112 * 0.78
         blit(base, "uf2_wings", rcx - sx * WS * 64 / 256, rcy, WS, WS, (1.0, 0.8, 0.38), 1.0, 0, "BLEND", flip=not mirrored)
     blit(base, "glow", rcx, rcy, D * 1.9, D * 1.9, g, min(0.7, 0.06 + 0.22 * heat + 0.15 * st))
+    if effect == "demonic":
+        blit(base, "sigil", rcx, rcy, D * 1.6, D * 1.6, g, min(1, 0.25 + 0.45 * heat), 0.4)
     # housing
     hx0 = ox + (0 if mirrored else D - 16); hw = FW - (D - 16)
     hcx, hcy = hx0 + hw / 2, oy + HT + HH / 2
@@ -133,6 +135,8 @@ def frame(cls, state="calm", mirrored=False, elite=False, label=None, name=None,
     blit(base, "uf_bar", cx0 + cw / 2, oy + HT + 32, cw, 10, pc, 1.0, 0, "BLEND")
     # ring: disc, head, vignette, inner light, ring glow, metal
     blit(base, "uf2_disc", rcx, rcy, D, D, tuple(c * (0.35 - 0.2 * st) for c in g), 1.0, 0, "BLEND")
+    if effect == "arcane":
+        blit(base, "rune", rcx, rcy, D * 0.95, D * 0.95, g, min(1, 0.25 + 0.45 * heat), 0.5)
     hi = head_image()
     sub = np.zeros((MODEL * S, MODEL * S, 3), np.float32)
     hb = base[int((rcy - MODEL / 2) * S):int((rcy - MODEL / 2) * S) + MODEL * S, int((rcx - MODEL / 2) * S):int((rcx - MODEL / 2) * S) + MODEL * S]

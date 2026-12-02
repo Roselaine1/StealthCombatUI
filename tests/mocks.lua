@@ -21,6 +21,7 @@ function Frame(kind)
   f.GetAlpha = function(self) return self.alpha end
   f.SetAlpha = function(self, a) self.alpha = a end
   f.SetVertexColor = function(self, r, g, b) self.col = { r, g, b } end
+  f.SetAtlas = function(self, name) self.atlas = name end
   f.IsShown = function(self) return self.shown end
   f.IsVisible = function(self) return self.shown end
   f.Show = function(self) self.shown = true end
@@ -317,6 +318,9 @@ UnitCastingInfo = UnitCastingInfo or function() return nil end
 UnitChannelInfo = UnitChannelInfo or function() return nil end
 RegisterUnitWatch = RegisterUnitWatch or function(f) unitWatched = unitWatched or {}; unitWatched[f] = true end
 UnregisterUnitWatch = function(f) if unitWatched then unitWatched[f] = nil end end
+C_Texture = { GetAtlasInfo = function(name)
+  if atlasMissing or not name:find("^UI%-HUD") or name:find("Winged") then return nil end
+  return { width = 99, height = 81 } end }
 EventRegistry = { callbacks = {} }
 function EventRegistry:RegisterCallback(name, fn, owner) self.callbacks[name] = self.callbacks[name] or {}; table.insert(self.callbacks[name], fn) end
 function EventRegistry:TriggerEvent(name, ...) for _, fn in ipairs(self.callbacks[name] or {}) do fn(...) end end

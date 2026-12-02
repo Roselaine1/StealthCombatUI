@@ -3,14 +3,14 @@
 -- a round 3D portrait in a metal ring at the outer end, with the name, health and power running
 -- out from it in a slim housing, and the level on a medallion under the ring.
 --   * a class theme: rogues trail shadow smoke, mages a turning arcane rune, warlocks fel flames,
---     priests holy rays, paladins golden radiance, druids leaves, shamans crackling lightning,
+--     (warlocks: shadow smoke, fel fire and a turning demonic sigil), priests holy rays, paladins golden radiance, druids leaves, shamans crackling lightning,
 --     hunters drifting wilds, warriors embers. A light circles the ring.
 --   * the portrait reacts: a shroud of smoke in stealth (a puff as you slip in and out), a
 --     brighter ring and red glow in combat, light spiralling in while you cast, a red heartbeat
 --     at low health
 --   * combo points as gems under your bars (rogues, and druids in cat form)
 --   * targets wear their own class's theme when they're players; NPCs are red / yellow / green
---     by how they feel about you; elites get gold dragon wings, rares silver ones
+--     by how they feel about you; elites get Blizzard's gold dragon border, rares the silver one
 --   * a cast bar under the target (gold when you can interrupt it, grey when you can't)
 --
 -- Click a frame to target, right-click for the usual menu. They fade with the rest of the
@@ -34,7 +34,7 @@ local function pick(t) return t[math.random(#t)] end
 local CLASS_THEMES = {
     ROGUE   = { fx = "smoke",    border = { 0.42, 0.38, 0.50 }, glow = { 0.55, 0.30, 0.90 } },
     MAGE    = { fx = "arcane",   border = { 0.45, 0.60, 0.95 }, glow = { 0.80, 0.45, 1.00 } },
-    WARLOCK = { fx = "fel",      border = { 0.40, 0.55, 0.30 }, glow = { 0.40, 1.00, 0.30 } },
+    WARLOCK = { fx = "demonic",  border = { 0.48, 0.30, 0.58 }, glow = { 0.45, 1.00, 0.25 } },
     PRIEST  = { fx = "holy",     border = { 0.85, 0.85, 0.80 }, glow = { 1.00, 0.92, 0.60 } },
     PALADIN = { fx = "radiance", border = { 0.95, 0.75, 0.35 }, glow = { 1.00, 0.85, 0.40 } },
     DRUID   = { fx = "leaves",   border = { 0.55, 0.42, 0.22 }, glow = { 0.45, 0.95, 0.35 } },
@@ -48,10 +48,14 @@ local CREATURE_THEMES = {
     friendly = { border = { 0.22, 0.52, 0.26 }, glow = { 0.30, 1.00, 0.40 } },
 }
 local CLASSIFICATION = {
-    elite     = { fx = "gold",   border = { 1.00, 0.80, 0.30 }, label = "Elite",      wings = { 1.00, 0.80, 0.38 } },
-    rareelite = { fx = "silver", border = { 1.00, 0.80, 0.30 }, label = "Rare Elite", wings = { 0.88, 0.90, 0.98 } },
-    rare      = { fx = "silver", border = { 0.80, 0.82, 0.88 }, label = "Rare",       wings = { 0.88, 0.90, 0.98 } },
-    worldboss = { fx = "embers", border = { 1.00, 0.45, 0.20 }, label = "Boss",       wings = { 1.00, 0.70, 0.30 } },
+    elite     = { fx = "gold",   border = { 1.00, 0.80, 0.30 }, label = "Elite",      wings = { 1.00, 0.80, 0.38 },
+                  dragon = { "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Gold" } },
+    rareelite = { fx = "silver", border = { 1.00, 0.80, 0.30 }, label = "Rare Elite", wings = { 0.88, 0.90, 0.98 },
+                  dragon = { "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Silver", "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Gold" } },
+    rare      = { fx = "silver", border = { 0.80, 0.82, 0.88 }, label = "Rare",       wings = { 0.88, 0.90, 0.98 },
+                  dragon = { "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Silver" } },
+    worldboss = { fx = "embers", border = { 1.00, 0.45, 0.20 }, label = "Boss",       wings = { 1.00, 0.70, 0.30 },
+                  dragon = { "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Gold-Winged", "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Gold" } },
 }
 
 local function ClassColor(class)
@@ -106,6 +110,29 @@ local EFFECTS = {
         else
             E(fx, { tex = "ember", x = x, y = y, vy = rand(0.6, 1.4) * W, life = rand(0.7, 1.1), s0 = 0.09 * W, s1 = 0.03 * W,
                 col = { 0.5, 1, 0.3 }, wobble = rand(0, 6), flicker = true })
+        end
+    end },
+    -- warlocks: shadow smoke curling round the ring, fel fire licking up through it, purple
+    -- shadowflame embers, and a demonic sigil turning behind the portrait
+    demonic = { rate = 22, aura = "sigil", auraSpin = -0.35, auraOut = true, emit = function(fx)
+        local W = fx.W
+        local roll = math.random()
+        if roll < 0.38 then
+            local x, y = Edge(fx, pick({ "sides", "bottom", "top" }))
+            E(fx, { tex = "wisp", blend = "BLEND", x = x, y = y, vx = x * 0.3, vy = rand(0.15, 0.4) * W, life = rand(1.3, 2.0),
+                s0 = 0.3 * W, s1 = 0.7 * W, rot = rand(0, PI2), vrot = rand(-0.7, 0.7), col = { 0.06, 0.02, 0.08 }, a = 0.65, fadeIn = 0.3 })
+        elseif roll < 0.75 then
+            local x, y = Edge(fx, pick({ "top", "top", "sides" }))
+            E(fx, { tex = "flame", x = x, y = y, vy = rand(0.7, 1.2) * W, life = rand(0.4, 0.65), s0 = rand(0.3, 0.45) * W,
+                s1 = 0.1 * W, col = pick({ { 0.4, 1, 0.25 }, { 0.6, 1, 0.2 }, { 0.3, 0.85, 0.15 } }), a = 0.8, fadeIn = 0.15 })
+        elseif roll < 0.92 then
+            local x, y = Edge(fx)
+            E(fx, { tex = "ember", x = x, y = y, vx = rand(-0.2, 0.2) * W, vy = rand(0.5, 1.1) * W, life = rand(0.8, 1.2),
+                s0 = 0.1 * W, s1 = 0.03 * W, col = pick({ { 0.7, 0.3, 1 }, { 0.55, 0.2, 0.9 } }), wobble = rand(0, 6), flicker = true })
+        else -- a lick of purple shadowflame
+            local x, y = Edge(fx, "top")
+            E(fx, { tex = "flame", x = x, y = y, vy = rand(0.8, 1.3) * W, life = rand(0.35, 0.55), s0 = rand(0.3, 0.4) * W,
+                s1 = 0.08 * W, col = { 0.6, 0.25, 1 }, a = 0.75, fadeIn = 0.15 })
         end
     end },
     holy = { rate = 10, rays = 6, raySpin = 0.35, emit = function(fx)
@@ -207,7 +234,7 @@ local function Tex(parent, layer, name, sub)
     return t
 end
 
-local RefreshModel, RefreshModelSoon, FadeFrame, UpdatePips, HookEditMode, UpdateInfo -- defined further down
+local RefreshModel, RefreshModelSoon, FadeFrame, UpdatePips, HookEditMode, UpdateInfo, ShowDragon -- defined further down
 
 local function Build(key, unit, mirrored)
     local f = CreateFrame("Button", "SCUI_" .. key .. "Frame", UIParent, "SecureUnitButtonTemplate")
@@ -268,6 +295,12 @@ local function Build(key, unit, mirrored)
     f.halo:SetSize(D * 1.9, D * 1.9)
     f.halo:SetBlendMode("ADD")
     f.halo:SetAlpha(0)
+
+    f.auraOut = Tex(f, "BACKGROUND", nil, 0) -- a big sigil turning behind the whole ring (warlocks)
+    f.auraOut:SetPoint("CENTER", ring, "CENTER")
+    f.auraOut:SetSize(D * 1.6, D * 1.6)
+    f.auraOut:SetBlendMode("ADD")
+    f.auraOut:SetAlpha(0)
 
     f.back = CreateFrame("Frame", nil, ring) -- behind the head: disc, arcane rune, holy rays
     f.back:SetAllPoints()
@@ -333,6 +366,10 @@ local function Build(key, unit, mirrored)
     f.spark2 = Tex(top, "OVERLAY", "glow", 2)
     f.spark2:SetSize(10, 10)
     f.spark2:SetBlendMode("ADD")
+
+    -- Blizzard's elite / rare dragon (targets only), drawn over the ring as retail does
+    f.dragon = Tex(top, "OVERLAY", nil, 3)
+    f.dragon:Hide()
 
     -- level medallion under the ring
     local badge = CreateFrame("Frame", nil, ring)
@@ -484,9 +521,30 @@ local function Theme(unit)
     local cls = UnitClassification and UnitClassification(unit)
     local c = not ns.IsSecret(cls) and CLASSIFICATION[cls or ""]
     if c then
-        return { fx = c.fx, border = c.border, glow = base.glow, label = c.label, wings = c.wings }, nameColor
+        return { fx = c.fx, border = c.border, glow = base.glow, label = c.label, wings = c.wings, dragon = c.dragon }, nameColor
     end
     return base, nameColor
+end
+
+-- Places Blizzard's dragon the way retail does: in TargetFrame.xml the portrait (58px) sits
+-- with its top-right corner at (-26, -19) and the dragon's top-right corner at (-11, -8), so
+-- the dragon's corner is 44px right of and 40px above the portrait's centre. Scaled to our ring.
+local DRAGON_SCALE = D / 60
+function ShowDragon(f, names)
+    if not (C_Texture and C_Texture.GetAtlasInfo and f.dragon.SetAtlas) then return false end
+    for _, name in ipairs(names) do
+        local ok, info = pcall(C_Texture.GetAtlasInfo, name)
+        if ok and info and info.width and info.width > 0 then
+            f.dragon:SetAtlas(name)
+            f.dragon:SetVertexColor(1, 1, 1)
+            f.dragon:SetSize(info.width * DRAGON_SCALE, info.height * DRAGON_SCALE)
+            f.dragon:ClearAllPoints()
+            f.dragon:SetPoint("TOPRIGHT", f.pbox, "CENTER", 44 * DRAGON_SCALE, 40 * DRAGON_SCALE)
+            f.dragon:Show()
+            return true
+        end
+    end
+    return false
 end
 
 local function ApplyTheme(f, theme, nameColor)
@@ -505,20 +563,23 @@ local function ApplyTheme(f, theme, nameColor)
     f.tag:SetTextColor(b[1], b[2], b[3])
     f.fx.style = { color = g }
     f.halo:SetVertexColor(g[1], g[2], g[3])
-    local wings = theme.wings
-    if wings then
-        f.wings:SetVertexColor(wings[1], wings[2], wings[3])
+    -- elites and rares: Blizzard's dragon around the portrait; drawn wings only if this
+    -- client doesn't have Blizzard's art. Never on your own frame.
+    f.dragon:Hide()
+    f.wings:Hide()
+    if f.mirrored and theme.dragon and not ShowDragon(f, theme.dragon) and theme.wings then
+        f.wings:SetVertexColor(theme.wings[1], theme.wings[2], theme.wings[3])
         f.wings:Show()
-    else
-        f.wings:Hide()
     end
     local effect = theme.fx and EFFECTS[theme.fx]
     f.effect = effect
+    f.aura:SetAlpha(0)
+    f.auraOut:SetAlpha(0)
+    f.auraTex = nil
     if effect and effect.aura then
-        f.aura:SetTexture(TEX .. effect.aura)
-        f.aura:SetVertexColor(g[1], g[2], g[3])
-    else
-        f.aura:SetAlpha(0)
+        f.auraTex = effect.auraOut and f.auraOut or f.aura
+        f.auraTex:SetTexture(TEX .. effect.aura)
+        f.auraTex:SetVertexColor(g[1], g[2], g[3])
     end
     for _, r in ipairs(f.rays) do r:SetVertexColor(g[1], g[2], g[3]); r:SetAlpha(0) end
 end
@@ -766,9 +827,10 @@ local function Effects(f, dt)
     if on and e then
         fx.acc = fx.acc + dt * e.rate * heat * (1 - 0.7 * st)
         while fx.acc >= 1 do e.emit(fx); fx.acc = fx.acc - 1 end
-        if e.aura then
-            f.aura:SetAlpha(math.min(1, 0.25 + 0.45 * heat) * (1 - 0.5 * st))
-            if f.aura.SetRotation then f.aura:SetRotation(fx.t * e.auraSpin) end
+        local at = f.auraTex
+        if at then
+            at:SetAlpha(math.min(1, 0.25 + 0.45 * heat) * (1 - 0.5 * st) * (e.auraOut and (0.75 + 0.25 * math.sin(fx.t * 1.7)) or 1))
+            if at.SetRotation then at:SetRotation(fx.t * e.auraSpin) end
         end
         if e.rays then
             for i, r in ipairs(f.rays) do

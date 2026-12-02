@@ -291,3 +291,46 @@ a = mask.reshape(256, SS, 256, SS).mean(axis=(1, 3))
 img = np.dstack([rgb * 255, rgb * 255, rgb * 255, a * 255]).astype(np.uint8)
 Image.fromarray(img, "RGBA").save(os.path.join(out, "uf2_wings.tga"), compression=None)
 print("retail unit frame textures ok")
+
+# warlock sigil: a thorned ring with a band of runes and a three-horned seal in the middle
+x, y = grid(256, 256); r = np.hypot(x, y); th = np.arctan2(y, x)
+a = np.exp(-((r - 0.92) / 0.018) ** 2) + np.exp(-((r - 0.70) / 0.014) ** 2)
+band = (r > 0.74) * (r < 0.88)
+rng = np.random.RandomState(7)
+runes = np.zeros_like(r)
+for k in range(18):                                   # rune marks of mixed shapes around the band
+    c = k / 18 * 2 * np.pi
+    dth = np.angle(np.exp(1j * (th - c)))
+    kind = k % 3
+    if kind == 0: runes += np.exp(-(dth / 0.025) ** 2) * band
+    elif kind == 1: runes += np.exp(-(dth / 0.06) ** 2) * np.exp(-((r - 0.81) / 0.02) ** 2)
+    else: runes += np.exp(-((dth - 0.05 * (r - 0.81) / 0.07) / 0.022) ** 2) * band
+thorns = np.zeros_like(r)
+for k in range(12):                                   # thorns pointing inward from the inner ring
+    c = k / 12 * 2 * np.pi + np.pi / 12
+    dth = np.abs(np.angle(np.exp(1j * (th - c))))
+    thorns += (dth < 0.10 * np.clip((r - 0.52) / 0.18, 0, 1)) * (r > 0.52) * (r < 0.70)
+def curve_dist(pts):                                  # distance to a polyline
+    d = np.full_like(r, 9.0)
+    for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:]):
+        vx, vy = bx - ax, by - ay
+        t = np.clip(((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy), 0, 1)
+        d = np.minimum(d, np.hypot(x - (ax + t * vx), y - (ay + t * vy)))
+    return d
+seal = np.zeros_like(r)
+# a demon's eye: almond outline with a slit pupil
+ex = np.linspace(-0.34, 0.34, 40)
+upper = [(v, 0.15 * (1 - (v / 0.34) ** 2)) for v in ex]
+lower = [(v, -0.15 * (1 - (v / 0.34) ** 2)) for v in ex]
+seal += np.exp(-(curve_dist(upper) / 0.016) ** 2) + np.exp(-(curve_dist(lower) / 0.016) ** 2)
+seal += (np.abs(x) < 0.035 * (1 - (y / 0.13) ** 2).clip(0)) * (np.abs(y) < 0.13)
+# two horns sweeping up and out from above the eye
+for sgn in (-1, 1):
+    tt = np.linspace(0, 1, 30)
+    horn = [(sgn * (0.12 + 0.24 * np.sin(np.pi * t * 0.9) * (1 - 0.4 * t)), 0.17 + 0.36 * t) for t in tt]
+    d = curve_dist(horn)
+    seal += np.exp(-(d / 0.022) ** 2)
+# a fang-like drip below
+seal += np.exp(-(curve_dist([(-0.06, -0.20), (0, -0.40), (0.06, -0.20)]) / 0.016) ** 2)
+save("sigil", np.clip(a + np.clip(runes, 0, 1) * 0.9 + thorns * 0.8 + np.clip(seal, 0, 1) * 0.85, 0, 1) * (1 - sstep(0.96, 1.0, r)), 256, 256)
+print("sigil ok")

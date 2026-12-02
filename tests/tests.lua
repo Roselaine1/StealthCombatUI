@@ -1165,7 +1165,7 @@ do
     if math.abs(r - P.fx.W * 0.62) > 0.01 then round = false end
   end
   ok(round, "effects start on the round portrait's ring")
-  ok(P.wings and not P.wings:IsShown(), "no wings on your own frame")
+  ok(P.wings and not P.wings:IsShown() and not P.dragon:IsShown(), "no dragon on your own frame")
   -- player: rogue theme, smoke, numbers
   ok(P.effect == ns.UF_EFFECTS.smoke, "rogue portrait: shadow smoke")
   ok(P.health.text.text == "50 / 100", "health numbers: " .. tostring(P.health.text.text))
@@ -1195,7 +1195,12 @@ do
   UnitClassification = function(u) if u == "target" then return "elite" end return "normal" end
   fire("PLAYER_TARGET_CHANGED")
   ok(T.tag.text == "Elite" and T.effect == ns.UF_EFFECTS.gold, "hostile elite: gold border, Elite tag, gold motes")
-  ok(T.wings:IsShown() and T.wings.col and T.wings.col[3] < 0.5, "elites get gold dragon wings")
+  ok(T.dragon:IsShown() and T.dragon.atlas == "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Gold" and not T.wings:IsShown(),
+    "elites get Blizzard's gold dragon border")
+  ok(not P.dragon:IsShown() and not P.wings:IsShown(), "never on your own frame")
+  atlasMissing = true; fire("PLAYER_TARGET_CHANGED"); atlasMissing = nil
+  ok(not T.dragon:IsShown() and T.wings:IsShown(), "drawn wings only if the client lacks Blizzard's art")
+  fire("PLAYER_TARGET_CHANGED")
   local r, g = T.name.textColor and T.name.textColor[1], T.name.textColor and T.name.textColor[2]
   UnitClassification = function() return "normal" end
   fire("PLAYER_TARGET_CHANGED")
