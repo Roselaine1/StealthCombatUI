@@ -1,25 +1,26 @@
-# StealthCombatUI - automatic updates from GitHub (Windows)
+# StealthCombatUI - load the addon from your GitHub Desktop clone (Windows, run once)
 #
-# What this does (safe to run again; it repairs a broken setup):
-#   1. Clones the repository to %LOCALAPPDATA%\StealthCombatUI (needs Git for Windows).
-#      Not Documents: on many PCs Documents is synced by OneDrive, which can leave files
-#      "online only" where the game can't read them.
-#   2. Moves your current AddOns\StealthCombatUI folder aside (to StealthCombatUI.old).
-#      Your settings are safe: they live in the WTF folder, not in the addon folder.
-#   3. Links AddOns\StealthCombatUI to the addon folder inside the clone, so the game
-#      always loads whatever the clone has, and checks the addon can be read there.
-#   4. Adds a scheduled task that pulls the newest version when you log in to Windows
-#      and every hour after that.
+# The addon sits in the StealthCombatUI\ subfolder of this repository, so GitHub Desktop can't
+# clone it straight into AddOns. Instead:
+#   1. In GitHub Desktop: File > Clone repository > Roselaine1/StealthCombatUI, and set Local path to
+#      %LOCALAPPDATA%\StealthCombatUI  (not Documents: OneDrive can leave files "online only",
+#      where the game can't read them).
+#   2. Run this once. It moves your current AddOns\StealthCombatUI aside (to StealthCombatUI.old)
+#      and links AddOns\StealthCombatUI to the addon folder inside the clone.
+#   3. To update: GitHub Desktop > Fetch origin > Pull origin, then /reload in game.
+#
+# It also removes the old automatic-update tasks ("StealthCombatUI update" and
+# "Rose's WoW addons update") if an earlier setup added them. Nothing runs on a schedule.
 #
 # Run it from PowerShell:
-#   powershell -ExecutionPolicy Bypass -File Setup-AutoUpdate.ps1
+#   powershell -ExecutionPolicy Bypass -File Link-Addon.ps1
 # If your game isn't in the default place, add:  -WowPath "D:\Games\World of Warcraft\_forever_"
 # To go back to a plain copied folder:         -Undo
+# Your settings are safe either way: they live in the WTF folder, not in the addon folder.
 # Restart the game completely afterwards (a /reload doesn't pick up a changed addon folder).
 
 param(
     [string]$WowPath = "C:\Program Files (x86)\World of Warcraft\_forever_",
-    [string]$RepoUrl = "https://github.com/Roselaine1/StealthCombatUI.git",
     [string]$ClonePath = (Join-Path $env:LOCALAPPDATA "StealthCombatUI"),
     [switch]$Undo
 )
@@ -43,32 +44,29 @@ function Is-Link($path) {
 
 if ($Undo) {
     if (Is-Link $target) { Remove-Link $target }
-    Unregister-ScheduledTask -TaskName "StealthCombatUI update" -Confirm:$false -ErrorAction SilentlyContinue
     if (Test-Path $source) {
         Copy-Item $source $target -Recurse -Force
-        Write-Host "AddOns\StealthCombatUI is a plain folder again (copied from the clone). Updates are off." -ForegroundColor Green
+        Write-Host "AddOns\StealthCombatUI is a plain folder again (copied from the clone)." -ForegroundColor Green
     } elseif (Test-Path (Join-Path $addOns "StealthCombatUI.old")) {
         Move-Item (Join-Path $addOns "StealthCombatUI.old") $target
-        Write-Host "Put your old copy back. Updates are off." -ForegroundColor Green
+        Write-Host "Put your old copy back." -ForegroundColor Green
     }
     exit 0
 }
 
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-    Write-Host "Git isn't installed. Get it from https://git-scm.com/download/win, then run this again." -ForegroundColor Red
-    exit 1
+# Old automatic-update tasks from earlier setups: remove them
+foreach ($task in "StealthCombatUI update", "Rose's WoW addons update") {
+    if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
+        Unregister-ScheduledTask -TaskName $task -Confirm:$false
+        Write-Host "Removed the old scheduled task '$task'."
+    }
 }
 
-# 1. Clone (or update an existing clone).
-if (Test-Path (Join-Path $ClonePath ".git")) {
-    Write-Host "Clone already there, updating it..."
-    git -C $ClonePath pull --ff-only
-} else {
-    Write-Host "Cloning to $ClonePath ..."
-    git clone $RepoUrl $ClonePath
-}
+# 1. The GitHub Desktop clone has to be there first.
 if (-not (Test-Path (Join-Path $source "StealthCombatUI_Forever.toc"))) {
-    Write-Host "The clone at $ClonePath has no StealthCombatUI\StealthCombatUI_Forever.toc. The download went wrong." -ForegroundColor Red
+    Write-Host "No clone at $ClonePath yet." -ForegroundColor Yellow
+    Write-Host "In GitHub Desktop: File > Clone repository > Roselaine1/StealthCombatUI, Local path $ClonePath"
+    Write-Host "Then run this again. (Cloned somewhere else? Add -ClonePath ""that folder"".)"
     exit 1
 }
 
@@ -94,14 +92,6 @@ if (Test-Path $toc) {
     exit 1
 }
 
-# 4. Pull at logon and every hour.
-$action = New-ScheduledTaskAction -Execute "git.exe" -Argument "-C `"$ClonePath`" pull --ff-only"
-$atLogon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$hourly = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1)
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -Hidden
-Register-ScheduledTask -TaskName "StealthCombatUI update" -Action $action -Trigger $atLogon, $hourly `
-    -Settings $settings -Description "Pulls the newest StealthCombatUI from GitHub" -Force | Out-Null
-Write-Host "Scheduled task 'StealthCombatUI update' set (at logon and every hour)."
-
 Write-Host ""
 Write-Host "Done. Restart the game completely (not just /reload) to see the addon." -ForegroundColor Green
+Write-Host "To update later: GitHub Desktop > Fetch origin > Pull origin, then /reload in game."

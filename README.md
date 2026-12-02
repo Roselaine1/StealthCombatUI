@@ -28,33 +28,21 @@ Type `/stealthui` in game for every command.
 
 ![Spell effects](docs/spell-effects.png)
 
-## Install
+## Install and update (GitHub Desktop)
 
-**Easy way (Windows, updates itself):** download **[Install-Addons.bat](https://github.com/Roselaine1/StealthCombatUI/releases/latest/download/Install-Addons.bat)** and double-click it. See [Automatic updates](#automatic-updates).
+The addon is the `StealthCombatUI` folder inside this repository, so the clone lives outside the game and a link points the game at it:
 
-**By hand:** download `StealthCombatUI-v….zip` from the [latest release](https://github.com/Roselaine1/StealthCombatUI/releases/latest) and unzip it so the `StealthCombatUI` folder lands in:
+1. In GitHub Desktop: **File > Clone repository**, pick `Roselaine1/StealthCombatUI`, and set **Local path** to `%LOCALAPPDATA%\StealthCombatUI` (type that; Windows fills it in). Not Documents: OneDrive can leave files "online only", where the game can't read them.
+2. Close WoW. In the clone, run `tools\windows\Link-Addon.ps1` once (right-click > *Run with PowerShell*, or `powershell -ExecutionPolicy Bypass -File Link-Addon.ps1`). It moves your old `AddOns\StealthCombatUI` aside and links that name to the clone. Add `-WowPath "D:\...\_forever_"` if your game isn't in the default place, or `-Undo` to go back to a plain folder.
+3. **To update:** GitHub Desktop > **Fetch origin** > **Pull origin**, then `/reload` in game.
 
-```
-World of Warcraft\_forever_\Interface\AddOns\
-```
+Your settings live in the `WTF` folder, so none of this touches them. Nothing runs on a schedule: you update when you choose to.
 
-**Developer copy:** `tools/windows/Setup-AutoUpdate.ps1` links `AddOns\StealthCombatUI` to a Git clone of this repository instead (needs Git for Windows). The updater leaves that copy alone.
-
-## Automatic updates
-
-`Install-Addons.bat` (attached to every [release](https://github.com/Roselaine1/StealthCombatUI/releases/latest)) installs any of Rose Laine's WoW: Forever addons (StealthCombatUI, Artisan Ledger, Tides Aloft) and keeps them updated:
-
-- It finds your `_forever_` folder, asks which addons you want, and installs the newest versions.
-- A hidden Windows task then checks GitHub when you log in and every hour. If the game is open, type `/reload` to load an update.
-- Your settings (in `WTF`) are never touched, and neither is anything an addon creates in its own folder.
-- Double-click the file again to add or remove addons. To turn automatic updates off, run in PowerShell:
-  `& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/Roselaine1/ArtisanLedger/main/updater/RoseAddons.ps1'))) -Uninstall`
-
-What it did last is in `%LOCALAPPDATA%\RoseAddons\update.log`.
+Without GitHub Desktop: download `StealthCombatUI-v….zip` from the [latest release](https://github.com/Roselaine1/StealthCombatUI/releases/latest) and unzip it so the `StealthCombatUI` folder lands in `World of Warcraft\_forever_\Interface\AddOns\`.
 
 ### For the developer: releasing
 
-Just push to `main`. Any push that changes the addon publishes a new release by itself and bumps the last number of `## Version:` (for example 2.3.0 to 2.3.1); change the version yourself for bigger jumps. Pushes that only touch the README, tests or tools release nothing, and `[skip release]` in a commit message holds that push back. Everyone's updater installs new releases within the hour.
+Just push to `main`. Any push that changes the addon publishes a new release by itself and bumps the last number of `## Version:` (for example 2.3.0 to 2.3.1); change the version yourself for bigger jumps. Pushes that only touch the README, tests or tools release nothing, and `[skip release]` in a commit message holds that push back. GitHub Desktop users get it on their next Pull.
 
 ## Repository layout
 
@@ -64,9 +52,8 @@ Just push to `main`. Any push that changes the addon publishes a new release by 
 | `tests/` | Offline tests: the addon runs against mocked game APIs |
 | `tools/make_textures.py` | Draws the spell-effect particle textures |
 | `tools/preview_spell_fx.py` | Runs the real spell-effect code offline and renders a preview image |
-| `tools/windows/` | Developer setup: load the addon straight from a Git clone |
+| `tools/windows/Link-Addon.ps1` | Links `AddOns\StealthCombatUI` to your GitHub Desktop clone (run once) |
 | `.github/workflows/release.yml` | Publishes a release when `## Version` changes |
-| `Install-Addons.bat` | Player installer and updater (attached to every release) |
 
 ## Running the tests
 
