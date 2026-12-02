@@ -334,11 +334,15 @@ end, "Fade chat when nothing's happening", 10)
 -- === BAR CHECKS ===============================================================
 -- If the game ever blocks a protected action because of StealthCombatUI (for example the bar
 -- switching to its stealth page), say so in chat, once per action, so it can be fixed.
-local blockedSeen = {}
+local blockedSeen = {}   -- StealthCombatUI's, reported straight away
+local blockedOther = {}  -- other addons', listed by /stealthui bars
 for _, ev in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
     ns.On(ev, function(event, addon, func)
-        if addon ~= "StealthCombatUI" then return end
         local key = tostring(func)
+        if addon ~= "StealthCombatUI" then
+            blockedOther[tostring(addon) .. ": " .. key] = true
+            return
+        end
         if blockedSeen[key] then return end
         blockedSeen[key] = true
         ns.Print(("|cffff5555The game blocked %s because of StealthCombatUI.|r Please tell Claude this line."):format(key))
@@ -352,8 +356,10 @@ ns.Command("bars", function()
     local slot = b and (b.action or (b.GetAttribute and b:GetAttribute("action"))) or "n/a"
     ns.Print(("Bars: stealthed %s, bonus bar %s, page %s, button 1 shows slot %s, override bar %s."):format(
         v(IsStealthed), v(GetBonusBarOffset), v(GetActionBarPage), tostring(slot), v(HasOverrideActionBar)))
-    local n = 0
-    for _ in pairs(blockedSeen) do n = n + 1 end
-    print(n == 0 and "  No actions blocked by StealthCombatUI this session."
-        or ("  |cffff5555Blocked this session:|r " .. table.concat((function() local t = {} for k in pairs(blockedSeen) do t[#t + 1] = k end return t end)(), ", ")))
+    local function list(t) local out = {} for k in pairs(t) do out[#out + 1] = k end table.sort(out) return out end
+    local mine, other = list(blockedSeen), list(blockedOther)
+    print(#mine == 0 and "  No actions blocked by StealthCombatUI this session."
+        or ("  |cffff5555Blocked because of StealthCombatUI:|r " .. table.concat(mine, ", ")))
+    print(#other == 0 and "  No actions blocked by other addons either."
+        or ("  |cffffaa33Blocked because of other addons:|r " .. table.concat(other, ", ")))
 end, "check your action bar page (for stealth bar problems)", 95)

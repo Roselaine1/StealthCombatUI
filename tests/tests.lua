@@ -1352,5 +1352,6 @@ ok(count == 1 and not said:find("Foo"), "a blocked action is reported in chat, o
 printed = {}
 SlashCmdList.STEALTHUI("bars")
 ok(table.concat(printed, " "):find("bonus bar") and table.concat(printed, " "):find("MainActionBar"), "/stealthui bars shows the page and what was blocked")
+ok(table.concat(printed, " "):find("OtherAddon: Foo"), "/stealthui bars also lists blocks blamed on other addons")
 ok(#errors == 0, "no errors anywhere " .. table.concat(errors, " | "))
 return table.concat(results, "\n") .. "\n\nLEDGER WINDOW:\n" .. ledgerText
