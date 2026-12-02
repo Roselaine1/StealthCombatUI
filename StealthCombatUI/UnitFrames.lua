@@ -565,11 +565,10 @@ local function Theme(unit)
     return base, nameColor
 end
 
--- Places Blizzard's dragon around the ring. Measured from the art in game: the dragon coils
--- round a circle about 72px across whose centre is 40px left of and 46px below the art's
--- top-right corner. Scaled so that circle matches our ring.
-local DRAGON_HOLE, DRAGON_DX, DRAGON_DY = 72, 40, 46
-local DRAGON_SCALE = D / DRAGON_HOLE
+-- Places Blizzard's dragon around the ring the way the game's own target frame does. Measured
+-- from Blizzard's frame in game, in widths of the portrait ring: the dragon art is 1.37 rings
+-- tall, its top-right corner 0.85 to the right of the ring's centre and 0.69 above it.
+local DRAGON_TALL, DRAGON_RIGHT, DRAGON_UP = 1.372, 0.847, 0.690
 function ShowDragon(f, names)
     if not (C_Texture and C_Texture.GetAtlasInfo and f.dragon.SetAtlas) then return false end
     for _, name in ipairs(names) do
@@ -577,9 +576,10 @@ function ShowDragon(f, names)
         if ok and info and info.width and info.width > 0 then
             f.dragon:SetAtlas(name)
             f.dragon:SetVertexColor(1, 1, 1)
-            f.dragon:SetSize(info.width * DRAGON_SCALE, info.height * DRAGON_SCALE)
+            local h = DRAGON_TALL * D
+            f.dragon:SetSize(h * info.width / (info.height > 0 and info.height or info.width), h)
             f.dragon:ClearAllPoints()
-            f.dragon:SetPoint("TOPRIGHT", f.pbox, "CENTER", DRAGON_DX * DRAGON_SCALE, DRAGON_DY * DRAGON_SCALE)
+            f.dragon:SetPoint("TOPRIGHT", f.pbox, "CENTER", DRAGON_RIGHT * D, DRAGON_UP * D)
             f.dragon:Show()
             return true
         end
