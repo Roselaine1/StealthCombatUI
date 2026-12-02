@@ -474,8 +474,11 @@ ns.OnLoad(function()
     if not F().session then F().session = { banked = 0, items = {}, money = 0, xp = 0, rep = {} } end
     if ns.charDB.farmShown then C_Timer.After(1, function() ns.ToggleFarm(true) end) end
     C_Timer.NewTicker(1, function() if panel and panel:IsShown() then ns.RefreshFarm() end end)
+end)
+-- Artisan Ledger may load after us: hook up to its price updates once everything has loaded.
+ns.On("PLAYER_LOGIN", function()
     local al = ns.ArtisanLedger and ns.ArtisanLedger()
-    if al and al.OnPricesChanged then al.OnPricesChanged(ns.RefreshFarm) end
+    if al and al.OnPricesChanged then al.OnPricesChanged(function() ns.RefreshFarm() end) end
 end)
 
 if HandleModifiedItemClick then
