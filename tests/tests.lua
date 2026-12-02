@@ -1194,6 +1194,25 @@ do
     ns.UpdateSndTracker(); tick(0.1)
     ok(rawequal(S.zones[2].value, SECRET) and rawequal(S.lowCover.value, SECRET), "hidden timer: still shown, fed the hidden seconds")
     C_UnitAuras.GetAuraDuration = oldDur
+    -- this server's own number for it, learned from the spellbook: found in combat by number
+    do
+      local oldInfo = C_Spell.GetSpellInfo
+      C_Spell.GetSpellInfo = function(name) if name == "Slice and Dice" then return { spellID = 99123 } end if oldInfo then return oldInfo(name) end end
+      IsPlayerSpell = function(id) return id == 99123 end
+      C_UnitAuras.GetPlayerAuraBySpellID = function(id) if id == 99123 then return { expirationTime = SECRET, auraInstanceID = SECRET } end end
+      local oldByName, oldByIndex = C_UnitAuras.GetAuraDataBySpellName, C_UnitAuras.GetAuraDataByIndex
+      C_UnitAuras.GetAuraDataBySpellName, C_UnitAuras.GetAuraDataByIndex = nil, nil -- names hidden in combat
+      fire("SPELLS_CHANGED")
+      ns.UpdateSndTracker()
+      ok(S.panel:IsShown() and not S.state.down, "a server-specific Slice and Dice number: learned from the spellbook, found in combat")
+      printed = {}
+      SlashCmdList.STEALTHUI("snd check")
+      ok(table.concat(printed, " "):find("99123") and table.concat(printed, " "):find("Found it"), "/stealthui snd check says what it sees")
+      C_UnitAuras.GetAuraDataBySpellName, C_UnitAuras.GetAuraDataByIndex = oldByName, oldByIndex
+      C_Spell.GetSpellInfo = oldInfo
+      IsPlayerSpell = function(id) return id == 6774 or oldKnown(id) end
+      C_UnitAuras.GetPlayerAuraBySpellID = function(id) if id == 6774 then return aura end end
+    end
     -- it drops in a fight: flash, pulse, warning text, sound if wanted
     db.snd.sound = true
     soundsPlayed = {}
@@ -1202,6 +1221,7 @@ do
     UnitExists = function(u) return u == "player" or u == "target" end
     aura = nil; fire("UNIT_AURA", "player")
     ok(S.panel:IsShown() and S.state.down and S.downFlash:IsShown() and S.label.text:find("Slice and Dice!"), "drops in a fight: flashes red and says so")
+    ok(S.secs.text == "", "no stray 0 next to the warning")
     ok(#soundsPlayed == 1, "and plays the warning sound once")
     fire("UNIT_AURA", "player")
     ok(#soundsPlayed == 1, "only once, not on every aura change")

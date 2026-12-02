@@ -44,6 +44,23 @@ local function SndName()
     return sndName
 end
 
+-- In combat the game can hide aura names, so Slice and Dice can only be found by its spell
+-- number then. This server's number is learned from your spellbook (and from casting it).
+local function LearnID()
+    local name = SndName()
+    local id
+    if C_Spell and C_Spell.GetSpellInfo then
+        local ok, info = pcall(C_Spell.GetSpellInfo, name)
+        if ok and info then id = Plain(info.spellID) end
+    end
+    if not id and GetSpellInfo then
+        local ok, _, _, _, _, _, _, sid = pcall(GetSpellInfo, name)
+        if ok then id = Plain(sid) end
+    end
+    if id then knownID = id end
+    return id
+end
+
 local function Find()
     if not C_UnitAuras then return nil end
     if C_UnitAuras.GetPlayerAuraBySpellID then
@@ -73,6 +90,7 @@ local function Find()
 end
 
 local function Known()
+    if not knownID then LearnID() end
     if IsPlayerSpell then
         for _, id in ipairs(SND_IDS) do if IsPlayerSpell(id) then return true end end
         if knownID and IsPlayerSpell(knownID) then return true end
@@ -253,8 +271,8 @@ local function ShowDown(on)
         if iconPulse then iconPulse:Play() end
         if icon.SetDesaturated then icon:SetDesaturated(true) end
         label:SetText("|cffff4433Slice and Dice!|r")
-        secs:SetText("")
         Feed(0)
+        secs:SetText("") -- after Feed, which writes the seconds
         if ns.db.snd.sound and PlaySound and SOUNDKIT then
             pcall(PlaySound, SOUNDKIT.RAID_WARNING or 8959, "Master")
         end
@@ -358,8 +376,15 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if not id then return end
     local isSnd = id == knownID
     for _, s in ipairs(SND_IDS) do if id == s then isSnd = true end end
+    if not isSnd and C_Spell and C_Spell.GetSpellName then
+        local ok, n = pcall(C_Spell.GetSpellName, id)
+        if ok and Plain(n) == SndName() then isSnd = true; knownID = id end -- learn this server's number
+    end
     if isSnd then Sweep(); C_Timer.After(0.1, Update) end
 end)
+
+ns.On("SPELLS_CHANGED", function() LearnID() end)
+ns.On("PLAYER_LOGIN", function() LearnID() end)
 
 ns.OnLoad(function()
     if not ns.IsClass("ROGUE") then return end
@@ -380,6 +405,19 @@ ns.Command("snd", function(rest)
         db.point = nil
         Place()
         ns.Print("Slice and Dice tracker moved back under your character.")
+    elseif arg == "check" then
+        -- what the tracker sees: tell Claude these lines if Slice and Dice isn't picked up
+        LearnID()
+        local a = Find()
+        ns.Print(("Slice and Dice check: spellbook number %s, known %s, in combat %s."):format(
+            tostring(knownID), tostring(Known()), tostring(Plain(UnitAffectingCombat("player")))))
+        if a then
+            print(("  Found it: spell %s, time left %s, instance %s."):format(tostring(Plain(a.spellId) or "hidden"),
+                ns.IsSecret(a.expirationTime) and "hidden" or tostring(a.expirationTime and math.floor(a.expirationTime - GetTime()) or "?"),
+                tostring(Plain(a.auraInstanceID) or "hidden")))
+        else
+            print("  Not found right now. (Put Slice and Dice up and type this again.)")
+        end
     elseif arg == "test" then
         state.up, state.aura = true, { expirationTime = GetTime() + 12, duration = 21 }
         Sweep()
@@ -390,7 +428,7 @@ ns.Command("snd", function(rest)
         db.enabled = not db.enabled
         Update()
         ns.Print("Slice and Dice tracker: " .. ns.OnOff(db.enabled) .. ".")
-        print("  |cffffd100/stealthui snd sound||warn||test||reset|r — sound on drop, warning when down, try it, move it back")
+        print("  |cffffd100/stealthui snd sound||warn||test||reset||check|r — sound on drop, warning when down, try it, move it back, what it sees")
         print("  Hold Alt and drag to move it; Ctrl+scroll to resize.")
     end
 end, "Slice and Dice tracker (sound, warn, test, reset)", 7)
