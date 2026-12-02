@@ -1217,6 +1217,24 @@ do
   ns.fadeContext.playerAlpha, ns.fadeContext.targetAlpha = 0.25, 0
   tick(0.05)
   ok(P.alpha and T.alpha ~= nil, "frames follow the interface's fading")
+  -- 3D portraits: they ignore fading, and keep a stale camera after a resize
+  do
+    local sets = 0
+    P.model.SetUnit = function(self, u) sets = sets + 1; self.unitShown = u end
+    P.model:Show()
+    runTimers()
+    sets = 0
+    ns.SetSegmentScale("playerframe", 0.7)
+    runTimers()
+    ok(sets > 0 and P.model.unitShown == "player", "resizing the player frame points the portrait camera at you again")
+    ns.SetSegmentScale("playerframe", 1)
+    runTimers()
+    ns.UnitFrameFade(P, 0)
+    ok(P.modelFaded and not P.model:IsShown(), "a faded-out frame hides its 3D head too")
+    ns.UnitFrameFade(P, 0.5)
+    ok(not P.modelFaded and P.model:IsShown() and P.model.alpha == 0.5, "fading back in brings the head back, faded to match")
+    ns.UnitFrameFade(P, 1)
+  end
   -- preview cycles class themes on the target frame
   SlashCmdList.STEALTHUI("frames preview")
   ok(T.attrs.unit == "player" and T.previewClass == "ROGUE", "preview shows you, in the rogue theme first")

@@ -193,6 +193,8 @@ local function Tex(parent, layer, name, sub)
     return t
 end
 
+local RefreshModel, RefreshModelSoon, FadeFrame -- defined further down
+
 local function Build(key, unit, mirrored)
     local f = CreateFrame("Button", "SCUI_" .. key .. "Frame", UIParent, "SecureUnitButtonTemplate")
     f.key, f.unit, f.mirrored = key, unit, mirrored
@@ -289,6 +291,7 @@ local function Build(key, unit, mirrored)
     f.model = CreateFrame("PlayerModel", nil, pb)
     f.model:SetAllPoints()
     f.model:SetFrameLevel(pb:GetFrameLevel() + 2)
+    f.model:SetScript("OnShow", function() RefreshModelSoon(f) end) -- models forget what they show when hidden
     f.flat = Tex(pb, "ARTWORK")
     f.flat:SetAllPoints()
     f.flat:SetTexCoord(0.12, 0.88, 0.12, 0.88)
@@ -455,11 +458,33 @@ local function ApplyTheme(f, theme, nameColor)
     for _, r in ipairs(f.rays) do r:SetVertexColor(g[1], g[2], g[3]); r:SetAlpha(0) end
 end
 
+-- 3D models keep their camera from when they were set up: after a resize they draw the head
+-- in the wrong place, so point the camera at the unit again.
+function RefreshModel(f)
+    local m = f.model
+    if not m or not m:IsShown() or not UnitExists(f.unit) then return end
+    m:ClearAllPoints()
+    m:SetAllPoints(m:GetParent())
+    pcall(m.SetUnit, m, f.unit)
+    pcall(m.SetPortraitZoom, m, 1)
+    pcall(m.SetCamDistanceScale, m, 1)
+    if m.RefreshCamera then pcall(m.RefreshCamera, m) end
+end
+
+function RefreshModelSoon(f)
+    if not C_Timer then RefreshModel(f) return end
+    C_Timer.After(0, function() RefreshModel(f) end)     -- after the new size is laid out
+    C_Timer.After(0.2, function() RefreshModel(f) end)   -- and once more, after the model reloads
+end
+
 local function UpdatePortrait(f)
     local unit = f.unit
     if not UnitExists(unit) then return end
     local visible = UnitIsVisible(unit)
-    if visible and not ns.IsSecret(visible) then
+    if f.modelFaded then -- the frame is faded out: models ignore fading, so keep it hidden
+        f.model:Hide()
+        f.flat:Hide()
+    elseif visible and not ns.IsSecret(visible) then
         f.flat:Hide()
         f.model:Show()
         pcall(f.model.SetUnit, f.model, unit)
@@ -693,6 +718,8 @@ local function Setup()
     Place(target, "target")
     ns.Scalable(player, "playerframe", function(point, x, y) ns.db.unitFrames.player = { point, x, y } end)
     ns.Scalable(target, "targetframe", function(point, x, y) ns.db.unitFrames.target = { point, x, y } end)
+    ns.SEGMENTS.playerframe.after = function() RefreshModelSoon(player) end
+    ns.SEGMENTS.targetframe.after = function() RefreshModelSoon(target) end
     if RegisterUnitWatch then RegisterUnitWatch(target); RegisterUnitWatch(tot) end
     ns.ufPlayer, ns.ufTarget = player, target
     if ns.db.unitFrames.hideBlizzard then HideBlizzard() end
@@ -713,12 +740,27 @@ local function Setup()
     end)
 end
 
+-- 3D models don't follow their frame's fading, so fade (and at the bottom, hide) them by hand.
+function FadeFrame(f, alpha)
+    f:SetAlpha(alpha)
+    local m = f.model
+    if alpha < 0.05 then
+        if not f.modelFaded then f.modelFaded = true; m:Hide() end
+        return
+    end
+    if f.modelFaded then f.modelFaded = nil; UpdatePortrait(f) end
+    if m.SetModelAlpha then pcall(m.SetModelAlpha, m, alpha) end
+    m:SetAlpha(alpha)
+end
+
+ns.UnitFrameFade = function(f, a) FadeFrame(f, a) end
+
 -- Follow the interface's fading (Fader.lua works out the alphas).
 ns.AddFadeStep(function()
     local ctx = ns.fadeContext
     if not frames.Player or not ctx then return end
-    frames.Player:SetAlpha(ctx.playerAlpha or 1)
-    frames.Target:SetAlpha(ctx.targetAlpha or 1)
+    FadeFrame(frames.Player, ctx.playerAlpha or 1)
+    FadeFrame(frames.Target, ctx.targetAlpha or 1)
 end)
 
 local function ForUnit(unit, fn)

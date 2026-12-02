@@ -337,6 +337,7 @@ function ns.ApplySegmentScale(key, keepPlace)
         f:SetPoint(point, rel, relPoint, x, y)
         if seg.save then seg.save(point, x, y) end
     end
+    if seg.after then seg.after(new) end -- e.g. 3D models, which don't follow a scale change by themselves
 end
 
 function ns.SetSegmentScale(key, value)
