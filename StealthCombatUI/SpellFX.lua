@@ -610,6 +610,19 @@ if MultiActionButtonDown then
     end)
 end
 
+-- Visible action buttons whose spell is one of `names` (a set of lowercase names, any rank).
+function ns.ActionButtonsWithSpells(names)
+    local found = {}
+    for _, b in ipairs(buttons) do
+        if b:IsVisible() then
+            local s = ButtonSpell(b)
+            local n = s and SpellName(s)
+            if n and names[n:lower()] then table.insert(found, b) end
+        end
+    end
+    return found
+end
+
 -- All visible buttons holding this spell (matched by ID, or by name for other ranks).
 local function ButtonsFor(spellID)
     local found = {}

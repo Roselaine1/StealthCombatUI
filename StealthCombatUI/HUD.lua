@@ -5,6 +5,7 @@
 --     shown whenever the action bars would be (combat, enemy target, peek...)
 --   * darkened screen edges while you're stealthed
 --   * (rogues) gold coin glints over humanoids you haven't picked yet, while stealthed
+--   * (rogues, shamans) timer bars: Slice and Dice, and the poison / imbue on each weapon
 --
 -- Health and power can be secret in combat on the modern client. Status bars are allowed
 -- to take secret values directly, so the bars are fed the raw numbers and never do maths.
@@ -19,7 +20,7 @@ local HUMANOID_ID = 7
 -- === BARS =====================================================================
 
 local hud = CreateFrame("Frame", "SCUI_HUD", UIParent)
-hud:SetSize(170, 24)
+hud:SetSize(170, 34)
 hud:SetFrameStrata("LOW")
 hud:SetAlpha(0)
 
@@ -40,6 +41,14 @@ end
 local healthBar = MakeBar(7, 0, 0.28, 0.80, 0.38)
 local powerBar  = MakeBar(5, -9, 1.00, 0.85, 0.20)
 local comboBar  = MakeBar(4, -16, 0.95, 0.30, 0.25)
+
+-- Timers under the combo points: Slice and Dice (rogues), then the poison or imbue on each
+-- weapon (rogues and shamans). Each bar empties as its time runs out and hides when it's off.
+local sndBar = MakeBar(3, -22, 1.00, 0.62, 0.10)
+local mhBar = MakeBar(2, -27, 0.35, 0.95, 0.35)
+local ohBar = MakeBar(2, -31, 0.25, 0.75, 0.30)
+local SND = { 5171, 6774 } -- Slice and Dice ranks
+ns.hudBars = { snd = sndBar, mh = mhBar, oh = ohBar }
 
 -- Dividers turn the combo bar into 5 pips.
 for i = 1, 4 do
@@ -67,6 +76,64 @@ local function UpdateBars()
     comboBar:SetShown(UsesCombo())
     SafeSet(comboBar, UnitPower("player", COMBO_POWER), 5)
 end
+
+-- Remaining / full duration of Slice and Dice, or nil. The game may hide aura timers in combat
+-- on this client (secret values): then the bar is driven by the game's own duration object
+-- when there is one, and otherwise simply hidden rather than guessed.
+local function SliceAndDice()
+    if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return nil end
+    for _, id in ipairs(SND) do
+        local ok, a = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+        if ok and a then return a end
+    end
+end
+
+local function SetTimer(bar, left, full)
+    if ns.IsSecret(left) or ns.IsSecret(full) or not left or not full or full <= 0 or left <= 0 then
+        bar:Hide()
+        return
+    end
+    pcall(bar.SetMinMaxValues, bar, 0, full)
+    pcall(bar.SetValue, bar, left)
+    bar:Show()
+end
+
+local POISON_FULL = 30 * 60 -- poisons last 30 minutes; shaman imbues 5
+local function UpdateTimers()
+    local db = ns.db and ns.db.hud
+    local rogue, shaman = ns.IsClass("ROGUE"), ns.IsClass("SHAMAN")
+    if not (db and db.timers and (rogue or shaman)) then
+        sndBar:Hide(); mhBar:Hide(); ohBar:Hide()
+        return
+    end
+    if rogue then
+        local a = SliceAndDice()
+        if a and not ns.IsSecret(a.expirationTime) then
+            SetTimer(sndBar, (a.expirationTime or 0) - GetTime(), a.duration)
+        elseif a and sndBar.SetTimerDuration and C_UnitAuras.GetAuraDuration and a.auraInstanceID then
+            local ok, d = pcall(C_UnitAuras.GetAuraDuration, "player", a.auraInstanceID)
+            if ok and d then pcall(sndBar.SetTimerDuration, sndBar, d) sndBar:Show() else sndBar:Hide() end
+        else
+            sndBar:Hide()
+        end
+    else
+        sndBar:Hide()
+    end
+    local full = rogue and POISON_FULL or 300
+    if GetWeaponEnchantInfo then
+        local hasMain, mainMs, _, _, hasOff, offMs = GetWeaponEnchantInfo()
+        SetTimer(mhBar, hasMain and (mainMs or 0) / 1000 or 0, full)
+        SetTimer(ohBar, hasOff and (offMs or 0) / 1000 or 0, full)
+    end
+end
+ns.UpdateHUDTimers = UpdateTimers
+ns.On("UNIT_AURA", function(_, unit) if unit == "player" then UpdateTimers() end end)
+ns.On("UNIT_INVENTORY_CHANGED", function(_, unit) if unit == "player" then UpdateTimers() end end)
+local timerTick = 0
+hud:SetScript("OnUpdate", function(_, elapsed)
+    timerTick = timerTick + elapsed
+    if timerTick >= 0.2 then timerTick = 0; UpdateTimers() end
+end)
 
 for _, ev in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }) do
     ns.On(ev, function(_, unit) if unit == "player" then UpdateBars() end end)

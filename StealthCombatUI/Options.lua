@@ -29,6 +29,8 @@ local OPTIONS = {
 
     { "CLASS" }, -- shows as your class name
     { "hud.enabled", "Health / power HUD", "A slim health and mana, rage or energy display under your character (with combo points for rogues and druids). Hold your peek key (Alt) and drag it to move it." },
+    { "hud.timers", "Slice and Dice / poison timers", "Thin bars under the HUD for Slice and Dice and the poison (or imbue) on each weapon.", function() if ns.UpdateHUDTimers then ns.UpdateHUDTimers() end end, nil, classes = { ROGUE = true, SHAMAN = true } },
+    { "hud.finisher", "Finishers glow at full combo points", "Eviscerate, Slice and Dice, Rupture and your other finishers glow gold on your bars at 5 combo points.", function() if ns.RebuildFinisherGlow then ns.RebuildFinisherGlow() end end, nil, classes = { ROGUE = true, DRUID = true } },
     { "spellFX.enabled", "Glowing spell presses", "Pressing an action button lights it up in the spell's element: fire, frost, arcane, shadow, holy, nature, lightning, or sparks for physical attacks. Try /stealthui fx test." },
     { "spellFX.size", "Spell effect size", "How big and busy the spell effects are.", nil, { 0.50, 1.50, 0.05 } },
     { "kit.enabled", "Class tools bar", "One-click buttons for your class's chores that only appear when needed: conjuring, healthstones, poisons, pets, armor, resurrecting... Right-click one to hide it for 15 minutes. /stealthui kit",
@@ -61,6 +63,8 @@ local OPTIONS = {
     { "lure.enabled", "One-click lure button", "While a fishing pole is equipped, one click puts your best lure on it, with a timer." },
     { "lockpick.enabled", "One-click lockpicking window", "When a lockbox is in your bags, one button picks it, then opens it.", only = "ROGUE" },
     { "restock.enabled", "Restock at vendors", "Buys what's missing from your restock list when you open a vendor that sells it. Edit the list with /stealthui restock." },
+    { "warnings.durability", "Warn when gear durability is low", "A pop-up once when your gear drops below 25% (and again below 10%)." },
+    { "warnings.bags", "Warn when bags are nearly full", "A pop-up once at 2 free slots, and again when they're full." },
     { "merchant.sellJunk", "Sell junk at vendors", "Gray items are sold when you open a vendor." },
     { "merchant.repair", "Repair at vendors", "Gear is repaired when the vendor can." },
     { "merchant.guildRepair", "Use guild bank for repairs", "When your guild allows it." },

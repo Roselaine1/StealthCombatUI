@@ -595,12 +595,47 @@ ok(S.swimming and S.swimming.items[13] == swimTrinket, "Swimming set exists and 
 swimming = true
 for i = 1, 3 do clock = 61000 + i; tick(0.3) end
 ok(equipped[13] == swimTrinket, "swimming puts the Swimming set on")
+-- bobbing out of the water at the surface for a moment changes nothing
 swimming = false
-for i = 1, 4 do clock = 61100 + i; tick(0.3) end
-ok(equipped[13] == myTrinket, "leaving the water puts your gear back")
+for i = 1, 4 do clock = 61050 + i * 0.5; tick(0.3) end
+swimming = true
+for i = 1, 3 do clock = 61053 + i; tick(0.3) end
+ok(equipped[13] == swimTrinket, "jumping out of the water for a moment doesn't swap gear back")
+swimming = false
+for i = 1, 3 do clock = 61100 + i; tick(0.3) end
+ok(equipped[13] == swimTrinket, "still the swim set right after leaving the water")
+for i = 4, 7 do clock = 61100 + i; tick(0.3) end
+ok(equipped[13] == myTrinket, "leaving the water for a few seconds puts your gear back")
+-- === Running set ===
+local runTrinket = L(7021)
+bagLinks = { [1] = runTrinket }
+ns.WardrobeAdd("running", runTrinket)
+ok(S.running and S.running.items[13] == runTrinket, "Running set exists and takes items")
+local speed = 7
+GetUnitSpeed = function() return speed end
+for i = 1, 3 do clock = 61200 + i * 0.5; tick(0.3) end
+ok(equipped[13] == runTrinket, "running on foot puts the Running set on")
+speed = 0
+clock = 61202.5; tick(0.3); clock = 61203; tick(0.3)
+ok(equipped[13] == runTrinket, "a short stop changes nothing")
+speed = 7; for i = 1, 2 do clock = 61203 + i * 0.5; tick(0.3) end
+local oldAttack, oldExists = UnitCanAttack, UnitExists
+UnitCanAttack = function() return true end
+UnitExists = function(u) if u == "target" then return true end return oldExists(u) end
+for i = 1, 3 do clock = 61205 + i; tick(0.3) end
+ok(equipped[13] == myTrinket, "targeting an enemy takes the Running set off, ready to fight")
+UnitCanAttack, UnitExists = oldAttack, oldExists
+for i = 1, 3 do clock = 61210 + i; tick(0.3) end
+ok(equipped[13] == runTrinket, "running again")
+speed = 0
+for i = 1, 4 do clock = 61215 + i; tick(0.3) end
+ok(equipped[13] == myTrinket, "stopped for a few seconds: your own gear")
+S.running.items = {}
+GetUnitSpeed = nil
 -- === Wardrobe window ===
 ns.WardrobeAdd("travel", carrot)
 swimming = true
+clock = 61300; tick(0.3); clock = 61302
 ns.ToggleWardrobe()
 ok(SCUI_Wardrobe and SCUI_Wardrobe.shown, "window opens")
 tick(0.3)
@@ -1038,6 +1073,78 @@ do
   ns.ToggleFarm(false)
   ArtisanLedgerAPI = nil
   ns.charDB.farm = { targets = {}, session = { banked = 0, items = {}, money = 0, xp = 0, rep = {} } }
+end
+-- HUD timers, finisher glow, warnings
+do
+  -- Slice and Dice with 10 of 21 seconds left, poison on the main hand with 15 minutes left
+  C_UnitAuras = C_UnitAuras or {}
+  local oldAura = C_UnitAuras.GetPlayerAuraBySpellID
+  C_UnitAuras.GetPlayerAuraBySpellID = function(id) if id == 6774 then return { expirationTime = GetTime() + 10, duration = 21 } end end
+  local oldLure = lureLeftMs
+  lureLeftMs = 900000
+  ns.UpdateHUDTimers()
+  local b = ns.hudBars
+  ok(b.snd.shown and math.abs(b.snd.value - 10) < 0.01 and b.snd.maxV == 21, "Slice and Dice bar: 10 of 21 seconds")
+  ok(b.mh.shown and math.abs(b.mh.value - 900) < 0.01 and b.mh.maxV == 1800, "main-hand poison bar: 15 of 30 minutes")
+  ok(not b.oh.shown, "no off-hand poison: bar hidden")
+  C_UnitAuras.GetPlayerAuraBySpellID = function(id) if id == 6774 then return { expirationTime = SECRET, duration = SECRET } end end
+  ns.UpdateHUDTimers()
+  ok(not b.snd.shown, "hidden timers in combat: the bar hides instead of guessing")
+  C_UnitAuras.GetPlayerAuraBySpellID = function() return nil end
+  ns.UpdateHUDTimers()
+  ok(not b.snd.shown, "no Slice and Dice: bar hidden")
+  db.hud.timers = false; lureLeftMs = 900000; ns.UpdateHUDTimers()
+  ok(not b.mh.shown, "timers can be turned off")
+  db.hud.timers = true
+  C_UnitAuras.GetPlayerAuraBySpellID, lureLeftMs = oldAura, oldLure
+
+  -- finisher glow on an Eviscerate button
+  local spellName = C_Spell.GetSpellName
+  C_Spell.GetSpellName = function(id) if id == 2098 then return "Eviscerate" end return spellName(id) end
+  local evis = CreateFrame("CheckButton", "MultiBarBottomLeftButton1"); evis.action = 61
+  actionInfo[61] = { "spell", 2098 }
+  ns.FindSpellButtons()
+  ns.RebuildFinisherGlow()
+  local g = ns.finisherGlows[evis]
+  ok(g and g.shown and g.minV == 4 and g.maxV == 5, "Eviscerate gets a glow that only fills between 4 and 5 combo points")
+  local oldPower = UnitPower
+  UnitPower = function(unit, kind) if kind == 4 then return 5 end return 100 end
+  fire("UNIT_POWER_FREQUENT", "player")
+  ok(g.value == 5, "5 combo points: the glow is full")
+  UnitPower = function(unit, kind) if kind == 4 then return SECRET end return 100 end
+  fire("UNIT_POWER_FREQUENT", "player")
+  ok(rawequal(g.value, SECRET), "secret combo points go straight to the bar (the game compares, not us)")
+  UnitPower = oldPower
+  C_Spell.GetSpellName = spellName
+
+  -- warnings
+  local toasts = {}
+  local oldToast = ns.Toast
+  ns.Toast = function(text) table.insert(toasts, text) end
+  durability[5] = { 20, 100 }
+  fire("UPDATE_INVENTORY_DURABILITY")
+  ok(#toasts == 1 and toasts[1]:find("20%%"), "gear at 20%: one warning")
+  fire("UPDATE_INVENTORY_DURABILITY")
+  ok(#toasts == 1, "only once")
+  durability[5] = { 8, 100 }; fire("UPDATE_INVENTORY_DURABILITY")
+  ok(#toasts == 2 and toasts[2]:find("8%%"), "again below 10%")
+  durability[5] = { 100, 100 }; fire("UPDATE_INVENTORY_DURABILITY")
+  durability[5] = { 20, 100 }; fire("UPDATE_INVENTORY_DURABILITY")
+  ok(#toasts == 3, "after a repair it can warn again")
+  toasts = {}
+  C_Container.GetContainerNumFreeSlots = function(bag) if bag == 0 then return freeSlots, 0 end return 0, 0 end
+  freeSlots = 10; fire("BAG_UPDATE_DELAYED")
+  freeSlots = 2; fire("BAG_UPDATE_DELAYED")
+  ok(#toasts == 1 and toasts[1]:find("2 free slots"), "bags almost full " .. #toasts .. " " .. tostring(toasts[1]) .. table.concat(errors, "|"))
+  freeSlots = 1; fire("BAG_UPDATE_DELAYED")
+  ok(#toasts == 1, "not every bag change")
+  freeSlots = 0; fire("BAG_UPDATE_DELAYED")
+  ok(#toasts == 2 and toasts[2]:find("full"), "bags full")
+  freeSlots = 10; fire("BAG_UPDATE_DELAYED")
+  freeSlots = 2; fire("BAG_UPDATE_DELAYED")
+  ok(#toasts == 3, "room made, warns again later")
+  durability[5] = nil; freeSlots = 10
+  ns.Toast = oldToast
 end
 -- lockpick status command works
 SlashCmdList.STEALTHUI("lockpick status")

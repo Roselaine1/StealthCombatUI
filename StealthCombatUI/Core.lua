@@ -50,6 +50,14 @@ ns.DEFAULTS = {
         point    = { "CENTER", 0, -150 },
         vignette = true,          -- darkened screen edges while stealthed
         pickMarks = true,         -- coin glints over humanoids you haven't pickpocketed (while stealthed)
+        timers   = true,          -- Slice and Dice and weapon poison / imbue bars (rogues, shamans)
+        finisher = true,          -- finisher buttons glow at full combo points (rogues, druids)
+    },
+    warnings = {
+        durability   = true,      -- a heads-up when your gear gets low
+        durabilityAt = 25,        -- percent
+        bags         = true,      -- a heads-up when your bags are nearly full
+        bagsAt       = 2,         -- free slots
     },
     toasts = {
         enabled   = true,         -- loot and coin pop up briefly near your character

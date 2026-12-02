@@ -38,6 +38,9 @@ local SETS = {
     { key = "pickpocket", name = "Pickpocket", icon = "Interface\\Icons\\INV_Misc_Bag_11", class = "ROGUE",
       hint = "Stealthed, out of combat",
       tip = "If you open on a mob from stealth you'll fight in this set: armor can't change in combat." },
+    { key = "running",    name = "Running",    icon = "Interface\\Icons\\Ability_Rogue_Sprint",
+      hint = "On foot and moving, out of combat",
+      tip = "Comes off when you stop for a couple of seconds or target an enemy, so you fight in your own gear." },
     { key = "travel",     name = "Travel",     icon = "Interface\\Icons\\Ability_Mount_RidingHorse",
       hint = "While mounted" },
 }
@@ -128,11 +131,44 @@ local function Stealthed()
     return ok and not ns.IsSecret(v) and v and true or false
 end
 
+-- Steadied states: the game flips "swimming" every time you bob out of the water at the
+-- surface, and "moving" every time you stop for a moment. A state only counts as changed
+-- once it has held for a while, so the gear doesn't flap back and forth.
+local steady = {}
+local function Steady(name, raw, onAfter, offAfter)
+    local s = steady[name]
+    if not s then s = { raw = raw, since = GetTime(), on = raw }; steady[name] = s end
+    local now = GetTime()
+    if raw ~= s.raw then s.raw, s.since = raw, now end
+    if raw and not s.on and now - s.since >= onAfter then s.on = true end
+    if not raw and s.on and now - s.since >= offAfter then s.on = false end
+    return s.on
+end
+
+local function Swimming()
+    local raw = IsSwimming and IsSwimming() and true or false
+    return Steady("swim", raw, 1.0, 4.0) -- in the water for 1s; out of it for 4s
+end
+
+local function Moving()
+    local ok, speed = pcall(GetUnitSpeed, "player")
+    local raw = ok and not ns.IsSecret(speed) and (speed or 0) > 0 or false
+    return Steady("move", raw, 0.5, 2.0) -- moving for half a second; stopped for 2s
+end
+
+local function EnemyTargeted()
+    return UnitExists("target") and UnitCanAttack("player", "target") and not UnitIsDead("target") or false
+end
+
 local function IsActive(set)
     local def = Data().sets[set.key]
     if not def or not def.enabled or not next(def.items) then return false end
     if set.key == "travel" then return IsMounted() and true or false end
-    if set.key == "swimming" then return IsSwimming and IsSwimming() and true or false end
+    if set.key == "swimming" then return Swimming() end
+    if set.key == "running" then
+        return not IsMounted() and not Swimming() and not UnitAffectingCombat("player")
+            and not EnemyTargeted() and Moving()
+    end
     if set.key == "pickpocket" then return Stealthed() and not UnitAffectingCombat("player") end
     return gathering == set.key or (activeUntil[set.key] or 0) > GetTime()
 end
@@ -182,8 +218,11 @@ local function Busy()
     return nil
 end
 
+local settleUntil = 0 -- just after mounting, dismounting or stealthing, failed swaps don't count
+
 local function GaveUp(slot, key)
     local f = failures[slot]
+    if f and f.count >= 3 and GetTime() - (f.at or 0) > 60 then failures[slot] = nil return false end -- try again later
     return f and f.key == key and f.count >= 3
 end
 
@@ -198,13 +237,16 @@ local function CheckAttempts()
     for slot, attempt in pairs(pending) do
         if EquippedKey and EquippedKey(slot) == attempt.key then
             failures[slot] = nil
+        elseif GetTime() < settleUntil then
+            -- the swap was tried mid-transition (dismount, stealth): just try again, no strike
         else
             local f = failures[slot]
             if not f or f.key ~= attempt.key then f = { key = attempt.key, count = 0 }; failures[slot] = f end
             f.count = f.count + 1
+            f.at = GetTime()
             if f.count == 3 then
                 Print(("Wardrobe couldn't put on %s (%s). It may be too high level for you, or unique and "
-                    .. "already equipped. Skipping it until you change the set."):format(
+                    .. "already equipped. Skipping it for a minute."):format(
                     attempt.link or "an item", SLOT_FULL_NAME[slot] or ("slot " .. slot)))
             end
         end
@@ -428,6 +470,19 @@ beat:SetScript("OnUpdate", function(_, elapsed)
 end)
 for _, ev in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_MOUNT_DISPLAY_CHANGED", "UPDATE_STEALTH", "LOOT_CLOSED" }) do
     ns.On(ev, function() waitUntil = 0 end)
+end
+-- Mounting, dismounting and stealthing: the situation changed, so check right away, keep
+-- re-checking for a couple of seconds (the game can refuse a swap mid-transition), and
+-- forget earlier failed attempts.
+for _, ev in ipairs({ "PLAYER_MOUNT_DISPLAY_CHANGED", "UPDATE_STEALTH", "UPDATE_SHAPESHIFT_FORM", "PLAYER_REGEN_ENABLED" }) do
+    ns.On(ev, function()
+        settleUntil = GetTime() + 2
+        wipe(failures)
+        waitUntil = 0
+        for _, delay in ipairs({ 0, 0.3, 0.8, 1.5, 2.5 }) do
+            C_Timer.After(delay, function() pcall(Reconcile) end)
+        end
+    end)
 end
 ns.On("PLAYER_EQUIPMENT_CHANGED", function() waitUntil = 0 end)
 

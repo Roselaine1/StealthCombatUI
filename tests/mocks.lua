@@ -44,6 +44,8 @@ function Frame(kind)
   f.GetPoint = function(self) local a = self.anchors and self.anchors[#self.anchors]
     if a and a[4] then return a[1], a[2], a[3], a[4], a[5] end return "CENTER", nil, nil, 10, 20 end
   f.scale = 1
+  f.SetValue = function(self, v) self.value = v end
+  f.SetMinMaxValues = function(self, a, b) self.minV, self.maxV = a, b end
   f.SetTexture = function(self, t) self.texture = t end
   if not f.SetShown then f.SetShown = function(self, v) self.shown = v and true or false end end
   f.GetScale = function(self) return self.scale end
@@ -143,6 +145,9 @@ InCombatLockdown = function() return false end
 IsAltKeyDown = function() return altDown == true end
 ctrlDown = false
 xpNow, xpMax = 1000, 5000
+durability = {}
+GetInventoryItemDurability = function(slot) local d = durability[slot]; if d then return d[1], d[2] end end
+freeSlots = 10
 UnitLevel = UnitLevel or function() return 58 end
 UnitXP = function() return xpNow end
 UnitXPMax = function() return xpMax end
@@ -296,4 +301,5 @@ end
 function tick(dt)
   for f, s in pairs(scripts) do if s.OnUpdate and f.shown ~= false then s.OnUpdate(f, dt or 0.05) end end
 end
+C_Container.GetContainerNumFreeSlots = function(bag) if bag == 0 then return freeSlots, 0 end return 0, 0 end
 return true
