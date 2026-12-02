@@ -1250,5 +1250,9 @@ end
 -- lockpick status command works
 SlashCmdList.STEALTHUI("lockpick status")
 ok(table.concat(printed, " "):find("Lockpick window"), "lockpick status")
+SlashCmdList.STEALTHUI("minimap")
+ok(db.mmHidden and not StealthCombatUI_MinimapBtn:IsShown(), "minimap button can be hidden")
+SlashCmdList.STEALTHUI("minimap")
+ok(not db.mmHidden and StealthCombatUI_MinimapBtn:IsShown(), "and shown again")
 ok(#errors == 0, "no errors anywhere " .. table.concat(errors, " | "))
 return table.concat(results, "\n") .. "\n\nLEDGER WINDOW:\n" .. ledgerText

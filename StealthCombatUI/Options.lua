@@ -222,13 +222,29 @@ end)
 icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
 local function PlaceButton()
+    if ns.db and ns.db.mmHidden then btn:Hide() return end
+    btn:Show()
     local rad = math.rad(ns.db and ns.db.mmAngle or 185)
-    -- Just outside the rim, whatever size the minimap is (Forever reskinned it).
-    local radius = (Minimap:GetWidth() or 140) / 2 + 10
+    -- Just outside the rim, whatever size the minimap is (Forever reskins and resizes it
+    -- after addons load, so this runs again whenever its size changes).
+    local w = Minimap:GetWidth() or 140
+    if w <= 0 then w = 140 end
+    local radius = w / 2 + 10
     btn:ClearAllPoints()
     btn:SetPoint("CENTER", Minimap, "CENTER", math.cos(rad) * radius, math.sin(rad) * radius)
 end
 ns.OnLoad(PlaceButton)
+ns.On("PLAYER_ENTERING_WORLD", function()
+    PlaceButton()
+    if C_Timer then C_Timer.After(1, PlaceButton) end -- after the minimap's own setup
+end)
+if Minimap.HookScript then Minimap:HookScript("OnSizeChanged", function() PlaceButton() end) end
+
+ns.Command("minimap", function()
+    ns.db.mmHidden = not ns.db.mmHidden
+    PlaceButton()
+    print("|cff66ccffStealthCombatUI|r: minimap button " .. (ns.db.mmHidden and "hidden (settings: /stealthui options)" or "shown"))
+end, "show or hide the minimap button", 90)
 
 btn:SetScript("OnDragStart", function(self)
     self:SetScript("OnUpdate", function()
