@@ -912,6 +912,11 @@ do
   ok(mh and mh.icon.texture == 1016 and mh.attrs.macrotext == "", "main hand: the weapon's picture, casts nothing itself")
   ok(mh.job.tip[1]:find("Dagger"), "hovering shows which weapon")
   ok(oh and oh.icon.texture == 1017 and oh.arrow.shown, "off hand too, with a menu arrow")
+  ok(mh.alert:IsShown() and mh.alert.col and mh.alert.col[2] > 0.9 and mh.alert.col[1] < 0.5 and mh.alertPulse.playing,
+    "no poison on the dagger: a pulsing green glow")
+  fire("PLAYER_REGEN_DISABLED")
+  ok(SCUI_ClassKit.alpha > 0.8, "in combat the bar stays bright enough to notice the glow")
+  fire("PLAYER_REGEN_ENABLED")
   itemCounts[20844] = 5; itemCounts[3776] = 3
   ns.KitRefresh(); mh = job("poisonmh")
   ok(#mh.job.menu == 3 and mh.job.menu[1].current and mh.job.menu[1].name:find("8928") or mh.job.menu[1].current, "menu: instant (current) first, then deadly and crippling")
@@ -930,6 +935,9 @@ do
   ok(not SCUI_KitMenu.shown, "clicking elsewhere closes the menu")
   SlashCmdList.STEALTHUI("kit poison oh deadly")
   ok(db.kit.poisonOH == "deadly", "kit poison oh deadly still works")
+  lureLeftMs = 120000 -- two minutes left: the button is back to remind you, but no glow
+  ns.KitRefresh(); mh = job("poisonmh")
+  ok(mh and not mh.alert:IsShown() and not mh.alertPulse.playing, "poison running low: button shows, no glow")
   lureLeftMs = 1700000
   ns.KitRefresh()
   ok(not job("poisonmh"), "main-hand poison on: its button goes")
@@ -1076,28 +1084,61 @@ do
 end
 -- HUD timers, finisher glow, warnings
 do
-  -- Slice and Dice with 10 of 21 seconds left, poison on the main hand with 15 minutes left
+  -- poison on the main hand with 15 minutes left
   C_UnitAuras = C_UnitAuras or {}
   local oldAura = C_UnitAuras.GetPlayerAuraBySpellID
-  C_UnitAuras.GetPlayerAuraBySpellID = function(id) if id == 6774 then return { expirationTime = GetTime() + 10, duration = 21 } end end
   local oldLure = lureLeftMs
   lureLeftMs = 900000
   ns.UpdateHUDTimers()
   local b = ns.hudBars
-  ok(b.snd.shown and math.abs(b.snd.value - 10) < 0.01 and b.snd.maxV == 21, "Slice and Dice bar: 10 of 21 seconds")
   ok(b.mh.shown and math.abs(b.mh.value - 900) < 0.01 and b.mh.maxV == 1800, "main-hand poison bar: 15 of 30 minutes")
   ok(not b.oh.shown, "no off-hand poison: bar hidden")
-  C_UnitAuras.GetPlayerAuraBySpellID = function(id) if id == 6774 then return { expirationTime = SECRET, duration = SECRET } end end
-  ns.UpdateHUDTimers()
-  ok(not b.snd.shown, "hidden timers in combat: the bar hides instead of guessing")
-  C_UnitAuras.GetPlayerAuraBySpellID = function() return nil end
-  local oldByName = C_UnitAuras.GetAuraDataBySpellName
-  C_UnitAuras.GetAuraDataBySpellName = function(unit, name) if name == "Slice and Dice" then return { expirationTime = GetTime() + 8, duration = 18 } end end
-  ns.UpdateHUDTimers()
-  ok(b.snd.shown and math.abs(b.snd.value - 8) < 0.01, "Slice and Dice found by name when the server's spell ID differs")
-  C_UnitAuras.GetAuraDataBySpellName = oldByName
-  ns.UpdateHUDTimers()
-  ok(not b.snd.shown, "no Slice and Dice: bar hidden")
+  -- the Slice and Dice tracker
+  do
+    local S = ns.sndTracker
+    local oldKnown, oldCombat, oldCan, oldExists = IsPlayerSpell, UnitAffectingCombat, UnitCanAttack, UnitExists
+    IsPlayerSpell = function(id) return id == 6774 or oldKnown(id) end
+    local aura
+    C_UnitAuras.GetPlayerAuraBySpellID = function(id) if id == 6774 then return aura end end
+    aura = nil; ns.UpdateSndTracker()
+    ok(not S.panel:IsShown(), "no Slice and Dice out of combat: tracker hidden")
+    aura = { expirationTime = GetTime() + 10, duration = 21, auraInstanceID = 7 }
+    fire("UNIT_AURA", "player")
+    ok(S.panel:IsShown() and S.state.sweepT ~= nil, "Slice and Dice up: tracker shows, with a sweep of light")
+    tick(0.1)
+    ok(S.zones[3].value and S.zones[3].value > 9 and S.zones[1].value > 9, "every zone is fed the seconds left (10)")
+    ok(S.lowCover.value > 3, "plenty of time: the red glow is covered")
+    ok(S.secs.text == "10" or S.secs.text == "9", "seconds shown: " .. tostring(S.secs.text))
+    aura = { expirationTime = GetTime() + 2, duration = 21, auraInstanceID = 7 }
+    ns.UpdateSndTracker(); tick(0.1)
+    ok(S.lowCover.value < 2.999, "under 3 seconds: the red glow pulses through")
+    -- hidden timers in combat: the game's own numbers go straight to the bars
+    aura = { expirationTime = SECRET, duration = SECRET, auraInstanceID = 8 }
+    local oldDur = C_UnitAuras.GetAuraDuration
+    C_UnitAuras.GetAuraDuration = function() return { GetRemainingDuration = function() return SECRET end } end
+    ns.UpdateSndTracker(); tick(0.1)
+    ok(rawequal(S.zones[2].value, SECRET) and rawequal(S.lowCover.value, SECRET), "hidden timer: still shown, fed the hidden seconds")
+    C_UnitAuras.GetAuraDuration = oldDur
+    -- it drops in a fight: flash, pulse, warning text, sound if wanted
+    db.snd.sound = true
+    soundsPlayed = {}
+    UnitAffectingCombat = function() return true end
+    UnitCanAttack = function() return true end
+    UnitExists = function(u) return u == "player" or u == "target" end
+    aura = nil; fire("UNIT_AURA", "player")
+    ok(S.panel:IsShown() and S.state.down and S.downFlash:IsShown() and S.label.text:find("Slice and Dice!"), "drops in a fight: flashes red and says so")
+    ok(#soundsPlayed == 1, "and plays the warning sound once")
+    fire("UNIT_AURA", "player")
+    ok(#soundsPlayed == 1, "only once, not on every aura change")
+    aura = { expirationTime = GetTime() + 18, duration = 21, auraInstanceID = 9 }
+    fire("UNIT_AURA", "player")
+    ok(not S.state.down and not S.downFlash:IsShown() and S.label.text == "", "put back up: the warning clears")
+    db.snd.sound = false
+    UnitAffectingCombat, UnitCanAttack, UnitExists = oldCombat, oldCan, oldExists
+    aura = nil; ns.UpdateSndTracker()
+    ok(not S.panel:IsShown(), "out of the fight with it down: hidden again")
+    IsPlayerSpell = oldKnown
+  end
   db.hud.timers = false; lureLeftMs = 900000; ns.UpdateHUDTimers()
   ok(not b.mh.shown, "timers can be turned off")
   db.hud.timers = true
@@ -1242,6 +1283,13 @@ SlashCmdList.STEALTHUI("minimap")
 ok(db.mmHidden and not StealthCombatUI_MinimapBtn:IsShown(), "minimap button can be hidden")
 SlashCmdList.STEALTHUI("minimap")
 ok(not db.mmHidden and StealthCombatUI_MinimapBtn:IsShown(), "and shown again")
+-- performance: loot pop-ups only update while there are any
+do
+  ns.Toast("test", nil)
+  ok(scripts[SCUI_Toasts].OnUpdate ~= nil, "a loot pop-up: updating")
+  for _ = 1, 100 do tick(0.1) end
+  ok(scripts[SCUI_Toasts].OnUpdate == nil, "loot pop-ups stop updating once they've all gone")
+end
 -- blocked actions are reported, once each, only for StealthCombatUI
 printed = {}
 fire("ADDON_ACTION_BLOCKED", "OtherAddon", "Foo()")

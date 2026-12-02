@@ -35,7 +35,12 @@ local OPTIONS = {
 
     { "CLASS" }, -- shows as your class name
     { "hud.enabled", "Health / power HUD", "A slim health and mana, rage or energy display under your character (with combo points for rogues and druids). Hold your peek key (Alt) and drag it to move it." },
-    { "hud.timers", "Slice and Dice / poison timers", "Thin bars under the HUD for Slice and Dice and the poison (or imbue) on each weapon.", function() if ns.UpdateHUDTimers then ns.UpdateHUDTimers() end end, nil, classes = { ROGUE = true, SHAMAN = true } },
+    { "snd.enabled", "Slice and Dice tracker", "A timer bar that turns yellow, then red, as Slice and Dice runs low, with a sweep of light when you refresh it.",
+        function() if ns.UpdateSndTracker then ns.UpdateSndTracker() end end, nil, classes = { ROGUE = true } },
+    { "snd.warn", "Warn when Slice and Dice drops", "In a fight without Slice and Dice, the tracker flashes red and says so until you put it back up.",
+        function() if ns.UpdateSndTracker then ns.UpdateSndTracker() end end, nil, classes = { ROGUE = true } },
+    { "snd.sound", "Warning sound", "Also play a warning sound when Slice and Dice drops in a fight.", nil, nil, classes = { ROGUE = true } },
+    { "hud.timers", "Poison timers", "Thin bars under the HUD for the poison (or imbue) on each weapon.", function() if ns.UpdateHUDTimers then ns.UpdateHUDTimers() end end, nil, classes = { ROGUE = true, SHAMAN = true } },
     { "hud.finisher", "Finishers glow at full combo points", "Eviscerate, Slice and Dice, Rupture and your other finishers glow gold on your bars at 5 combo points.", function() if ns.RebuildFinisherGlow then ns.RebuildFinisherGlow() end end, nil, classes = { ROGUE = true, DRUID = true } },
     { "spellFX.enabled", "Glowing spell presses", "Pressing an action button lights it up in the spell's element: fire, frost, arcane, shadow, holy, nature, lightning, or sparks for physical attacks. Try /stealthui fx test." },
     { "spellFX.size", "Spell effect size", "How big and busy the spell effects are.", nil, { 0.50, 1.50, 0.05 } },

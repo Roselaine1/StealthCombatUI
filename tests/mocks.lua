@@ -60,11 +60,12 @@ function Frame(kind)
   f.SetScale = function(self, v) self.scale = v end
   f.ClearAllPoints = function(self) self.anchors = {} end
   f.SetText = function(self, s) self.text = s end
+  f.SetFormattedText = function(self, fmt, ...) local args = { ... } for i, v in ipairs(args) do if rawequal(v, SECRET) then args[i] = 0; self.secretText = true end end self.text = string.format(fmt, unpack(args)) end
   f.GetText = function(self) return self.text end
   f.RegisterEvent = function(self, e) self.events = self.events or {}; self.events[e] = true end
   f.CreateTexture = function() return Frame("Texture") end
   f.CreateFontString = function() return Frame("FontString") end
-  f.CreateAnimationGroup = function() return Frame("AnimGroup") end
+  f.CreateAnimationGroup = function() local g = Frame("AnimGroup"); g.Play = function(s) s.playing = true end; g.Stop = function(s) s.playing = false end; g.CreateAnimation = function() return Frame("Anim") end; return g end
   f.CreateAnimation = function() return Frame("Anim") end
   f.GetChildren = function() end
   f.SetAttribute = function(self, k, v) self.attrs = self.attrs or {}; self.attrs[k] = v end
@@ -261,6 +262,9 @@ Settings = {
 }
 CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
 played = {}
+soundsPlayed = {}
+PlaySound = function(kit) table.insert(soundsPlayed, kit) end
+SOUNDKIT = SOUNDKIT or { RAID_WARNING = 8959 }
 PlaySoundFile = function(path, channel) table.insert(played, path); return path:find("honor") ~= nil end
 IsInInstance = function() return false, instanceKind or "none" end
 DUEL_WINNER_KNOCKOUT = "%1$s has defeated %2$s in a duel"

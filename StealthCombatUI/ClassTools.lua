@@ -457,6 +457,7 @@ local function PoisonTool(slot, hand)
         local chosen = entries[1].current and entries[1] or nil
         return { icon = GetInventoryItemTexture("player", slot) or "Interface\\Icons\\INV_Sword_04",
             corner = chosen and chosen.icon or nil, menu = entries,
+            alert = not has and { 0.25, 1, 0.3 } or nil, -- no poison at all: a green glow you'll notice
             tip = { link, has and ("Poison running out: " .. math.floor(left / 60) .. " min left.") or "No poison on it.",
                     chosen and ("Your choice: " .. chosen.name) or nil } }
     end

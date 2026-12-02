@@ -5,7 +5,8 @@
 --     shown whenever the action bars would be (combat, enemy target, peek...)
 --   * darkened screen edges while you're stealthed
 --   * (rogues) gold coin glints over humanoids you haven't picked yet, while stealthed
---   * (rogues, shamans) timer bars: Slice and Dice, and the poison / imbue on each weapon
+--   * (rogues, shamans) timer bars for the poison / imbue on each weapon
+--     (Slice and Dice has its own tracker: SliceDice.lua)
 --
 -- Health and power can be secret in combat on the modern client. Status bars are allowed
 -- to take secret values directly, so the bars are fed the raw numbers and never do maths.
@@ -43,13 +44,11 @@ local healthBar = MakeBar(7, 0, 0.28, 0.80, 0.38)
 local powerBar  = MakeBar(5, -9, 1.00, 0.85, 0.20)
 local comboBar  = MakeBar(4, -16, 0.95, 0.30, 0.25)
 
--- Timers under the combo points: Slice and Dice (rogues), then the poison or imbue on each
--- weapon (rogues and shamans). Each bar empties as its time runs out and hides when it's off.
-local sndBar = MakeBar(3, -22, 1.00, 0.62, 0.10)
-local mhBar = MakeBar(2, -27, 0.35, 0.95, 0.35)
-local ohBar = MakeBar(2, -31, 0.25, 0.75, 0.30)
-local SND = { 5171, 6774, 315496 } -- Slice and Dice: classic ranks and the modern spell
-ns.hudBars = { snd = sndBar, mh = mhBar, oh = ohBar }
+-- Timers under the combo points: the poison or imbue on each weapon (rogues and shamans).
+-- Each bar empties as its time runs out and hides when it's off.
+local mhBar = MakeBar(2, -22, 0.35, 0.95, 0.35)
+local ohBar = MakeBar(2, -26, 0.25, 0.75, 0.30)
+ns.hudBars = { mh = mhBar, oh = ohBar }
 
 -- Dividers turn the combo bar into 5 pips.
 for i = 1, 4 do
@@ -78,42 +77,6 @@ local function UpdateBars()
     SafeSet(comboBar, UnitPower("player", COMBO_POWER), 5)
 end
 
--- Remaining / full duration of Slice and Dice, or nil. The game may hide aura timers in combat
--- on this client (secret values): then the bar is driven by the game's own duration object
--- when there is one, and otherwise simply hidden rather than guessed.
--- Found by spell ID first, then by name, since the server's spell ID for it can differ.
-local sndName
-local function SliceAndDiceName()
-    if sndName then return sndName end
-    local n
-    if C_Spell and C_Spell.GetSpellName then n = select(2, pcall(C_Spell.GetSpellName, 5171)) end
-    if type(n) ~= "string" and GetSpellInfo then n = select(2, pcall(GetSpellInfo, 5171)) end
-    sndName = (type(n) == "string" and not ns.IsSecret(n)) and n or "Slice and Dice"
-    return sndName
-end
-
-local function SliceAndDice()
-    if not C_UnitAuras then return nil end
-    if C_UnitAuras.GetPlayerAuraBySpellID then
-        for _, id in ipairs(SND) do
-            local ok, a = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
-            if ok and a then return a end
-        end
-    end
-    local name = SliceAndDiceName()
-    if C_UnitAuras.GetAuraDataBySpellName then
-        local ok, a = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
-        if ok and a then return a end
-    end
-    if C_UnitAuras.GetAuraDataByIndex then
-        for i = 1, 40 do
-            local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-            if not ok or not a then break end
-            if not ns.IsSecret(a.name) and a.name == name then return a end
-        end
-    end
-end
-
 local function SetTimer(bar, left, full)
     if ns.IsSecret(left) or ns.IsSecret(full) or not left or not full or full <= 0 or left <= 0 then
         bar:Hide()
@@ -129,21 +92,8 @@ local function UpdateTimers()
     local db = ns.db and ns.db.hud
     local rogue, shaman = ns.IsClass("ROGUE"), ns.IsClass("SHAMAN")
     if not (db and db.timers and (rogue or shaman)) then
-        sndBar:Hide(); mhBar:Hide(); ohBar:Hide()
+        mhBar:Hide(); ohBar:Hide()
         return
-    end
-    if rogue then
-        local a = SliceAndDice()
-        if a and not ns.IsSecret(a.expirationTime) then
-            SetTimer(sndBar, (a.expirationTime or 0) - GetTime(), a.duration)
-        elseif a and sndBar.SetTimerDuration and C_UnitAuras.GetAuraDuration and a.auraInstanceID then
-            local ok, d = pcall(C_UnitAuras.GetAuraDuration, "player", a.auraInstanceID)
-            if ok and d then pcall(sndBar.SetTimerDuration, sndBar, d) sndBar:Show() else sndBar:Hide() end
-        else
-            sndBar:Hide()
-        end
-    else
-        sndBar:Hide()
     end
     local full = rogue and POISON_FULL or 300
     if GetWeaponEnchantInfo then
@@ -158,7 +108,7 @@ ns.On("UNIT_INVENTORY_CHANGED", function(_, unit) if unit == "player" then Updat
 local timerTick = 0
 hud:SetScript("OnUpdate", function(_, elapsed)
     timerTick = timerTick + elapsed
-    if timerTick >= 0.2 then timerTick = 0; UpdateTimers() end
+    if timerTick >= 1 then timerTick = 0; UpdateTimers() end -- poisons last minutes: once a second is plenty
 end)
 
 for _, ev in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }) do

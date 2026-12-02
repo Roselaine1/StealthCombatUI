@@ -387,6 +387,8 @@ local function Step(o, dt)
 
     -- stealth: smoke ribbons wind in round the portrait, and a glint catches now and then
     for _, rb in ipairs(o.ribbons) do
+        if st == 0 and rb.idle then break end -- out of stealth: nothing to do once they're gone
+        rb.idle = st == 0
         rb.ang = rb.ang + dt * rb.spin
         local sz = D * rb.size * (1 + 0.35 * (1 - st))
         for _, t in ipairs({ rb.body, rb.edge }) do
@@ -447,9 +449,14 @@ local function Setup()
     local p, t = Build("player", "player"), Build("target", "target")
     ApplyTheme(p)
     ApplyTheme(t)
+    -- At most 60 updates a second, whatever the screen's refresh rate.
+    local pending = 0
     local driver = CreateFrame("Frame")
-    driver:SetScript("OnUpdate", function(_, dt)
-        dt = math.min(dt, 0.1)
+    driver:SetScript("OnUpdate", function(_, frameTime)
+        pending = pending + frameTime
+        if pending < 1 / 60 then return end
+        local dt = math.min(pending, 0.1)
+        pending = 0
         Step(p, dt)
         Step(t, dt)
     end)

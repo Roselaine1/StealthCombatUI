@@ -31,6 +31,8 @@ local function GetToast()
     return t
 end
 
+local Animate -- below
+
 function ns.Toast(text, icon)
     if not (ns.db and ns.db.toasts.enabled) then return end
     if #active >= MAX_TOASTS then
@@ -45,9 +47,10 @@ function ns.Toast(text, icon)
     t:SetAlpha(0)
     t:Show()
     table.insert(active, t)
+    anchor:SetScript("OnUpdate", Animate) -- runs only while there are toasts to move
 end
 
-anchor:SetScript("OnUpdate", function(_, elapsed)
+Animate = function(_, elapsed)
     for i = #active, 1, -1 do
         local t = active[i]
         t.age = t.age + elapsed
@@ -63,7 +66,8 @@ anchor:SetScript("OnUpdate", function(_, elapsed)
         t:SetPoint("LEFT", anchor, "LEFT", 0, (#active - i) * 19 + p * RISE)
         t:SetAlpha(p < 0.1 and p / 0.1 or (p > 0.7 and (1 - p) / 0.3 or 1))
     end
-end)
+    if #active == 0 then anchor:SetScript("OnUpdate", nil) end
+end
 
 local function Tag()
     return ns.lootKind and (" |cff8c8c8c· " .. ns.lootKind .. "|r") or ""

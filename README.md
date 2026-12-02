@@ -21,7 +21,8 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
 - **Auction house.** Scans prices, shows them in tooltips, and sells junk and repairs at vendors. With [Artisan Ledger](https://github.com/Roselaine1/ArtisanLedger) installed, Artisan Ledger is the only scanner and StealthCombatUI uses its prices (no double scanning).
 - **Restock.** A per-character list of anything to keep in your bags; vendors top it up when you open them, and whatever vendors don't sell goes on Artisan Ledger's shopping list (`/stealthui restock`).
 - **Farming tracker.** Any items, reputations (with cloth turn-in maths), gold and XP: per hour, goals and time left, with loot valued at Artisan Ledger's best price (`/stealthui farm`).
-- **Rogue extras.** The Shadow Ledger (pickpocket and lockbox gold tracking) and one-click lockpicking.
+- **Slice and Dice tracker.** A timer bar under your character that goes green, yellow, then red as Slice and Dice runs low (a red glow pulses under 3 seconds), sweeps with light when you refresh it, and flashes "Slice and Dice!" when it drops in a fight, with an optional sound. Works in combat even when the game hides aura timers (`/stealthui snd`).
+- **Rogue extras.** The Shadow Ledger (pickpocket and lockbox gold tracking) and one-click lockpicking. The poison button glows green while a weapon has no poison.
 - **Small extras.** Custom PvP kill and death sounds, loot pop-ups, and a UI scale below the game's 64% minimum.
 - **Window sizes.** Every window can be resized on its own: hold Ctrl and scroll over it, or use `/stealthui size`.
 

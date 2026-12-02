@@ -390,6 +390,21 @@ local function Build()
         b.corner:SetSize(16, 16)
         b.corner:SetPoint("TOPRIGHT", 3, 3)
         b.corner:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        -- An attention glow (e.g. green when a weapon has no poison). The pulse is an animation,
+        -- so it costs nothing per frame.
+        b.alert = b:CreateTexture(nil, "OVERLAY", nil, 2)
+        b.alert:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        b.alert:SetBlendMode("ADD")
+        b.alert:SetPoint("CENTER")
+        b.alert:SetSize(SIZE * 1.9, SIZE * 1.9)
+        b.alert:Hide()
+        local pulse = b.alert:CreateAnimationGroup()
+        if pulse then
+            local a = pulse:CreateAnimation("Alpha")
+            if a then a:SetFromAlpha(0.35); a:SetToAlpha(1); a:SetDuration(0.5) end
+            pulse:SetLooping("BOUNCE")
+            b.alertPulse = pulse
+        end
         b.arrow = b:CreateTexture(nil, "OVERLAY")
         b.arrow:SetSize(12, 12)
         b.arrow:SetPoint("TOP", b, "TOP", 0, 7)
@@ -451,10 +466,22 @@ local function Refresh()
             b.corner:SetTexture(job.corner)
             b.corner:SetShown(job.corner ~= nil)
             b.arrow:SetShown(job.menu ~= nil)
+            if job.alert then
+                b.alert:SetVertexColor(job.alert[1], job.alert[2], job.alert[3])
+                if not b.alert:IsShown() then
+                    b.alert:Show()
+                    if b.alertPulse then b.alertPulse:Play() end
+                end
+            elseif b.alert:IsShown() then
+                b.alert:Hide()
+                if b.alertPulse then b.alertPulse:Stop() end
+            end
             b:Show()
         else
             if menu and menu.owner == b then HideMenu() end
             b.tool, b.job = nil, nil
+            b.alert:Hide()
+            if b.alertPulse then b.alertPulse:Stop() end
             b:Hide()
         end
     end
@@ -463,6 +490,8 @@ local function Refresh()
         menu:Hide(); OpenMenu(menu.owner)
     end
     bar:SetWidth(3 + GRIP + GAP + #jobs * (SIZE + GAP) + 3)
+    bar.alerting = false
+    for _, job in ipairs(jobs) do if job.alert then bar.alerting = true end end
     bar:Show()
     if GameTooltip:IsOwned(bar) then GameTooltip:Hide() end
 end
@@ -490,7 +519,9 @@ ns.On("UNIT_AURA", function(_, unit)
 end)
 ns.On("UNIT_HEALTH", function(_, unit) if unit == "pet" or (type(unit) == "string" and unit:find("^party")) then Soon() end end)
 ns.On("PLAYER_REGEN_ENABLED", function() if bar then bar:SetAlpha(1) end Soon() end)
-ns.On("PLAYER_REGEN_DISABLED", function() if bar then bar:SetAlpha(0.35) end end)
+-- In combat the bar steps back (its buttons can't be used then), but not so far that a
+-- glowing warning (no poison on a weapon) gets lost.
+ns.On("PLAYER_REGEN_DISABLED", function() if bar then bar:SetAlpha(bar.alerting and 0.85 or 0.35) end end)
 -- Range, timers and buffs running low don't all announce themselves: look again every 2s.
 ns.OnLoad(function() C_Timer.NewTicker(2, function() if not InCombatLockdown() then Refresh() end end) end)
 

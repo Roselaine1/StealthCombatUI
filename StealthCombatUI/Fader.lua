@@ -193,10 +193,18 @@ function ns.AddFadeStep(fn) table.insert(fadeSteps, fn) end
 local ctx = {}
 ns.fadeContext = ctx
 
+-- 40 updates a second is smooth to the eye; on a high refresh rate screen running on every
+-- frame would do the same work two or three times over.
+local STEP = 1 / 40
+local pending = 0
 local driver = CreateFrame("Frame")
-driver:SetScript("OnUpdate", function(_, elapsed)
+driver:SetScript("OnUpdate", function(_, frameTime)
     local db = ns.db
     if not db then return end
+    pending = pending + frameTime
+    if pending < STEP then return end
+    local elapsed = math.min(pending, 0.25)
+    pending = 0
 
     local now         = GetTime()
     local inCombat    = UnitAffectingCombat("player")
