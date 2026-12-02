@@ -25,7 +25,7 @@ Bags.lua
 HUD.lua
 SpellFX.lua
 Finisher.lua
-UnitFrames.lua
+PortraitFX.lua
 Toasts.lua
 Warnings.lua
 Merchant.lua

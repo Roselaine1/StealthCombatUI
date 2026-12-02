@@ -27,12 +27,11 @@ local OPTIONS = {
     { "uiScale.value", "UI size", "How big the whole interface is. Type /stealthui scale pixel for the sharpest size for your screen.",
         function(value) if ns.SetUIScale then ns.SetUIScale(value) end end, { 0.30, 1.00, 0.01 } },
 
-    { "Unit frames" },
-    { "unitFrames.enabled", "Player and target frames", "StealthCombatUI's own frames with 3D portraits and your class's look, instead of Blizzard's. Takes effect after /reload.",
-        function() ns.Print("Type /reload to switch unit frames.") end },
-    { "unitFrames.effects", "Portrait effects", "Your class's effect around the portraits (smoke, runes, flames...). Subtle out of combat, stronger in it." },
-    { "unitFrames.effectStrength", "Effect strength", "How strong the class effects on the frames are.", nil, { 0.25, 2.00, 0.05 } },
-    { "unitFrames.numbers", "Health and power numbers", "Show \"4,708 / 4,708\" on the bars." },
+    { "Portraits" },
+    { "portraitFX.effects", "Portrait effects", "Your class's effect around the portraits on Blizzard's player and target frames. Subtle out of combat, stronger in it." },
+    { "portraitFX.stealth", "Stealth effects", "In stealth, smoke ribbons wrap your portrait and your frame fades half see-through." },
+    { "portraitFX.target", "Effects on the target", "The target's portrait gets its class's effect too (gold motes for elites)." },
+    { "portraitFX.strength", "Effect strength", "How strong the portrait effects are.", nil, { 0.25, 2.00, 0.05 } },
 
     { "CLASS" }, -- shows as your class name
     { "hud.enabled", "Health / power HUD", "A slim health and mana, rage or energy display under your character (with combo points for rogues and druids). Hold your peek key (Alt) and drag it to move it." },

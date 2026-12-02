@@ -212,24 +212,21 @@ driver:SetScript("OnUpdate", function(_, elapsed)
     ctx.combatish, ctx.forceShow, ctx.peek, ctx.enemyTarget = combatish, forceShow, peek, enemyTarget
     ctx.recovering, ctx.travelling = recovering, travelling
 
-    -- Player frame (StealthCombatUI's own when unit frames are on, else Blizzard's)
-    local ours = ns.UnitFramesActive and ns.UnitFramesActive()
-    local pFrame = ours and ns.ufPlayer or PlayerFrame
+    -- Player frame (half see-through in stealth when the portrait effects are on)
     local pAlpha = UpdateGroupAlpha(state.player,
-        base or recovering or (not ours and sensors.player:IsMouseOver()) or MouseOver(pFrame), elapsed)
+        base or recovering or sensors.player:IsMouseOver() or MouseOver(PlayerFrame), elapsed)
     ctx.playerAlpha = pAlpha
-    if not ours and IsSafeFrame(PlayerFrame) then
+    if IsSafeFrame(PlayerFrame) then
         if not InCombatLockdown() and not PlayerFrame:IsShown() then PlayerFrame:Show() end
-        ApplyAlpha(PlayerFrame, pAlpha)
+        ApplyAlpha(PlayerFrame, pAlpha * (ns.PortraitStealthFade and ns.PortraitStealthFade() or 1))
     end
 
     -- Target frame
     local hasTarget = UnitExists("target")
-    local tFrame = ours and ns.ufTarget or TargetFrame
     local tAlpha = UpdateGroupAlpha(state.target,
-        hasTarget and (base or enemyTarget or (not ours and sensors.target:IsMouseOver()) or MouseOver(tFrame)), elapsed)
+        hasTarget and (base or enemyTarget or sensors.target:IsMouseOver() or MouseOver(TargetFrame)), elapsed)
     ctx.targetAlpha = tAlpha
-    if not ours then ApplyAlpha(TargetFrame, tAlpha) end
+    ApplyAlpha(TargetFrame, tAlpha)
 
     -- Action bars: fade, never Hide(), so keybinds always work
     local bAlpha = UpdateGroupAlpha(state.bars,
@@ -298,8 +295,7 @@ end)
 ns.On("PLAYER_ENTERING_WORLD", function()
     if IsSafeFrame(MinimapCluster) then MinimapCluster:Show(); MinimapCluster:SetAlpha(1) end
     if IsSafeFrame(Minimap) then Minimap:Show(); Minimap:SetAlpha(1) end
-    if IsSafeFrame(PlayerFrame) and not InCombatLockdown() and not PlayerFrame:IsShown()
-        and not (ns.UnitFramesActive and ns.UnitFramesActive()) then
+    if IsSafeFrame(PlayerFrame) and not InCombatLockdown() and not PlayerFrame:IsShown() then
         PlayerFrame:Show()
     end
 end)

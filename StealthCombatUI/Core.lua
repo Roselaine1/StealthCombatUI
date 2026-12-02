@@ -53,14 +53,11 @@ ns.DEFAULTS = {
         timers   = true,          -- Slice and Dice and weapon poison / imbue bars (rogues, shamans)
         finisher = true,          -- finisher buttons glow at full combo points (rogues, druids)
     },
-    unitFrames = {
-        enabled      = true,      -- StealthCombatUI's own player / target frames
-        hideBlizzard = true,      -- hide Blizzard's player and target frames while ours are on
-        effects      = true,      -- class effects around the portraits
-        numbers      = true,      -- "4,708 / 4,708" on the bars
-        effectStrength = 1,       -- 0.25 - 2: how strong the class effects are
-        player       = { "CENTER", -270, -190 },
-        target       = { "CENTER", 270, -190 },
+    portraitFX = {                -- effects around Blizzard's player and target portraits
+        effects = true,           -- your class's effect (smoke, runes, flames...)
+        stealth = true,           -- smoke ribbons and a half see-through frame in stealth
+        target = true,            -- effects on the target's portrait too
+        strength = 1,             -- 0.25 - 2
     },
     warnings = {
         durability   = true,      -- a heads-up when your gear gets low
@@ -100,7 +97,7 @@ ns.DEFAULTS = {
     },
     modules = {},                 -- [key] = false for a module switched off in the modules window
     scales = {                    -- size of each window (0.5 - 2.0)
-        kit = 1, hud = 1, lure = 1, toasts = 1, wardrobe = 1, lockpick = 1, ledger = 1, farm = 1, restock = 1, playerframe = 1, targetframe = 1,
+        kit = 1, hud = 1, lure = 1, toasts = 1, wardrobe = 1, lockpick = 1, ledger = 1, farm = 1, restock = 1, 
     },
     restock = {
         enabled = true,           -- buy the missing amount of your restock list when a vendor opens
@@ -314,9 +311,8 @@ ns.SEGMENT_LABELS = {
     kit = "Class tools bar", hud = "Health / power HUD", lure = "Lure button", toasts = "Loot pop-ups",
     wardrobe = "Wardrobe window", lockpick = "Lockpicking window", ledger = "Shadow Ledger",
     farm = "Farming tracker", restock = "Restock list",
-    playerframe = "Player frame", targetframe = "Target frame",
 }
-ns.SEGMENT_ORDER = { "playerframe", "targetframe", "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger" }
+ns.SEGMENT_ORDER = { "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger" }
 local MIN_SIZE, MAX_SIZE = 0.5, 2.0
 
 local function SegmentScale(key) return (ns.db and ns.db.scales[key]) or 1 end
@@ -394,7 +390,7 @@ ns.MODULE_INFO = {
     { key = "UIScale",     cat = "interface", label = "UI scale",            desc = "Shrink the whole interface below the game's 64% minimum, and keep your choice." },
     { key = "Fader",       cat = "interface", label = "Fader",               desc = "Hides the default UI while you explore; each part comes back in combat, on hover, or while you hold Alt." },
     { key = "HUD",         cat = "interface", label = "HUD",                 desc = "Slim health, energy and combo bars under your character, with Slice and Dice and poison timers.", requires = { "Fader" } },
-    { key = "UnitFrames",  cat = "interface", label = "Unit frames",         desc = "StealthCombatUI's own player and target frames with 3D portraits, instead of Blizzard's.", requires = { "Fader", "SpellFX" }, setting = "unitFrames.enabled" },
+    { key = "PortraitFX",  cat = "interface", label = "Portrait effects",    desc = "Your class's effect around the portraits on Blizzard's player and target frames; smoke ribbons in stealth, a red glow in combat.", requires = { "SpellFX" } },
     { key = "Cursor",      cat = "interface", label = "Cursor",              desc = "Tooltips follow the mouse, and things you can click in the world sparkle under it." },
     { key = "Toasts",      cat = "interface", label = "Loot pop-ups",        desc = "Loot and coins pop up beside your character instead of piling up in chat." },
     { key = "Warnings",    cat = "interface", label = "Warnings",            desc = "A heads-up when your gear is about to break or your bags are nearly full.", requires = { "Toasts" } },

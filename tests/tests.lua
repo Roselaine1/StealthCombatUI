@@ -1151,40 +1151,26 @@ do
   durability[5] = nil; freeSlots = 10
   ns.Toast = oldToast
 end
--- Unit frames
+-- Portrait effects on Blizzard's frames
 do
+  local function Portrait() local p = Frame(); p.GetWidth = function() return 60 end; p.shown = true; return p end
+  PlayerFrame.PlayerFrameContainer = { PlayerPortrait = Portrait() }
+  TargetFrame.TargetFrameContainer = { Portrait = Portrait() }
+  PlayerFrame:Show(); TargetFrame:Show()
   fire("PLAYER_LOGIN")
-  ok(PlayerFrame.alpha == 0 and TargetFrame.alpha == 0, "Blizzard's player and target frames see-through")
-  ok(BLIZZ_MOVED == 0, "never moved (moving Edit Mode frames taints the action bars' stealth paging)")
-  local P, T, TT = SCUI_PlayerFrame, SCUI_TargetFrame, SCUI_TargetTargetFrame
-  ok(P and T and TT, "player, target and target-of-target frames exist")
-  ok(P.attrs.unit == "player" and P.attrs["*type1"] == "target" and P.attrs["*type2"] == "togglemenu", "click to target, right-click menu")
-  ok(unitWatched[T] and unitWatched[TT], "target frames show and hide with the target (secure unit watch)")
-  ok(ns.UnitFramesActive(), "unit frames active")
-  ok(db.unitFrames.player[1] == "CENTER" and db.unitFrames.player[2] < 0 and db.unitFrames.target[2] > 0, "frames sit either side of the middle")
-  local round = true
-  for i = 1, 200 do
-    local x, y = ns.UnitFrameRingPoint(P.fx)
-    local r = math.sqrt(x * x + y * y)
-    if math.abs(r - P.fx.W * 0.62) > 0.01 then round = false end
-  end
-  ok(round, "effects start on the round portrait's ring")
-  ok(P.wings and not P.wings:IsShown() and not P.dragon:IsShown(), "no dragon on your own frame")
-  -- player: rogue theme, smoke, numbers
-  ok(P.effect == ns.UF_EFFECTS.blade, "rogue portrait: a glint of steel and poison")
-  ok(P.health.text.text == "50 / 100", "health numbers: " .. tostring(P.health.text.text))
-  ok(P.level.text == 58 or P.level.text == "58", "level medallion")
-  local oldHealth = UnitHealth
-  UnitHealth = function() return SECRET end
-  fire("UNIT_HEALTH", "player")
-  ok(rawequal(P.health.value, SECRET), "hidden health still goes to the bar")
-  UnitHealth = oldHealth; fire("UNIT_HEALTH", "player")
-  -- effects: subtle out of combat, more in it
+  ok(BLIZZ_MOVED == 0, "Blizzard's player and target frames are never moved or re-parented")
+  local P, T = ns.PortraitOverlays.player, ns.PortraitOverlays.target
+  ok(P and T, "overlays for the player and target portraits")
+  ok(P.effect == ns.PFX_EFFECTS.blade, "rogue: a glint of steel and poison")
+  for _ = 1, 5 do tick(0.1) end
+  ok(P.over:IsShown() and P.under:IsShown(), "the effects show over your portrait")
+  ok(P.anchoredTo == PlayerFrame.PlayerFrameContainer.PlayerPortrait, "anchored to Blizzard's portrait")
+  -- more effects in combat
   local emitted, oldEmit = 0, ns.FX.Emit
   ns.FX.Emit = function(fx, p) if fx == P.fx then emitted = emitted + 1 end return oldEmit(fx, p) end
-  P.fx.live = {}; P.fx.acc = 0; P.fx.heat = 0.5
+  P.fx.heat = 0.5
   for _ = 1, 200 do tick(0.1) end
-  local calm = emitted; emitted = 0
+  local calm = emitted
   local oldCombat = UnitAffectingCombat
   UnitAffectingCombat = function() return true end
   for _ = 1, 20 do tick(0.1) end
@@ -1193,146 +1179,61 @@ do
   local busy = emitted
   ns.FX.Emit = oldEmit
   ok(calm > 0 and busy > calm, ("effects: %d particles in 20s out of combat, %d in combat"):format(calm, busy))
-  ok(P.innerLight.alpha and P.innerLight.alpha > 0, "the portrait glows red in combat")
+  ok(P.innerLight.alpha and P.innerLight.alpha > 0, "a red glow inside the portrait in combat")
   UnitAffectingCombat = oldCombat
   for _ = 1, 40 do tick(0.1) end
-  -- target: a hostile elite NPC, then a mage
+  -- stealth: ribbons, darkened portrait, the frame half see-through
+  local oldStealth = IsStealthed
+  local stealthed = false
+  IsStealthed = function() return stealthed end
+  ns.fadeContext.playerAlpha = 1
+  for _ = 1, 5 do tick(0.1) end
+  ok(P.ribbons[1].body.alpha == 0 and ns.PortraitStealthFade() == 1, "out of stealth: no ribbons, frame solid")
+  stealthed = true
+  for _ = 1, 30 do tick(0.1) end
+  ok(P.ribbons[1].body.alpha > 0.6 and P.ribbons[2].edge.alpha > 0.2, "in stealth: smoke ribbons wrap your portrait")
+  ok(P.inner.alpha > 0.5, "and its edge darkens")
+  ok(math.abs(ns.PortraitStealthFade() - 0.55) < 0.01 and PlayerFrame.alpha and PlayerFrame.alpha < 0.6,
+    ("your frame fades half see-through (%.2f)"):format(PlayerFrame.alpha or -1))
+  local a1 = P.ribbons[1].ang; tick(0.5)
+  ok(P.ribbons[1].ang ~= a1, "the ribbons turn slowly")
+  db.portraitFX.stealth = false
+  for _ = 1, 30 do tick(0.1) end
+  ok(P.ribbons[1].body.alpha < 0.02 and ns.PortraitStealthFade() == 1, "stealth effects can be switched off")
+  db.portraitFX.stealth = true
+  stealthed = false
+  for _ = 1, 30 do tick(0.1) end
+  ok(P.st == 0 and P.ribbons[1].body.alpha == 0, "stepping out of stealth: back to normal")
+  IsStealthed = oldStealth
+  -- target: elites get gold motes, players their class's effect; nothing without a target
   local oldExists, oldPlayer, oldClass, oldReaction, oldCls = UnitExists, UnitIsPlayer, UnitClass, UnitReaction, UnitClassification
   UnitExists = function(u) return u == "player" or u == "target" end
   UnitIsPlayer = function(u) return u == "player" end
   UnitReaction = function() return 2 end
   UnitClassification = function(u) if u == "target" then return "elite" end return "normal" end
+  local oldShow = db.alwaysShow
+  db.alwaysShow = true -- keep the interface showing, so the target frame isn't faded out
   fire("PLAYER_TARGET_CHANGED")
-  ok(T.tag.text == "Elite" and T.effect == ns.UF_EFFECTS.gold, "hostile elite: gold border, Elite tag, gold motes")
-  ok(T.dragon:IsShown() and T.dragon.atlas == "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Gold" and not T.wings:IsShown(),
-    "elites get Blizzard's gold dragon border")
-  ok(not P.dragon:IsShown() and not P.wings:IsShown(), "never on your own frame")
-  atlasMissing = true; fire("PLAYER_TARGET_CHANGED"); atlasMissing = nil
-  ok(not T.dragon:IsShown() and T.wings:IsShown(), "drawn wings only if the client lacks Blizzard's art")
-  fire("PLAYER_TARGET_CHANGED")
-  local r, g = T.name.textColor and T.name.textColor[1], T.name.textColor and T.name.textColor[2]
-  UnitClassification = function() return "normal" end
-  fire("PLAYER_TARGET_CHANGED")
-  ok(T.effect == nil and T.tag.text == "", "an ordinary hostile mob: no effect")
-  UnitIsPlayer = function(u) return u == "player" or u == "target" end
+  ok(T.effect == ns.PFX_EFFECTS.gold, "an elite target: gold motes (Blizzard's frame has the dragon)")
+  for _ = 1, 5 do tick(0.1) end
+  ok(T.over:IsShown(), "effects on the target's portrait")
+  UnitIsPlayer = function() return true end
   UnitClass = function(u) if u == "target" then return "Mage", "MAGE" end return oldClass(u) end
   fire("PLAYER_TARGET_CHANGED")
-  ok(T.effect == ns.UF_EFFECTS.arcane, "a mage target wears the arcane theme")
-  -- cast bar
-  local oldCast = UnitCastingInfo
-  UnitCastingInfo = function(u) if u == "target" then return "Fireball", nil, 135812, 1000, 3500, false, 1, false end end
-  fire("UNIT_SPELLCAST_START", "target")
-  ok(T.cast.shown and T.cast.text.text == "Fireball" and T.cast.maxV == 3500, "target cast bar")
-  UnitCastingInfo = function() return nil end
-  fire("UNIT_SPELLCAST_STOP", "target")
-  ok(not T.cast.shown, "cast bar hides when the cast ends")
-  UnitCastingInfo = oldCast
-  -- fading follows the UI
-  ns.fadeContext.playerAlpha, ns.fadeContext.targetAlpha = 0.25, 0
-  tick(0.05)
-  ok(P.alpha and T.alpha ~= nil, "frames follow the interface's fading")
-  -- 3D portraits: they ignore fading, and keep a stale camera after a resize
-  do
-    local sets = 0
-    P.model.SetUnit = function(self, u) sets = sets + 1; self.unitShown = u end
-    P.model:Show()
-    runTimers()
-    sets = 0
-    ns.SetSegmentScale("playerframe", 0.7)
-    runTimers()
-    ok(sets > 0 and P.model.unitShown == "player", "resizing the player frame points the portrait camera at you again")
-    ns.SetSegmentScale("playerframe", 1)
-    runTimers()
-    ns.UnitFrameFade(P, 0)
-    ok(P.modelFaded and not P.model:IsShown(), "a faded-out frame hides its 3D head too")
-    ns.UnitFrameFade(P, 0.5)
-    ok(not P.modelFaded and P.model:IsShown() and P.model.alpha == 0.5, "fading back in brings the head back, faded to match")
-    ns.UnitFrameFade(P, 1)
-  end
-  -- the 3D portrait is cleared before each unit, and falls back to the flat portrait
-  do
-    local cleared, failSet = 0, false
-    T.model.ClearModel = function() cleared = cleared + 1 end
-    T.model.SetUnit = function(self, u) if failSet then error("can't draw") end self.unitShown = u end
-    local oldExists, oldVis = UnitExists, UnitIsVisible
-    UnitExists = function(u) return u == "player" or u == "target" end
-    UnitIsVisible = function() return true end
-    fire("PLAYER_TARGET_CHANGED")
-    ok(cleared > 0 and T.model.unitShown == "target", "the target's model is cleared and loaded fresh")
-    failSet = true; T.model.unitShown = nil
-    fire("PLAYER_TARGET_CHANGED")
-    ok(T.flat:IsShown() and not T.model:IsShown(), "a model the game can't draw falls back to the flat portrait")
-    failSet = false
-    UnitExists, UnitIsVisible = oldExists, oldVis
-    fire("PLAYER_TARGET_CHANGED")
-  end
-  -- model / portrait events reach every frame for that unit, including target-of-target (no portrait)
-  do
-    local oldExists = UnitExists
-    UnitExists = function(u) return u == "player" or u == "target" or u == "targettarget" end
-    local n = #errors
-    fire("UNIT_MODEL_CHANGED", "targettarget"); fire("UNIT_PORTRAIT_UPDATE", "targettarget")
-    TT.unit = "player"; fire("UNIT_MODEL_CHANGED", "player"); TT.unit = "targettarget"
-    ok(#errors == n, "portrait events skip the target-of-target frame " .. table.concat(errors, " | ", n + 1))
-    UnitExists = oldExists
-  end
-  -- stealth: the frame fades into the shadows, ribbons of smoke wrap the ring
-  do
-    local oldStealth = IsStealthed
-    local stealthed = false
-    IsStealthed = function() return stealthed end
-    P.model:Show()
-    ns.fadeContext.playerAlpha = 1
-    for _ = 1, 5 do tick(0.1) end
-    ok((P.alpha or 1) > 0.95 and P.ribbons[1].body.alpha == 0, "out of stealth: frame solid, no ribbons")
-    stealthed = true
-    for _ = 1, 30 do tick(0.1) end
-    ok(P.st > 0.9 and P.alpha < 0.65 and P.alpha > 0.45, ("in stealth the frame fades half see-through (%.2f)"):format(P.alpha))
-    ok(P.ribbons[1].body.alpha > 0.6 and P.ribbons[2].edge.alpha > 0.2, "two ribbons of smoke wrap the ring")
-    local a1 = P.ribbons[1].ang; tick(0.5)
-    ok(P.ribbons[1].ang ~= a1, "and turn slowly")
-    local hc = P.health.statusColor or P.health.col
-    ok(P.modelAlpha and P.modelAlpha < 0.6, "the 3D head fades with it")
-    ok(P.name.textColor and math.abs(P.name.textColor[1] - P.name.textColor[3]) < 0.2, "colours turn cold grey")
-    stealthed = false
-    for _ = 1, 30 do tick(0.1) end
-    ok(P.st < 0.1 and P.alpha > 0.9 and P.modelAlpha > 0.9 and P.ribbons[1].body.alpha < 0.02, "stepping out brings everything back")
-    ok(P.name.textColor[1] > 0.9 and P.name.textColor[3] < 0.6, "name back in your class colour")
-    IsStealthed = oldStealth
-  end
-  -- combo point gems (secret-safe: each gem is a status bar)
-  do
-    ok(P.pips and #P.pips.gems == 5, "five combo point gems on a rogue")
-    local oldPower = UnitPower
-    UnitPower = function(u, kind) if kind == 4 then return SECRET end return oldPower(u, kind) end
-    tick(0.05)
-    ok(P.pips:IsShown() and rawequal(P.pips.gems[3].value, SECRET), "hidden combo points still fill the gems")
-    UnitPower = oldPower
-    tick(0.05)
-  end
-  -- moving: /stealthui frames move, and Edit Mode
-  do
-    SlashCmdList.STEALTHUI("frames move")
-    ok(P.unlocked and P.moveBox:IsShown() and T.moveBox:IsShown(), "frames move: both frames unlocked and outlined")
-    ok(T:IsShown() and not unitWatched[T], "the target frame stays up to be placed, even with no target")
-    SlashCmdList.STEALTHUI("frames move")
-    ok(not P.unlocked and not P.moveBox:IsShown() and unitWatched[T] and T.unit == "target", "and locked again")
-    EventRegistry:TriggerEvent("EditMode.Enter")
-    ok(P.unlocked and T.moveBox:IsShown(), "opening Edit Mode unlocks the frames")
-    EventRegistry:TriggerEvent("EditMode.Exit")
-    ok(not P.unlocked and not T.moveBox:IsShown(), "leaving Edit Mode locks them")
-  end
-  -- preview cycles class themes on the target frame
-  SlashCmdList.STEALTHUI("frames preview")
-  ok(T.attrs.unit == "player" and T.previewClass == "ROGUE", "preview shows you, in the rogue theme first")
-  for _ = 1, 3 do for _, tk in ipairs(tickers or {}) do if not tk.t.cancelled then tk.fn() end end end
-  ok(T.previewClass ~= "ROGUE", "and moves on to other classes: " .. tostring(T.previewClass))
-  for _ = 1, 12 do for _, tk in ipairs(tickers or {}) do if not tk.t.cancelled then tk.fn() end end end
-  ok(T.previewClass == nil and T.attrs.unit == "target", "then the target frame goes back to your target")
+  ok(T.effect == ns.PFX_EFFECTS.arcane, "a mage target: the arcane rune")
+  db.portraitFX.target = false; tick(0.1)
+  ok(not T.over:IsShown(), "target effects can be switched off")
+  db.portraitFX.target = true
+  UnitExists = function(u) return u == "player" end
+  tick(0.1)
+  ok(not T.over:IsShown(), "no target: nothing shown")
   UnitExists, UnitIsPlayer, UnitClass, UnitReaction, UnitClassification = oldExists, oldPlayer, oldClass, oldReaction, oldCls
-  SlashCmdList.STEALTHUI("frames numbers")
-  ok(not db.unitFrames.numbers and P.health.text.text == "", "numbers can be turned off")
-  SlashCmdList.STEALTHUI("frames numbers")
+  db.alwaysShow = oldShow
+  fire("PLAYER_TARGET_CHANGED"); tick(0.1)
+  for _ = 1, 3 do tick(0.1) end
+  ok(P.over.alpha and math.abs(P.over.alpha - (PlayerFrame.alpha or 1)) < 0.35, ("the effects fade with Blizzard's frame (%.2f / %.2f)"):format(P.over.alpha or -1, PlayerFrame.alpha or -1))
+  SlashCmdList.STEALTHUI("portraits strength 150")
+  ok(db.portraitFX.strength == 1.5, "/stealthui portraits strength")
 end
 -- lockpick status command works
 SlashCmdList.STEALTHUI("lockpick status")
@@ -1377,9 +1278,6 @@ do
   ok(ns.moduleLoaded.SpellFX, "it keeps running until a reload")
   ns.SetModuleWanted("SpellFX", true)
   ok(db.modules.SpellFX == nil, "and back on")
-  ns.SetModuleWanted("UnitFrames", false)
-  ok(db.unitFrames.enabled == false, "the unit frames switch is the same as their own on/off setting")
-  ns.SetModuleWanted("UnitFrames", true)
   ok(ns.ModuleBlocked("Ledger") == nil and ns.ModuleBlocked("Lockpick") == nil, "rogue-only modules allowed for a rogue")
   SlashCmdList.STEALTHUI("modules")
   ok(not win:IsShown(), "and the same command closes it")

@@ -13,7 +13,7 @@ mocks_src = open(os.path.join(HERE, "mocks.lua")).read()
 
 SCRIPT = r'''
 local names, srcs, off, allOff = ...
-StealthCombatUIDB = { modules = {}, unitFrames = { enabled = true } }
+StealthCombatUIDB = { modules = {} }
 local ns = {}
 for i = 1, #names do assert(load(srcs[names[i]], names[i]))("StealthCombatUI", ns) end
 -- switch modules off before the saved settings are read, as a reload would
@@ -22,7 +22,6 @@ for _, m in ipairs(ns.MODULE_INFO) do table.insert(keys, m.key) end
 for _, k in ipairs(keys) do
   if allOff or k == off then
     StealthCombatUIDB.modules[k] = false
-    if k == "UnitFrames" then StealthCombatUIDB.unitFrames.enabled = false end
   end
 end
 fire("ADDON_LOADED", "StealthCombatUI")
@@ -62,7 +61,7 @@ def run(off, all_off=False):
     fn = lua.eval("function(code, ...) return assert(load(code, 'smoke'))(...) end")
     return fn(SCRIPT, lua.table(*files), lua.table_from(srcs), off, all_off)
 
-keys = ["UIScale", "Fader", "HUD", "UnitFrames", "Cursor", "Toasts", "Warnings", "SpellFX", "Finisher", "PvPSounds",
+keys = ["UIScale", "Fader", "HUD", "PortraitFX", "Cursor", "Toasts", "Warnings", "SpellFX", "Finisher", "PvPSounds",
         "ClassKit", "ClassTools", "Buffs", "Ledger", "Lockpick", "Wardrobe", "Bags", "Merchant", "Lure", "Auction",
         "Restock", "FarmTracker", "Wisp", "Language"]
 bad = 0
