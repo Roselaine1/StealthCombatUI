@@ -1,0 +1,208 @@
+local ns = ...
+local results = {}
+local function ok(cond, label) assert(cond, "FAILED: " .. label); table.insert(results, "ok  " .. label) end
+
+-- === a small world: you, a party, a target ===
+units = { player = { name = "Rose", level = 60, power = 0, auras = {} } }
+known, knownNames, ranksText = {}, {}, {}
+spellNames = {}
+local function learn(id, name, rank) known[id] = true; spellNames[id] = name; knownNames[name] = id; ranksText[id] = rank end
+UnitExists = function(u) return units[u] ~= nil end
+UnitGUID = function(u) return units[u] and ("Player-" .. units[u].name) or nil end
+UnitIsPlayer = function(u) return units[u] ~= nil and not units[u].npc end
+UnitCanAssist = function(_, u) return units[u] ~= nil end
+UnitLevel = function(u) return units[u] and units[u].level or 1 end
+UnitPowerType = function(u) return units[u] and units[u].power or 0 end
+UnitIsPVP = function() return false end
+UnitIsConnected = function() return true end
+UnitIsDeadOrGhost = function(u) return units[u] and units[u].dead or false end
+UnitIsDead = function(u) return units[u] and units[u].dead or false end
+UnitIsGhost = function() return false end
+UnitIsVisible = function(u) return units[u] ~= nil end
+UnitInParty = function(u) return units[u] and units[u].party end
+UnitInRaid = function() return false end
+UnitName = function(u) return units[u] and units[u].name end
+local realClass = UnitClass
+UnitClass = function(u) if u and u ~= "player" and units[u] then return units[u].class, units[u].class end return realClass(u) end
+C_UnitAuras = { GetAuraDataByIndex = function(u, i) return units[u] and units[u].auras[i] end }
+IsPlayerSpell = function(id) return known[id] or false end
+C_Spell.GetSpellName = function(id) return spellNames[id] end
+C_Spell.GetSpellInfo = function(name) if knownNames[name] then return { spellID = knownNames[name] } end end
+C_Spell.GetSpellSubtext = function(id) return ranksText[id] end
+C_Spell.GetSpellTexture = function() return 136000 end
+C_Spell.IsSpellInRange = function(_, u) return not (units[u] and units[u].far) end
+C_Item.GetItemCount = function(id) return itemCounts[id] or 0 end
+IsMounted = function() return false end
+local function aura(name, spellId, left, mine)
+  return { name = name, spellId = spellId, expirationTime = left and (GetTime() + left) or 0, sourceUnit = mine and "player" or "party1" }
+end
+
+fire("ADDON_LOADED", "StealthCombatUI")
+fire("PLAYER_ENTERING_WORLD", true, false)
+runTimers()
+for _ = 1, 10 do tick(0.05) end
+ok(ns.CLASS == MOCK_CLASS, "class is " .. MOCK_CLASS)
+ok(ns.commands.ledger == nil and ns.commands.lockpick == nil, "no ledger or lockpick commands")
+ok(ns.commands.fx and ns.commands.wardrobe and ns.commands.hud and ns.commands.kit, "shared commands kept")
+local titles = table.concat(sectionTitles, ",")
+ok(titles:find(ns.ClassName()) and not titles:find("Rogue"), "settings section is " .. ns.ClassName() .. ": " .. titles)
+ok(ns.WardrobeAdd("pickpocket", "|Hitem:2105::::|h[Shirt]|h") == false, "no pickpocket set")
+local fallback = ({ MAGE = "arcane", PRIEST = "holy", WARRIOR = "physical", DRUID = "nature", WARLOCK = "shadow",
+  PALADIN = "holy", SHAMAN = "nature", HUNTER = "physical" })[MOCK_CLASS]
+ok(ns.SpellSchool("Some Unknown Spell") == fallback, "unknown spells get the class element: " .. fallback)
+printed = {}
+SlashCmdList.STEALTHUI("help")
+ok(not table.concat(printed, "\n"):find("ledger"), "help has no ledger")
+
+-- the bar: what's on it now
+local function Bar()
+  ns.KitRefresh()
+  local jobs = {}
+  for i = 1, 10 do
+    local b = _G["SCUI_KitButton" .. i]
+    if b and b.shown and b.job then table.insert(jobs, { key = b.tool.key, macro = b.attrs.macrotext, badge = b.badge.text, tip = b.job.tip, menu = b.job.menu }) end
+  end
+  return jobs
+end
+local function Find(key) for _, j in ipairs(Bar()) do if j.key == key then return j end end end
+ok(#Bar() == 0, "nothing to do: no bar")
+ok(not SCUI_ClassKit or not SCUI_ClassKit.shown, "bar hidden when empty")
+
+if MOCK_CLASS == "MAGE" then
+  learn(1459, "Arcane Intellect", "Rank 1"); learn(1460, "Arcane Intellect", "Rank 2"); learn(1461, "Arcane Intellect", "Rank 3")
+  learn(10156, "Arcane Intellect", "Rank 4"); learn(10157, "Arcane Intellect", "Rank 5")
+  learn(10140, "Conjure Water", "Rank 7"); learn(28612, "Conjure Food", "Rank 7"); learn(10054, "Conjure Mana Ruby")
+  learn(10220, "Ice Armor", "Rank 4"); learn(999001, "Comprehend Scroll")
+  knownNames["Arcane Intellect"] = 10157
+  itemCounts[8079] = 5
+  units.party1 = { name = "Brakka", level = 20, power = 1, class = "WARRIOR", auras = {}, party = true }
+  units.party2 = { name = "Lumi", level = 30, power = 0, class = "PRIEST", auras = {}, party = true }
+  units.target = { name = "Stranger", level = 50, power = 0, class = "MAGE", auras = {} }
+  bags[3] = { itemID = 777001, stackCount = 2, hyperlink = "|cffffffff|Hitem:777001::::|h[Scroll: KWYJIBO]|h|r", iconFileID = 1 }
+  local b = Find("buffs")
+  ok(b and b.macro == "/cast [@target] Arcane Intellect(Rank 5)", "AI rank 5 on the level 50 stranger: " .. tostring(b and b.macro))
+  ok(b.badge == "3", "3 people need it (you, the stranger, the priest — not the warrior): " .. tostring(b.badge))
+  units.target.auras[1] = aura("Arcane Intellect", 10157, 1800)
+  units.player.auras[1] = aura("Arcane Brilliance", 23028, 3600)
+  b = Find("buffs")
+  ok(b and b.macro == "/cast [@party2] Arcane Intellect(Rank 3)", "level 30 gets rank 3 (rank 4 is level 42): " .. tostring(b and b.macro))
+  units.party2.auras[1] = aura("Arcane Intellect", 1460, 1800)
+  b = Find("buffs")
+  ok(b and b.macro:find("Rank 3") and table.concat(b.tip, " "):find("lower rank"), "rank 2 gets upgraded to rank 3")
+  units.party2.auras[1] = aura("Arcane Intellect", 1461, 1800)
+  ok(not Find("buffs"), "everyone buffed: button gone")
+  units.party2.auras[1] = aura("Arcane Intellect", 1461, 100)
+  ok(Find("buffs"), "running low: rebuff")
+  units.party2.auras[1] = aura("Arcane Intellect", 1461, 1800)
+  units.party2.far = true; units.party2.auras = {}
+  ok(not Find("buffs"), "out of range: waits")
+  units.party2.far = nil; units.party2.auras[1] = aura("Arcane Intellect", 1461, 1800)
+  local w = Find("water")
+  ok(w and w.macro == "/cast Conjure Water" and w.badge == "5", "conjure water (5 of 40)")
+  ok(Find("food") and Find("food").macro == "/cast Conjure Food", "conjure food")
+  ok(Find("gem") and Find("gem").macro == "/cast Conjure Mana Ruby", "mana gem")
+  ok(Find("armor") and Find("armor").macro == "/cast Ice Armor", "Ice Armor reminder")
+  local s = Find("scroll")
+  ok(s and s.macro == "/cast Comprehend Scroll\n/use 0 3" and s.badge == "2", "decipher scroll in bag 0 slot 3")
+  itemCounts[8079] = 40
+  ok(not Find("water"), "enough water: button gone")
+  SlashCmdList.STEALTHUI("kit water 60")
+  ok(Find("water"), "/stealthui kit water 60")
+  -- right-click snoozes
+  local btn
+  for i = 1, 10 do local x = _G["SCUI_KitButton" .. i]; if x.shown and x.tool.key == "water" then btn = x end end
+  scripts[btn].PostClick(btn, "RightButton")
+  ok(not Find("water"), "right-click hides it for now")
+  SlashCmdList.STEALTHUI("kit wake")
+  ok(Find("water"), "kit wake")
+  SlashCmdList.STEALTHUI("kit tool water")
+  ok(not Find("water"), "kit tool water turns it off")
+  -- combat: nothing changes
+  combat = true; InCombatLockdown = function() return true end
+  itemCounts[8079] = 0; SlashCmdList.STEALTHUI("kit tool water")
+  ok(btn.attrs.macrotext ~= nil, "no changes in combat")
+  combat = false; InCombatLockdown = function() return false end
+  bags[3] = nil
+  ok(not Find("scroll"), "no scrolls left")
+elseif MOCK_CLASS == "WARLOCK" then
+  learn(11730, "Create Healthstone (Major)"); learn(20757, "Create Soulstone (Major)"); learn(697, "Summon Voidwalker")
+  learn(688, "Summon Imp"); learn(11735, "Demon Armor", "Rank 5")
+  itemCounts[6265] = 3
+  ok(Find("healthstone") and Find("healthstone").macro == "/cast Create Healthstone (Major)" and Find("healthstone").badge == "3", "healthstone with 3 shards")
+  ok(Find("soulstone") and Find("soulstone").macro == "/cast Create Soulstone (Major)", "create soulstone")
+  local d = Find("demon")
+  ok(d and d.menu and d.menu[1].macro == "/cast Summon Voidwalker" and d.menu[1].current and d.menu[2].macro == "/cast Summon Imp",
+    "demon menu: Voidwalker (current) and Imp")
+  ok(Find("demonarmor") and Find("demonarmor").macro == "/cast Demon Armor", "demon armor")
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 688)
+  ok(Find("demon").menu[1].macro == "/cast Summon Imp", "remembers the imp")
+  itemCounts[9421] = 1; itemCounts[16896] = 1
+  ok(not Find("healthstone") and not Find("soulstone"), "stones made: buttons gone")
+  local u = Find("usesoulstone")
+  ok(u and u.macro == "/use [@target,help,nodead][@player] item:16896", "use soulstone")
+  units.player.auras[1] = aura("Soulstone Resurrection", 20763, 1800, true)
+  ok(not Find("usesoulstone"), "soulstone already out")
+  itemCounts[6265] = 0; itemCounts[9421] = 0
+  ok(not Find("healthstone"), "no shards: no healthstone button")
+  ok(Find("demon").macro == "/cast Summon Imp" and not Find("demon").menu, "no shards: only the imp, cast straight away")
+elseif MOCK_CLASS == "PRIEST" then
+  for i, id in ipairs({ 1243, 1244, 1245, 2791, 10937, 10938 }) do learn(id, "Power Word: Fortitude", "Rank " .. i) end
+  learn(10952, "Inner Fire", "Rank 6"); learn(20770, "Resurrection", "Rank 5")
+  units.party1 = { name = "Brakka", level = 8, power = 1, class = "WARRIOR", auras = {}, party = true }
+  units.player.auras[1] = aura("Prayer of Fortitude", 21564, 3600)
+  local b = Find("buffs")
+  ok(b and b.macro == "/cast [@party1] Power Word: Fortitude(Rank 2)", "level 8 warrior gets Fortitude rank 2 (level 12): " .. tostring(b and b.macro))
+  ok(Find("innerfire") and Find("innerfire").macro == "/cast Inner Fire", "inner fire")
+  units.party1.dead = true
+  local r = Find("res")
+  ok(r and r.macro == "/cast [@party1] Resurrection", "resurrect party1")
+  ok(not Find("buffs"), "no buffing the dead")
+  printed = {}
+  SlashCmdList.STEALTHUI("buffs")
+  ok(table.concat(printed, " "):find("Shadow Protection"), "buffs list")
+  SlashCmdList.STEALTHUI("buffs fortitude")
+  ok(ns.db.buffs.skip["Power Word: Fortitude"], "buffs <name> toggles")
+elseif MOCK_CLASS == "PALADIN" then
+  learn(19742, "Blessing of Wisdom", "Rank 1"); learn(19740, "Blessing of Might", "Rank 1"); learn(19834, "Blessing of Might", "Rank 2")
+  learn(465, "Devotion Aura", "Rank 1"); learn(7328, "Redemption", "Rank 1")
+  units.party1 = { name = "Brakka", level = 20, power = 1, class = "WARRIOR", auras = {}, party = true }
+  units.party2 = { name = "Lumi", level = 20, power = 0, class = "PRIEST", auras = {}, party = true }
+  units.player.auras[1] = aura("Blessing of Wisdom", 19742, 300, true)
+  local b = Find("buffs")
+  ok(b and b.macro == "/cast [@party1] Blessing of Might(Rank 2)", "warrior gets Might: " .. tostring(b and b.macro))
+  units.party1.auras[1] = aura("Blessing of Might", 19834, 300, true)
+  b = Find("buffs")
+  ok(b and b.macro == "/cast [@party2] Blessing of Wisdom(Rank 1)", "priest gets Wisdom: " .. tostring(b and b.macro))
+  ok(Find("aura") and Find("aura").macro == "/cast Devotion Aura", "aura reminder")
+  units.player.auras[2] = aura("Retribution Aura", 7294, nil, true)
+  ok(not Find("aura"), "aura on")
+elseif MOCK_CLASS == "SHAMAN" then
+  learn(324, "Lightning Shield", "Rank 1"); learn(8017, "Rockbiter Weapon", "Rank 1"); learn(2008, "Ancestral Spirit", "Rank 1")
+  equipped[16] = "|cffffffff|Hitem:7010::::|h[Axe]|h|r"
+  C_Item.GetItemInfoInstant = function(id) if id == 7010 then return id, "Weapon", "Axe", "INVTYPE_WEAPON", 1, 2, 0 end end
+  ok(Find("shield") and Find("shield").macro == "/cast Lightning Shield", "lightning shield")
+  ok(Find("imbue") and Find("imbue").macro == "/cast Rockbiter Weapon", "rockbiter")
+  lureLeftMs = 200000
+  ok(not Find("imbue"), "imbued: gone")
+elseif MOCK_CLASS == "HUNTER" then
+  learn(883, "Call Pet"); learn(982, "Revive Pet"); learn(136, "Mend Pet", "Rank 1"); learn(13165, "Aspect of the Hawk", "Rank 1")
+  local p = Find("pet")
+  ok(p and p.macro:find("Call Pet") and p.macro:find("Revive Pet"), "call or revive pet")
+  ok(Find("aspect") and Find("aspect").macro == "/cast Aspect of the Hawk", "aspect")
+  units.pet = { name = "Kitty", level = 60, auras = {} }
+  UnitHealth = function(u) return u == "pet" and 30 or 50 end; UnitHealthMax = function() return 100 end
+  ok(Find("pet") and Find("pet").macro == "/cast Mend Pet", "mend hurt pet")
+elseif MOCK_CLASS == "WARRIOR" then
+  learn(6673, "Battle Shout", "Rank 1")
+  UnitPower = function() return 5 end
+  ok(not Find("shout"), "no rage: no shout")
+  UnitPower = function() return 20 end
+  ok(Find("shout") and Find("shout").macro == "/cast Battle Shout", "battle shout")
+elseif MOCK_CLASS == "DRUID" then
+  for i, id in ipairs({ 1126, 5232, 6756, 5234, 8907, 9884, 9885 }) do learn(id, "Mark of the Wild", "Rank " .. i) end
+  local b = Find("buffs")
+  ok(b and b.macro == "/cast [@player] Mark of the Wild(Rank 7)", "mark of the wild on yourself")
+end
+
+ok(#errors == 0, "no errors " .. table.concat(errors, " | "))
+return table.concat(results, "\n")

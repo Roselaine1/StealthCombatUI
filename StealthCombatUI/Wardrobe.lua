@@ -1,0 +1,1081 @@
+-- StealthCombatUI — Wardrobe
+-- Automatic gear swapping, like FFXI's GearSwap: each situation has a set, and the
+-- Wardrobe puts the set on when the situation starts and your own gear back when it ends.
+--
+--   Skinning    pointing at a skinnable corpse, or skinning       (highest priority)
+--   Herbalism   pointing at a herb, or gathering one
+--   Mining      pointing at an ore vein, or mining
+--   Fishing     while you fish
+--   Swimming    while you swim
+--   Pickpocket  stealthed and out of combat
+--   Travel      mounted                                           (lowest priority)
+--
+-- A set only needs the pieces that change (say, gloves and a trinket); every other slot is
+-- left alone. Higher sets win a slot when two situations happen at once.
+--
+-- Armor can't be changed in combat (a game rule), and swaps wait while you cast, loot, or
+-- hold something on the cursor. Anything that couldn't happen yet is done the moment it can.
+--
+-- Set pieces, and your own gear while a set has replaced it, are protected from being sold
+-- (see "SELL PROTECTION" at the bottom).
+
+local _, ns = ...
+local Print = ns.Print
+
+-- === SETS =====================================================================
+
+local SETS = {
+    { key = "skinning",   name = "Skinning",   icon = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01",
+      hint = "Hovering or skinning a corpse" },
+    { key = "herbalism",  name = "Herbalism",  icon = "Interface\\Icons\\INV_Misc_Flower_02",
+      hint = "Hovering or picking a herb" },
+    { key = "mining",     name = "Mining",     icon = "Interface\\Icons\\Trade_Mining",
+      hint = "Hovering or mining a vein" },
+    { key = "fishing",    name = "Fishing",    icon = "Interface\\Icons\\Trade_Fishing",
+      hint = "While fishing · drop a lure to prefer it" },
+    { key = "swimming",   name = "Swimming",   icon = "Interface\\Icons\\Spell_Shadow_DemonBreath",
+      hint = "While swimming" },
+    { key = "pickpocket", name = "Pickpocket", icon = "Interface\\Icons\\INV_Misc_Bag_11", class = "ROGUE",
+      hint = "Stealthed, out of combat",
+      tip = "If you open on a mob from stealth you'll fight in this set: armor can't change in combat." },
+    { key = "travel",     name = "Travel",     icon = "Interface\\Icons\\Ability_Mount_RidingHorse",
+      hint = "While mounted" },
+}
+local SET_BY_KEY = {}
+for i, s in ipairs(SETS) do s.priority = i; SET_BY_KEY[s.key] = s end
+
+-- Sets that belong to one class (Pickpocket) only exist for that class.
+local function DropOtherClassSets()
+    for i = #SETS, 1, -1 do
+        local s = SETS[i]
+        if s.class and ns.CLASS and s.class ~= ns.CLASS then
+            SET_BY_KEY[s.key] = nil
+            table.remove(SETS, i)
+        end
+    end
+end
+DropOtherClassSets()
+ns.OnLoad(DropOtherClassSets)
+
+-- Skinning, Herbalism and Mining are on only while your mouse is on something you can gather
+-- or you're gathering it; your own gear goes back the moment you finish (or, if loot opens,
+-- the moment the loot window closes: gear can't change while looting).
+local HOVER_HOLD = 0.35     -- covers the gap between the 0.25s hover checks
+local gathering = nil       -- which gathering set's spell you're casting right now
+local FISHING_LINGER = 45
+
+-- Spell names that keep a gathering set on while you use them.
+local GATHER_SPELLS = { Skinning = "skinning", ["Herb Gathering"] = "herbalism", Mining = "mining", Fishing = "fishing" }
+
+-- Equipment slots each kind of item can go in (first free slot in the set is used).
+local SLOTS_FOR = {
+    INVTYPE_HEAD = { 1 }, INVTYPE_NECK = { 2 }, INVTYPE_SHOULDER = { 3 }, INVTYPE_BODY = { 4 },
+    INVTYPE_CHEST = { 5 }, INVTYPE_ROBE = { 5 }, INVTYPE_WAIST = { 6 }, INVTYPE_LEGS = { 7 },
+    INVTYPE_FEET = { 8 }, INVTYPE_WRIST = { 9 }, INVTYPE_HAND = { 10 }, INVTYPE_FINGER = { 11, 12 },
+    INVTYPE_TRINKET = { 13, 14 }, INVTYPE_CLOAK = { 15 }, INVTYPE_WEAPON = { 16, 17 },
+    INVTYPE_WEAPONMAINHAND = { 16 }, INVTYPE_2HWEAPON = { 16 }, INVTYPE_WEAPONOFFHAND = { 17 },
+    INVTYPE_SHIELD = { 17 }, INVTYPE_HOLDABLE = { 17 }, INVTYPE_RANGED = { 18 }, INVTYPE_RANGEDRIGHT = { 18 },
+    INVTYPE_THROWN = { 18 }, INVTYPE_TABARD = { 19 },
+}
+
+local function Data() return ns.charDB.wardrobe end
+
+local SLOT_NAME = { [11] = "Ring 1", [12] = "Ring 2", [13] = "Trinket 1", [14] = "Trinket 2",
+    [16] = "Main hand", [17] = "Off hand" }
+local SLOT_FULL_NAME = { [1] = "Head", [2] = "Neck", [3] = "Shoulders", [4] = "Shirt", [5] = "Chest",
+    [6] = "Waist", [7] = "Legs", [8] = "Feet", [9] = "Wrists", [10] = "Hands", [11] = "Ring 1", [12] = "Ring 2",
+    [13] = "Trinket 1", [14] = "Trinket 2", [15] = "Back", [16] = "Main hand", [17] = "Off hand",
+    [18] = "Ranged", [19] = "Tabard" }
+local SLOT_TAG = { [11] = "R1", [12] = "R2", [13] = "T1", [14] = "T2", [16] = "MH", [17] = "OH" }
+
+-- Two copies of the same gloves with different enchants are different set pieces, so items
+-- are matched by item ID + enchant.
+local function ItemKey(link)
+    if type(link) ~= "string" then return nil end
+    local id, enchant = link:match("item:(%d+):?(%d*)")
+    if not id then return nil end
+    return id .. ":" .. ((enchant and enchant ~= "") and enchant or "0")
+end
+ns.WardrobeItemKey = ItemKey
+
+-- === WHERE THINGS ARE =========================================================
+
+local function EquippedLink(slot) return GetInventoryItemLink("player", slot) end
+local function EquippedKey(slot) return ItemKey(EquippedLink(slot)) end
+
+local function FindInBags(key)
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            if ItemKey(C_Container.GetContainerItemLink(bag, slot)) == key then return bag, slot end
+        end
+    end
+end
+
+local function FreeBagSlot()
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            if not C_Container.GetContainerItemLink(bag, slot) then return bag, slot end
+        end
+    end
+end
+
+-- === WHICH SETS ARE ON RIGHT NOW ==============================================
+
+local activeUntil = {} -- [set key] = GetTime() until which a gathering set stays on
+
+local function Stealthed()
+    local ok, v = pcall(IsStealthed)
+    return ok and not ns.IsSecret(v) and v and true or false
+end
+
+local function IsActive(set)
+    local def = Data().sets[set.key]
+    if not def or not def.enabled or not next(def.items) then return false end
+    if set.key == "travel" then return IsMounted() and true or false end
+    if set.key == "swimming" then return IsSwimming and IsSwimming() and true or false end
+    if set.key == "pickpocket" then return Stealthed() and not UnitAffectingCombat("player") end
+    return gathering == set.key or (activeUntil[set.key] or 0) > GetTime()
+end
+
+-- Paired slots: rings, trinkets, and one-hand weapons can go in either of two slots.
+local PAIR = { [11] = 12, [12] = 11, [13] = 14, [14] = 13, [16] = 17, [17] = 16 }
+-- For rings and trinkets it doesn't matter which of the two it's in: worn is worn.
+-- (Weapons do matter: a main-hand dagger belongs in the main hand.)
+local EITHER_SIDE = { [11] = true, [12] = true, [13] = true, [14] = true }
+
+-- What each slot should hold now: a set piece, or nil (= your own gear).
+-- One item is never wanted in two slots: if two active sets both list the same trinket,
+-- the higher set's slot gets it and the lower set's entry for it is skipped.
+local function Wanted()
+    local want, from, claimed = {}, {}, {}
+    for _, set in ipairs(SETS) do -- highest priority first
+        if IsActive(set) then
+            for slot, link in pairs(Data().sets[set.key].items) do
+                local key = ItemKey(link)
+                if not want[slot] and not (claimed[key] and claimed[key] ~= set.key) then
+                    want[slot], from[slot] = link, set.name
+                    claimed[key] = set.key
+                end
+            end
+        end
+    end
+    return want, from
+end
+
+-- === SWAPPING =================================================================
+
+local waitUntil = 0       -- give the server a moment after each swap before checking again
+local failures = {}       -- [slot] = { key, count }: stop retrying an item that won't go on
+local lastAnnounced = ""
+
+local function Busy()
+    if InCombatLockdown() or UnitAffectingCombat("player") then return "combat" end
+    if UnitIsDeadOrGhost("player") then return "dead" end
+    if CursorHasItem and CursorHasItem() then return "cursor" end
+    if SpellIsTargeting and SpellIsTargeting() then return "targeting" end
+    for _, info in ipairs({ UnitCastingInfo, UnitChannelInfo }) do
+        local spell = info and info("player")
+        if ns.IsSecret(spell) or spell ~= nil then return "casting" end
+    end
+    if LootFrame and LootFrame:IsShown() then return "looting" end
+    if ns.IsSortingBags and ns.IsSortingBags() then return "sorting bags" end
+    return nil
+end
+
+local function GaveUp(slot, key)
+    local f = failures[slot]
+    return f and f.key == key and f.count >= 3
+end
+
+-- Count attempts that didn't work. An attempt is "pending" until the next check: if the
+-- item is in the slot by then it worked and the count is cleared; if not, it counts as a
+-- failure. After 3 failures in a row the item is skipped (until you change the set).
+local pending = {} -- [slot] = { key, link } of the last attempt
+local function Tried(slot, key, link)
+    pending[slot] = { key = key, link = link }
+end
+local function CheckAttempts()
+    for slot, attempt in pairs(pending) do
+        if EquippedKey and EquippedKey(slot) == attempt.key then
+            failures[slot] = nil
+        else
+            local f = failures[slot]
+            if not f or f.key ~= attempt.key then f = { key = attempt.key, count = 0 }; failures[slot] = f end
+            f.count = f.count + 1
+            if f.count == 3 then
+                Print(("Wardrobe couldn't put on %s (%s). It may be too high level for you, or unique and "
+                    .. "already equipped. Skipping it until you change the set."):format(
+                    attempt.link or "an item", SLOT_FULL_NAME[slot] or ("slot " .. slot)))
+            end
+        end
+        pending[slot] = nil
+    end
+end
+
+-- Move a bag item into an equipment slot; whatever was there lands where the item was.
+local function EquipFromBag(bag, bagSlot, invSlot)
+    ClearCursor()
+    C_Container.PickupContainerItem(bag, bagSlot)
+    PickupInventoryItem(invSlot)
+    if CursorHasItem and CursorHasItem() then ClearCursor() end
+end
+
+-- Take an item off into a free bag slot (for slots that were empty before a set filled them).
+local function Unequip(invSlot)
+    local bag, slot = FreeBagSlot()
+    if not bag then return false end
+    ClearCursor()
+    PickupInventoryItem(invSlot)
+    C_Container.PickupContainerItem(bag, slot)
+    return true
+end
+
+-- Swap the items in two equipment slots (main hand <-> off hand, say).
+local function SwapEquipped(a, b)
+    ClearCursor()
+    PickupInventoryItem(a)
+    PickupInventoryItem(b)
+    if CursorHasItem and CursorHasItem() then PickupInventoryItem(a) end
+end
+
+local function Remember(data, slot)
+    if data.originals[slot] == nil then data.originals[slot] = EquippedLink(slot) or false end
+end
+
+local function Reconcile()
+    if not (ns.db and ns.db.wardrobe.enabled and ns.charDB) then return end
+    if GetTime() < waitUntil or Busy() then return end
+    CheckAttempts()
+    local data = Data()
+    local want, from = Wanted()
+    local changed = {}
+
+    -- 1) Put on set pieces that should be on.
+    for slot, link in pairs(want) do
+        local key, pair = ItemKey(link), PAIR[slot]
+        local wornInPair = pair and EquippedKey(pair) == key
+        if EquippedKey(slot) == key then
+            failures[slot] = nil -- it's on: any earlier trouble is over
+        elseif wornInPair and EITHER_SIDE[slot] and want[pair] ~= key then
+            -- a ring/trinket worn in its other slot counts: no shuffling, no unique-item errors
+        elseif not GaveUp(slot, key) then
+            if wornInPair and not EITHER_SIDE[slot] then
+                -- a weapon in the wrong hand: switch hands
+                if want[pair] == nil or EquippedKey(slot) == ItemKey(want[pair]) then
+                    Remember(data, slot); Remember(data, pair)
+                    SwapEquipped(pair, slot)
+                    Tried(slot, key, link)
+                    changed[from[slot]] = true
+                end
+            else
+                local bag, bagSlot = FindInBags(key)
+                if bag then
+                    Remember(data, slot)
+                    EquipFromBag(bag, bagSlot, slot)
+                    Tried(slot, key, link)
+                    changed[from[slot]] = true
+                end
+            end
+        end
+    end
+
+    -- 2) Give back your own gear in slots no set wants any more.
+    for slot, original in pairs(data.originals) do
+        if not want[slot] then
+            local pair = PAIR[slot]
+            if original == false then
+                if not EquippedLink(slot) or Unequip(slot) then data.originals[slot] = nil end
+            else
+                local key = ItemKey(original)
+                if EquippedKey(slot) == key then
+                    data.originals[slot] = nil
+                elseif pair and EquippedKey(pair) == key then
+                    if EITHER_SIDE[slot] then
+                        data.originals[slot] = nil -- worn in its other slot: fine as it is
+                    elseif not want[pair] then
+                        SwapEquipped(pair, slot)
+                        changed["your gear"] = true
+                    end
+                else
+                    local bag, bagSlot = FindInBags(key)
+                    if bag then
+                        EquipFromBag(bag, bagSlot, slot)
+                        changed["your gear"] = true
+                    else
+                        data.originals[slot] = nil -- not in your bags (banked, sold, mailed)
+                    end
+                end
+            end
+        end
+    end
+
+    if next(changed) then
+        waitUntil = GetTime() + 0.6
+        local names = {}
+        for name in pairs(changed) do table.insert(names, name) end
+        table.sort(names)
+        local text = table.concat(names, " + ")
+        if text ~= lastAnnounced and ns.Toast then
+            ns.Toast("|cff66ccffWardrobe|r → " .. text, "Interface\\Icons\\INV_Chest_Cloth_17")
+        end
+        lastAnnounced = text
+    end
+end
+ns.WardrobeReconcile = Reconcile
+
+-- === NOTICING SITUATIONS ======================================================
+
+-- The game's own tooltip words for gatherable things (English fallbacks).
+local function TooltipSays(lines)
+    local text = table.concat(lines, "\n"):lower()
+    local skin = (UNIT_SKINNABLE_LEATHER or "Skinnable"):lower()
+    if text:find(skin, 1, true) or text:find("skinning", 1, true) then return "skinning" end
+    if text:find("herbalism", 1, true) then return "herbalism" end
+    if text:find("mining", 1, true) then return "mining" end
+end
+
+local function LinesOf(data)
+    local lines = {}
+    for _, line in ipairs(data and data.lines or {}) do
+        if ns.Plain(line.leftText) then table.insert(lines, line.leftText) end
+    end
+    return lines
+end
+
+-- The lines of the tooltip you can actually see. The game adds some lines (like "Skinnable")
+-- straight onto the visible tooltip, so they aren't in the stored tooltip data.
+local function VisibleTooltipLines()
+    local lines = {}
+    if not (GameTooltip:IsShown() and GameTooltip.NumLines) then return lines end
+    for i = 1, GameTooltip:NumLines() or 0 do
+        local fs = _G["GameTooltipTextLeft" .. i]
+        local text = fs and fs.GetText and fs:GetText()
+        if ns.Plain(text) then lines[#lines + 1] = text end
+    end
+    return lines
+end
+
+local function Merge(a, b)
+    for _, line in ipairs(b) do a[#a + 1] = line end
+    return a
+end
+
+local function CheckHover()
+    local lines = {}
+    if UnitExists("mouseover") then
+        if not UnitIsDead("mouseover") then return end
+        -- the visible tooltip, if it's showing this corpse...
+        local _, unit = GameTooltip:GetUnit()
+        if unit and UnitIsUnit(unit, "mouseover") then Merge(lines, VisibleTooltipLines()) end
+        -- ...plus the stored tooltip data, for clients that put the line there
+        if C_TooltipInfo and C_TooltipInfo.GetUnit then Merge(lines, LinesOf(C_TooltipInfo.GetUnit("mouseover"))) end
+    elseif GameTooltip:IsShown() and GameTooltip:GetOwner() == UIParent then
+        -- a herb, an ore vein or another object in the world
+        Merge(lines, VisibleTooltipLines())
+        if GameTooltip.GetTooltipData then Merge(lines, LinesOf(GameTooltip:GetTooltipData())) end
+    end
+    local kind = TooltipSays(lines)
+    if kind then activeUntil[kind] = GetTime() + HOVER_HOLD end
+end
+
+-- A dead mob only becomes skinnable once it's been looted, and the tooltip updates then;
+-- check again right away instead of waiting for the next heartbeat.
+ns.On("UPDATE_MOUSEOVER_UNIT", function()
+    if UnitAffectingCombat("player") then return end
+    pcall(CheckHover)
+    pcall(Reconcile) -- start the swap now, not on the next heartbeat
+end)
+ns.On("LOOT_CLOSED", function() C_Timer.After(0.1, function() pcall(CheckHover) end) end)
+
+local function OnGatherSpell(event, unit, _, spellID)
+    if unit ~= "player" or ns.IsSecret(spellID) then return end
+    local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
+    local kind = name and GATHER_SPELLS[name]
+    if not kind then return end
+    if kind == "fishing" then
+        activeUntil.fishing = GetTime() + FISHING_LINGER
+    elseif event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START" then
+        gathering = kind
+    else
+        gathering = nil       -- finished, failed or interrupted: the set can come off now
+        waitUntil = 0
+    end
+end
+for _, ev in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_SUCCEEDED",
+    "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_CHANNEL_STOP" }) do
+    ns.On(ev, OnGatherSpell)
+end
+-- Pressing Fishing without a pole only gives an error ("Requires Fishing Pole"); treat that
+-- as starting to fish, so a pole in your Fishing set goes on and the next press casts.
+ns.On("UI_ERROR_MESSAGE", function(_, _, msg)
+    if ns.Plain(msg) and msg:lower():find("fishing pole", 1, true) then
+        activeUntil.fishing = GetTime() + FISHING_LINGER
+        waitUntil = 0
+    end
+end)
+
+-- A light heartbeat: notice what you're pointing at and keep gear in step.
+local beat = CreateFrame("Frame")
+local timer = 0
+beat:SetScript("OnUpdate", function(_, elapsed)
+    timer = timer + elapsed
+    if timer < 0.25 then return end
+    timer = 0
+    if not (ns.db and ns.db.wardrobe.enabled) then return end
+    if not UnitAffectingCombat("player") then pcall(CheckHover) end
+    local ok, err = pcall(Reconcile)
+    if not ok then geterrorhandler()(err) end
+end)
+for _, ev in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_MOUNT_DISPLAY_CHANGED", "UPDATE_STEALTH", "LOOT_CLOSED" }) do
+    ns.On(ev, function() waitUntil = 0 end)
+end
+ns.On("PLAYER_EQUIPMENT_CHANGED", function() waitUntil = 0 end)
+
+-- === ADDING ITEMS TO SETS =====================================================
+
+-- Put an item (from the cursor or a link) into a set, in the right slot.
+function ns.WardrobeAdd(setKey, link)
+    local def = Data().sets[setKey]
+    local id = ns.ItemIDFromLink(link)
+    if not (def and id and SET_BY_KEY[setKey]) then return false end
+    -- A lure isn't worn, but it's a fishing modifier: on the Fishing row it becomes the lure
+    -- the one-click lure button uses first.
+    if ns.IsLure and ns.IsLure(id) then
+        if setKey ~= "fishing" then Print("Lures go on the Fishing row.") return false end
+        Data().fishingLure = id
+        Print(("%s is now your preferred lure. The lure button uses it first."):format(link))
+        if ns.LureUpdate then ns.LureUpdate() end
+        if ns.RefreshWardrobe then ns.RefreshWardrobe() end
+    if ns.UpdateBagMarks then ns.UpdateBagMarks() end
+        return true
+    end
+    local equipLoc = select(4, C_Item.GetItemInfoInstant(id))
+    local slots = SLOTS_FOR[equipLoc or ""]
+    if not slots then Print("That item can't be worn, so it can't go in a set.") return false end
+    local key, chosen = ItemKey(link), nil
+    for _, s in ipairs(slots) do
+        if def.items[s] and ItemKey(def.items[s]) == key then Print("It's already in that set.") return false end
+    end
+    -- A piece keeps the same slot in every set: if it's already in another set, use that slot.
+    if #slots > 1 then
+        for _, other in ipairs(SETS) do
+            for s, l in pairs(Data().sets[other.key].items) do
+                if ItemKey(l) == key and not chosen then chosen = s end
+            end
+        end
+        if chosen and def.items[chosen] then
+            -- That slot is taken in this set by another piece; use the other slot if it's free.
+            local pair = PAIR[chosen]
+            if pair and not def.items[pair] then
+                Print(("Note: in your other sets this piece uses %s, but %s set already has something there, so it goes in %s here."):format(
+                    SLOT_NAME[chosen], SET_BY_KEY[setKey].name, SLOT_NAME[pair]))
+                chosen = pair
+            end
+        end
+    end
+    if not chosen then
+        for _, s in ipairs(slots) do if not def.items[s] then chosen = s break end end
+    end
+    chosen = chosen or slots[#slots] -- both ring/trinket slots used: replace the second
+    def.items[chosen] = link
+    failures[chosen] = nil
+    Print(("%s added to your %s set."):format(link, SET_BY_KEY[setKey].name))
+    if ns.RefreshWardrobe then ns.RefreshWardrobe() end
+    if ns.UpdateBagMarks then ns.UpdateBagMarks() end
+    return true
+end
+
+-- Move a ring, trinket or one-hand weapon to its other slot, in every set that has it, so
+-- the piece keeps one slot everywhere. Whatever was in the other slot trades places.
+function ns.WardrobeFlip(setKey, slot)
+    local pair = PAIR[slot]
+    local link = Data().sets[setKey].items[slot]
+    if not (pair and link) then return end
+    local id = ns.ItemIDFromLink(link)
+    local equipLoc = select(4, C_Item.GetItemInfoInstant(id))
+    local allowed = SLOTS_FOR[equipLoc or ""] or {}
+    local fits = false
+    for _, s in ipairs(allowed) do if s == pair then fits = true end end
+    if not fits then Print("That piece can only go in " .. (SLOT_NAME[slot] or "its slot") .. ".") return end
+    local key = ItemKey(link)
+    for _, set in ipairs(SETS) do
+        local items = Data().sets[set.key].items
+        for s, l in pairs(items) do
+            if ItemKey(l) == key and PAIR[s] then
+                items[s], items[PAIR[s]] = items[PAIR[s]], l
+                break
+            end
+        end
+    end
+    failures[slot], failures[pair] = nil, nil
+    waitUntil = 0
+    Print(("%s now uses %s in all your sets."):format(link, SLOT_NAME[pair]))
+    if ns.RefreshWardrobe then ns.RefreshWardrobe() end
+    if ns.UpdateBagMarks then ns.UpdateBagMarks() end
+end
+
+function ns.WardrobeRemove(setKey, slot)
+    if slot == "lure" then
+        Data().fishingLure = nil
+        if ns.LureUpdate then ns.LureUpdate() end
+        if ns.RefreshWardrobe then ns.RefreshWardrobe() end
+    if ns.UpdateBagMarks then ns.UpdateBagMarks() end
+        return
+    end
+    local def = Data().sets[setKey]
+    if def and def.items[slot] then
+        def.items[slot] = nil
+        waitUntil = 0
+        if ns.RefreshWardrobe then ns.RefreshWardrobe() end
+    if ns.UpdateBagMarks then ns.UpdateBagMarks() end
+    end
+end
+
+-- === SELL PROTECTION ==========================================================
+-- Protected: every set piece, plus your own gear while a set has taken its place.
+
+function ns.IsProtectedItem(link)
+    local key = ItemKey(link)
+    if not (key and ns.charDB) then return false end
+    local data = Data()
+    for _, set in ipairs(SETS) do
+        local def = data.sets[set.key]
+        for _, l in pairs(def and def.items or {}) do
+            if ItemKey(l) == key then return true, set.name end
+        end
+    end
+    for _, l in pairs(data.originals) do
+        if l and ItemKey(l) == key then return true, "your gear (worn while a set is on)" end
+    end
+    return false
+end
+
+local function SetsContaining(key)
+    local names = {}
+    for _, set in ipairs(SETS) do
+        for _, l in pairs(Data().sets[set.key].items) do
+            if ItemKey(l) == key then table.insert(names, set.name) break end
+        end
+    end
+    return names
+end
+
+-- 1) In Blizzard's bags, protected items are greyed out with a small lock, all the time.
+--    At a vendor the same cover also catches clicks, so the item can't be sold by accident.
+--    (The cover sits on top of Blizzard's button; Blizzard's own button is never changed
+--    apart from greying its icon.)
+local covers = {}
+local greyed = {} -- Blizzard's buttons we greyed (kept here, never written onto their buttons)
+local function Cover(button)
+    local c = covers[button]
+    if not c then
+        c = CreateFrame("Button", nil, button)
+        c:SetAllPoints(button)
+        c:SetFrameLevel(button:GetFrameLevel() + 5)
+        c:RegisterForClicks("AnyUp")
+        c.lock = c:CreateTexture(nil, "OVERLAY")
+        c.lock:SetSize(14, 14)
+        c.lock:SetPoint("TOPLEFT", 1, -1)
+        c.lock:SetTexture("Interface\\PetBattles\\PetBattle-LockIcon")
+        c.tint = c:CreateTexture(nil, "ARTWORK")
+        c.tint:SetAllPoints()
+        c.tint:SetColorTexture(0.05, 0.05, 0.08, 0.45)
+        c:SetScript("OnClick", function(self)
+            local _, why = ns.IsProtectedItem(self.link)
+            UIErrorsFrame:AddMessage("Wardrobe: protected (" .. (why or "set") .. "). Remove it from the set to sell it.", 1, 0.3, 0.3)
+        end)
+        c:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetBagItem(self.bag, self.slot)
+            GameTooltip:Show()
+        end)
+        c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        covers[button] = c
+    end
+    return c
+end
+
+local function BagButtons()
+    local list = {}
+    local function add(frame)
+        if frame and frame:IsShown() and frame.EnumerateValidItems then
+            for _, b in frame:EnumerateValidItems() do table.insert(list, b) end
+        end
+    end
+    add(ContainerFrameCombinedBags)
+    for i = 1, (NUM_CONTAINER_FRAMES or 13) do add(_G["ContainerFrame" .. i]) end
+    return list
+end
+
+local merchantOpen = false
+local function ButtonIcon(b)
+    for _, key in ipairs({ "icon", "Icon" }) do
+        local t = rawget(b, key) or b[key]
+        if type(t) == "table" and t.SetDesaturated then return t end
+    end
+end
+
+local function UpdateCovers()
+    if not ns.db then return end
+    local showAlways = ns.db.wardrobe.greyOut
+    local marked = {}
+    if showAlways or merchantOpen then
+        for _, b in ipairs(BagButtons()) do
+            local bag = b.GetBagID and b:GetBagID()
+            local slot = b.GetID and b:GetID()
+            local link = bag and slot and C_Container.GetContainerItemLink(bag, slot)
+            if link and ns.IsProtectedItem(link) then
+                local c = Cover(b)
+                c.bag, c.slot, c.link = bag, slot, link
+                c:EnableMouse(merchantOpen)   -- away from vendors, clicks go straight to your bag
+                c:Show()
+                local icon = ButtonIcon(b)
+                if icon and icon.SetDesaturated then icon:SetDesaturated(true); greyed[b] = true end
+                marked[b] = true
+            end
+        end
+    end
+    -- Clear marks from slots that no longer hold a protected item.
+    for b, c in pairs(covers) do
+        if not marked[b] then
+            c:Hide()
+            if greyed[b] then
+                local icon = ButtonIcon(b)
+                if icon and icon.SetDesaturated then icon:SetDesaturated(false) end
+                greyed[b] = nil
+            end
+        end
+    end
+end
+ns.UpdateBagMarks = UpdateCovers
+
+-- Re-mark whenever Blizzard redraws a bag (opening it, sorting, items moving).
+local hookedBags = {}
+local function HookBagFrames()
+    local frames = { ContainerFrameCombinedBags }
+    for i = 1, (NUM_CONTAINER_FRAMES or 13) do frames[#frames + 1] = _G["ContainerFrame" .. i] end
+    for _, f in ipairs(frames) do
+        if f and not hookedBags[f] then
+            hookedBags[f] = true
+            f:HookScript("OnShow", function() C_Timer.After(0, UpdateCovers) end)
+            if f.UpdateItems then hooksecurefunc(f, "UpdateItems", function() C_Timer.After(0, UpdateCovers) end) end
+        end
+    end
+end
+
+-- 2) Anything that still gets sold (another bag addon, dragging onto the vendor) is bought back.
+local boughtBack = {}
+local function RescueSold()
+    if not (GetNumBuybackItems and GetBuybackItemLink and BuybackItem) then return end
+    for i = GetNumBuybackItems(), 1, -1 do
+        local link = GetBuybackItemLink(i)
+        local protected, why = ns.IsProtectedItem(link)
+        if protected and not boughtBack[i .. link] then
+            boughtBack[i .. link] = true
+            local ok = pcall(BuybackItem, i)
+            if ok then
+                Print(("Bought back %s — it's protected (%s). Remove it from the set if you really want to sell it."):format(link, why))
+            else
+                Print(("%s was sold but is protected (%s). Buy it back from the vendor's Buyback tab."):format(link, why))
+            end
+        end
+    end
+end
+
+ns.On("MERCHANT_SHOW", function()
+    merchantOpen, boughtBack = true, {}
+    C_Timer.After(0.1, UpdateCovers)
+end)
+ns.On("MERCHANT_CLOSED", function() merchantOpen = false; UpdateCovers() end)
+ns.On("MERCHANT_UPDATE", function() if merchantOpen then RescueSold() end end)
+ns.On("BAG_UPDATE_DELAYED", function() UpdateCovers() end)
+ns.On("PLAYER_EQUIPMENT_CHANGED", function() C_Timer.After(0.2, UpdateCovers) end)
+ns.On("PLAYER_ENTERING_WORLD", function() HookBagFrames(); C_Timer.After(1, UpdateCovers) end)
+
+-- 3) Tooltips say which sets an item belongs to.
+if TooltipDataProcessor and Enum and Enum.TooltipDataType then
+    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+        pcall(function()
+            if not (ns.charDB and data and data.id) or ns.IsSecret(data.id) then return end
+            local _, link = tooltip:GetItem()
+            if not ns.Plain(link) then return end
+            local names = SetsContaining(ItemKey(link))
+            if #names > 0 then
+                tooltip:AddLine("|cff66ccffWardrobe:|r " .. table.concat(names, ", ") .. " |cff8c8c8c(won't be sold)|r")
+            end
+        end)
+    end)
+end
+
+-- === WINDOW ===================================================================
+-- A card per set: its icon (lit while the set is on), name, what turns it on, an on/off
+-- switch, and its pieces. Drag an item from your bags or character sheet onto a set's "+"
+-- slot to add it. Right-click a piece to remove it; Shift-click moves a ring, trinket or
+-- one-hand weapon to its other slot.
+
+local win
+local W, PAD = 660, 14
+local HEADER_H, FOOTER_H, ROW_H, ROW_GAP = 56, 34, 54, 4
+local SLOT, SLOT_GAP, MAX_PIECES = 36, 6, 8
+local ACCENT = { 0.40, 0.80, 1.00 }
+
+local function Solid(parent, layer, r, g, b, a)
+    local t = parent:CreateTexture(nil, layer)
+    t:SetColorTexture(r, g, b, a)
+    return t
+end
+
+-- A 1px border around a frame, drawn with four thin textures (crisp at any UI scale).
+local function Border(frame, r, g, b, a)
+    local edges = {}
+    for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+        local t = Solid(frame, "OVERLAY", r, g, b, a)
+        if side == "TOP" or side == "BOTTOM" then
+            t:SetPoint(side .. "LEFT"); t:SetPoint(side .. "RIGHT"); t:SetHeight(1)
+        else
+            t:SetPoint("TOP" .. side); t:SetPoint("BOTTOM" .. side); t:SetWidth(1)
+        end
+        edges[#edges + 1] = t
+    end
+    function frame:SetBorderColor(r2, g2, b2, a2)
+        for _, t in ipairs(edges) do t:SetColorTexture(r2, g2, b2, a2) end
+    end
+end
+
+local function QualityColor(link)
+    local id = ns.ItemIDFromLink(link)
+    local q = id and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
+    local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    if c then return c.r, c.g, c.b end
+    return 0.55, 0.55, 0.55
+end
+
+-- On/off switch: a small pill that slides.
+local function MakeSwitch(parent, onToggle)
+    local sw = CreateFrame("Button", nil, parent)
+    sw:SetSize(34, 16)
+    sw.track = Solid(sw, "BACKGROUND", 0.2, 0.2, 0.24, 1)
+    sw.track:SetAllPoints()
+    Border(sw, 0, 0, 0, 0.6)
+    sw.knob = Solid(sw, "ARTWORK", 0.92, 0.94, 0.98, 1)
+    sw.knob:SetSize(12, 12)
+    function sw:SetOn(on)
+        self.on = on
+        self.knob:ClearAllPoints()
+        self.knob:SetPoint(on and "RIGHT" or "LEFT", on and -2 or 2, 0)
+        if on then self.track:SetColorTexture(ACCENT[1] * 0.75, ACCENT[2] * 0.75, ACCENT[3] * 0.75, 1)
+        else self.track:SetColorTexture(0.2, 0.2, 0.24, 1) end
+    end
+    sw:SetScript("OnClick", function(self) self:SetOn(not self.on); onToggle(self.on) end)
+    sw:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(self.on and "On: swaps automatically" or "Off: this set is ignored")
+        GameTooltip:Show()
+    end)
+    sw:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return sw
+end
+
+local function DropOnto(setKey)
+    local kind, _, link = GetCursorInfo()
+    if kind == "item" and link then
+        ClearCursor()
+        ns.WardrobeAdd(setKey, link)
+    end
+end
+
+-- One item slot: a piece of the set, or the "+" slot that accepts a dropped item.
+local function MakeSlot(parent, set)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(SLOT, SLOT)
+    b.bg = Solid(b, "BACKGROUND", 0.02, 0.025, 0.04, 0.9)
+    b.bg:SetAllPoints()
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetPoint("TOPLEFT", 2, -2)
+    b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    Border(b, 0.3, 0.3, 0.35, 1)
+    b.plus = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    b.plus:SetPoint("CENTER", 0, 1)
+    b.plus:SetText("+")
+    b.tag = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    b.tag:SetPoint("BOTTOMRIGHT", -2, 2)
+    b.hover = Solid(b, "HIGHLIGHT", 1, 1, 1, 0.12)
+    b.hover:SetAllPoints()
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:SetScript("OnReceiveDrag", function() DropOnto(set.key) end)
+    b:SetScript("OnClick", function(self, button)
+        if GetCursorInfo() then DropOnto(set.key) return end
+        if not self.slot then return end
+        if button == "RightButton" then
+            ns.WardrobeRemove(set.key, self.slot)
+        elseif IsShiftKeyDown() and PAIR[self.slot] then
+            ns.WardrobeFlip(set.key, self.slot)
+        end
+    end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if self.slot == "lure" then
+            GameTooltip:SetItemByID(Data().fishingLure)
+            GameTooltip:AddLine("Preferred lure: the lure button uses it first", ACCENT[1], ACCENT[2], ACCENT[3])
+            GameTooltip:AddLine("Right-click to clear", 0.6, 0.6, 0.6)
+        elseif self.link then
+            GameTooltip:SetHyperlink(self.link)
+            if SLOT_NAME[self.slot] then
+                GameTooltip:AddLine("Slot: " .. SLOT_NAME[self.slot] .. "  ·  Shift-click for "
+                    .. SLOT_NAME[PAIR[self.slot]], ACCENT[1], ACCENT[2], ACCENT[3])
+            end
+            GameTooltip:AddLine("Right-click to remove from " .. set.name, 0.6, 0.6, 0.6)
+        else
+            GameTooltip:AddLine("Add to " .. set.name)
+            GameTooltip:AddLine("Drag an item from your bags or character sheet here.", 0.8, 0.8, 0.8, true)
+        end
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return b
+end
+
+local function BuildRow(parent, set, index)
+    local row = CreateFrame("Frame", nil, parent)
+    row:SetPoint("TOPLEFT", PAD, -(HEADER_H + (index - 1) * (ROW_H + ROW_GAP)))
+    row:SetSize(W - PAD * 2, ROW_H)
+    row.bg = Solid(row, "BACKGROUND", 1, 1, 1, 0.035)
+    row.bg:SetAllPoints()
+    row.accent = Solid(row, "ARTWORK", ACCENT[1], ACCENT[2], ACCENT[3], 1)
+    row.accent:SetPoint("TOPLEFT"); row.accent:SetPoint("BOTTOMLEFT"); row.accent:SetWidth(3)
+
+    -- Set icon with a ring that lights up while the set is on.
+    row.iconFrame = CreateFrame("Frame", nil, row)
+    row.iconFrame:SetSize(36, 36)
+    row.iconFrame:SetPoint("LEFT", 12, 0)
+    row.icon = row.iconFrame:CreateTexture(nil, "ARTWORK")
+    row.icon:SetPoint("TOPLEFT", 2, -2); row.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    row.icon:SetTexture(set.icon)
+    Border(row.iconFrame, 0.3, 0.3, 0.35, 1)
+    row.iconFrame:EnableMouse(true)
+    row.iconFrame:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine(set.name .. " set")
+        GameTooltip:AddLine("Comes on: " .. set.hint:lower(), 0.85, 0.85, 0.85, true)
+        if set.tip then GameTooltip:AddLine(set.tip, 1, 0.82, 0.35, true) end
+        GameTooltip:Show()
+    end)
+    row.iconFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    row.name:SetPoint("TOPLEFT", row.iconFrame, "TOPRIGHT", 10, -3)
+    row.name:SetText(set.name)
+    row.status = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    row.status:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
+    row.hint = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    row.hint:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -4)
+    row.hint:SetWidth(170)
+    row.hint:SetJustifyH("LEFT")
+    row.hint:SetWordWrap(false)
+    row.hint:SetText(set.hint)
+
+    row.switch = MakeSwitch(row, function(on)
+        Data().sets[set.key].enabled = on
+        waitUntil = 0
+        ns.RefreshWardrobe()
+    end)
+    row.switch:SetPoint("RIGHT", -12, 0)
+
+    -- Pieces sit right after the text column, left to right.
+    row.slots = {}
+    for p = 1, MAX_PIECES do
+        local b = MakeSlot(row, set)
+        b:SetPoint("LEFT", row, "LEFT", 236 + (p - 1) * (SLOT + SLOT_GAP), 0)
+        row.slots[p] = b
+    end
+    return row
+end
+
+local function BuildWindow()
+    win = CreateFrame("Frame", "SCUI_Wardrobe", UIParent, "BackdropTemplate")
+    win:SetSize(W, HEADER_H + #SETS * (ROW_H + ROW_GAP) - ROW_GAP + FOOTER_H)
+    win:SetFrameStrata("DIALOG")
+    win:SetClampedToScreen(true)
+    win:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8",
+        edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 },
+    })
+    win:SetBackdropColor(0.035, 0.04, 0.06, 0.96)
+    win:SetBackdropBorderColor(0.18, 0.32, 0.48, 1)
+    local p = ns.charDB.wardrobePoint
+    win:SetPoint(p and p[1] or "CENTER", UIParent, p and p[1] or "CENTER", p and p[2] or 0, p and p[3] or 0)
+    win:EnableMouse(true)
+    win:SetMovable(true)
+    win:RegisterForDrag("LeftButton")
+    win:SetScript("OnDragStart", win.StartMoving)
+    win:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, _, x, y = self:GetPoint()
+        ns.charDB.wardrobePoint = { point, x, y }
+    end)
+    ns.Scalable(win, "wardrobe", function(point, x, y) ns.charDB.wardrobePoint = { point, x, y } end)
+    table.insert(UISpecialFrames, "SCUI_Wardrobe") -- Esc closes it
+
+    -- Header: title, a one-line explanation, and what you're wearing right now.
+    local headerBg = Solid(win, "BACKGROUND", ACCENT[1], ACCENT[2], ACCENT[3], 0.06)
+    headerBg:SetPoint("TOPLEFT", 1, -1); headerBg:SetPoint("TOPRIGHT", -1, -1); headerBg:SetHeight(HEADER_H - 10)
+    local icon = win:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(26, 26)
+    icon:SetPoint("TOPLEFT", PAD, -11)
+    icon:SetTexture("Interface\\Icons\\INV_Chest_Cloth_17")
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local title = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, 1)
+    title:SetText("Wardrobe")
+    title:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
+    local sub = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
+    sub:SetText("Gear that changes itself. Drop items on a set's  +  slot.")
+    win.wearing = win:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    win.wearing:SetPoint("RIGHT", win, "TOPRIGHT", -40, -24)
+    win.wearing:SetJustifyH("RIGHT")
+
+    local close = CreateFrame("Button", nil, win, "UIPanelCloseButtonNoScripts")
+    close:SetSize(22, 22)
+    close:SetPoint("TOPRIGHT", -6, -12)
+    close:SetScript("OnClick", function() win:Hide() end)
+
+    win.rows = {}
+    for i, set in ipairs(SETS) do win.rows[i] = BuildRow(win, set, i) end
+
+    -- Footer: how to use it, and the sell protection promise.
+    local footer = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    footer:SetPoint("BOTTOMLEFT", PAD, 12)
+    footer:SetPoint("BOTTOMRIGHT", -PAD, 12)
+    footer:SetJustifyH("LEFT")
+    footer:SetText("Right-click a piece to remove  ·  Shift-click: T1/T2, R1/R2, MH/OH  ·  "
+        .. "|cff66ccffSet pieces and the gear they replace can't be sold.|r")
+
+    -- Keep the "on now" lights and the drop hints live while the window is open.
+    local since = 0
+    win:SetScript("OnUpdate", function(_, elapsed)
+        since = since + elapsed
+        if since >= 0.25 then since = 0; ns.RefreshWardrobe() end
+    end)
+    win:Hide()
+end
+
+function ns.RefreshWardrobe()
+    if not (win and win:IsShown()) then
+        UpdateCovers()
+        return
+    end
+    local holding = GetCursorInfo() == "item"
+    local wearing = {}
+    for i, set in ipairs(SETS) do
+        local row, def = win.rows[i], Data().sets[set.key]
+        local active = def.enabled and IsActive(set)
+        if active then table.insert(wearing, set.name) end
+
+        row.switch:SetOn(def.enabled)
+        row.accent:SetShown(active)
+        row.bg:SetColorTexture(1, 1, 1, active and 0.07 or 0.035)
+        row.iconFrame:SetBorderColor(active and ACCENT[1] or 0.3, active and ACCENT[2] or 0.3, active and ACCENT[3] or 0.35, 1)
+        row.icon:SetDesaturated(not def.enabled)
+        row.name:SetTextColor(def.enabled and 1 or 0.5, def.enabled and 0.82 or 0.5, def.enabled and 0 or 0.5)
+        row.status:SetText(active and "|cff66ccffON NOW|r" or (def.enabled and "" or "|cff777777off|r"))
+
+        local slots = {}
+        for slot in pairs(def.items) do table.insert(slots, slot) end
+        table.sort(slots)
+        if set.key == "fishing" and Data().fishingLure then table.insert(slots, "lure") end
+
+        for p, b in ipairs(row.slots) do
+            local slot = slots[p]
+            if slot then
+                b.slot = slot
+                b.link = slot ~= "lure" and def.items[slot] or nil
+                local id = slot == "lure" and Data().fishingLure or ns.ItemIDFromLink(b.link)
+                b.icon:SetTexture(C_Item.GetItemIconByID(id) or 134400)
+                b.icon:SetDesaturated(not def.enabled)
+                b.icon:Show()
+                b.plus:Hide()
+                b.tag:SetText(slot == "lure" and "lure" or (SLOT_TAG[slot] or ""))
+                if slot == "lure" then b:SetBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
+                else b:SetBorderColor(QualityColor(b.link)) end
+                b:Show()
+            elseif p == #slots + 1 then
+                b.slot, b.link = nil, nil
+                b.icon:Hide()
+                b.plus:Show()
+                b.tag:SetText("")
+                -- Light up every "+" slot while you're holding an item.
+                if holding then
+                    b.plus:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
+                    b:SetBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
+                else
+                    b.plus:SetTextColor(0.45, 0.45, 0.5)
+                    b:SetBorderColor(0.25, 0.25, 0.3, 1)
+                end
+                b:Show()
+            else
+                b:Hide()
+            end
+        end
+    end
+    win.wearing:SetText(#wearing > 0 and ("Wearing: |cff66ccff" .. table.concat(wearing, " + ") .. "|r")
+        or "|cff8c8c8cWearing your own gear|r")
+end
+
+function ns.ToggleWardrobe()
+    if not win then BuildWindow() end
+    win:SetShown(not win:IsShown())
+    ns.RefreshWardrobe()
+end
+
+-- === SETUP & COMMANDS =========================================================
+
+ns.OnLoad(function(_, charDB)
+    charDB.wardrobe = charDB.wardrobe or {}
+    local w = charDB.wardrobe
+    w.sets = w.sets or {}
+    w.originals = w.originals or {}
+    for _, set in ipairs(SETS) do
+        w.sets[set.key] = w.sets[set.key] or { enabled = true, items = {} }
+        w.sets[set.key].items = w.sets[set.key].items or {}
+    end
+end)
+
+ns.Command("wardrobe", function(rest)
+    local sub = string.lower(rest or "")
+    if sub == "check" then
+        -- What the Wardrobe sees under your mouse right now (point at a corpse, herb or ore and type this).
+        local lines = {}
+        if UnitExists("mouseover") then
+            local _, unit = GameTooltip:GetUnit()
+            if unit and UnitIsUnit(unit, "mouseover") then Merge(lines, VisibleTooltipLines()) end
+            if C_TooltipInfo and C_TooltipInfo.GetUnit then Merge(lines, LinesOf(C_TooltipInfo.GetUnit("mouseover"))) end
+        elseif GameTooltip:IsShown() then
+            Merge(lines, VisibleTooltipLines())
+        end
+        local kind = TooltipSays(lines)
+        Print(("Under the mouse: %s. Tooltip lines: %s. Detected: %s."):format(
+            UnitExists("mouseover") and ((UnitIsDead("mouseover") and "a dead unit") or "a living unit") or "an object or nothing",
+            #lines > 0 and table.concat(lines, " | ") or "(none)", kind or "nothing gatherable"))
+        return
+    elseif sub == "status" then
+        local want, from = Wanted()
+        local on = {}
+        for _, set in ipairs(SETS) do if IsActive(set) then table.insert(on, set.name) end end
+        Print("Wardrobe: " .. ns.OnOff(ns.db.wardrobe.enabled) .. ". Active now: "
+            .. (#on > 0 and table.concat(on, ", ") or "none (your own gear)") .. ".")
+        local waiting = Busy()
+        if waiting and next(want) then print("  Waiting to swap: " .. waiting .. ".") end
+        local n = 0
+        for _ in pairs(Data().originals) do n = n + 1 end
+        if n > 0 then print("  " .. n .. " of your own item(s) are in your bags while a set is on.") end
+    elseif sub == "on" or sub == "off" then
+        ns.db.wardrobe.enabled = (sub == "on")
+        waitUntil = 0
+        Print("Automatic gear swapping: " .. ns.OnOff(ns.db.wardrobe.enabled) .. ".")
+    else
+        ns.ToggleWardrobe()
+    end
+end, "Gear sets that swap automatically (status, check, on, off)", 57)

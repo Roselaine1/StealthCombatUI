@@ -1,0 +1,30 @@
+## Interface: 16001
+## Title: StealthCombatUI
+## Notes: Immersive all-in-one UI for WoW: Forever. Hides the UI until you need it, class-aware HUD, glowing spell presses, class tools bar & buff helper, loot pop-ups, auction prices, pickpocket & lockbox gold ledger, wisps over friends. /stealthui
+## Author: Rose Laine
+## Version: 5.1.0
+## IconTexture: Interface\Icons\Ability_Stealth
+## SavedVariables: StealthCombatUIDB
+## SavedVariablesPerCharacter: StealthCombatUICharDB
+
+Core.lua
+UIScale.lua
+Fader.lua
+Language.lua
+Wisp.lua
+Cursor.lua
+Auction.lua
+Ledger.lua
+Lockpick.lua
+ClassKit.lua
+ClassTools.lua
+Buffs.lua
+Lure.lua
+Wardrobe.lua
+Bags.lua
+HUD.lua
+SpellFX.lua
+Toasts.lua
+Merchant.lua
+PvPSounds.lua
+Options.lua

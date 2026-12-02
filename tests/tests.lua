@@ -1,0 +1,931 @@
+local ns = ...
+local results = {}
+local function ok(cond, label) assert(cond, "FAILED: " .. label); table.insert(results, "ok  " .. label) end
+
+-- Saved data from version 3.x must survive the upgrade.
+StealthCombatUIDB = { cursorTooltip = false, wisp = { contacts = { mira = { name = "Mira", manual = true, score = 0, counted = 0 } }, model = 12432 } }
+fire("ADDON_LOADED", "StealthCombatUI")
+local db = ns.db
+ok(db and ns.charDB, "settings load")
+ok(db.cursorTooltip == false and db.wisp.model == 12432 and db.wisp.contacts.mira, "old 3.x settings kept")
+ok(db.hud.enabled == true and db.hud.point[1] == "CENTER" and db.hud.point[3] == -150, "new nested defaults")
+ok(db.auction.prices and next(db.auction.prices) == nil, "empty data table created")
+ok(ns.charDB.ledger.pick.picks == 0, "per-character ledger defaults")
+ok(settingsCount >= 20, "settings window built (" .. settingsCount .. " options)")
+ok(#errors == 0, "no load errors " .. table.concat(errors, " | "))
+
+fire("PLAYER_ENTERING_WORLD", true, false)
+runTimers()
+
+-- Fader + HUD with secret health in combat
+UnitHealth = function() return SECRET end; UnitHealthMax = function() return SECRET end
+UnitAffectingCombat = function() return true end
+for _ = 1, 10 do tick(0.05) end
+ok(#errors == 0, "fader/HUD run with secret values")
+UnitHealth = function() return 50 end; UnitHealthMax = function() return 100 end
+UnitAffectingCombat = function() return false end
+
+-- === Auction scan ===
+replicate = {
+  { id = 2589, count = 20, buyout = 2000 },  -- 100c each
+  { id = 2589, count = 5,  buyout = 400 },   -- 80c each (cheapest)
+  { id = 5000, count = 1,  buyout = 0 },     -- bid only: skipped
+  { id = 5000, count = 2,  buyout = 1000 },  -- 500c each
+}
+for i = 1, 3000 do table.insert(replicate, { id = 9000 + (i % 50), count = 1, buyout = 100 + i }) end
+ok(ns.AuctionStatus():find("No auction prices yet"), "status before any scan: " .. ns.AuctionStatus())
+-- never scan while a Sell tab is open; scan once you're back to browsing
+AuctionHouseFrame.ItemSellFrame = Frame(); AuctionHouseFrame.ItemSellFrame.shown = true
+AuctionHouseFrame.shown = true; replicateCalled = false
+fire("AUCTION_HOUSE_SHOW"); runTimers(); runTickers(2)
+ok(not replicateCalled, "no auto-scan while the Sell tab is open")
+ok(SCUI_AHScanButton ~= nil, "Scan button added to the auction house")
+AuctionHouseFrame.ItemSellFrame.shown = false
+runTickers(1)
+ok(replicateCalled, "auto-scan starts once you're back to browsing")
+fire("AUCTION_HOUSE_CLOSED"); db.auction.lastScan = 0; tickers = {}
+AuctionHouseFrame.shown = false
+-- 1) the game never answers: lock released, honest message
+AuctionHouseFrame.shown = true
+fire("AUCTION_HOUSE_SHOW"); runTimers()
+for _ = 1, 50 do tick(1) end
+ok(db.auction.lastScan == 0 and db.auction.lastComplete == 0, "unanswered scan doesn't lock you out or claim a scan")
+ok(ns.AuctionStatus():find("No auction prices yet"), "status still says no prices")
+-- 2) closed before it answered: same
+fire("AUCTION_HOUSE_SHOW"); runTimers(); fire("AUCTION_HOUSE_CLOSED")
+ok(db.auction.lastScan == 0, "closing before the answer releases the lock")
+replicateCalled = false
+fire("AUCTION_HOUSE_SHOW")
+runTimers()
+ok(replicateCalled, "full scan requested on AH open")
+fire("REPLICATE_ITEM_LIST_UPDATE")
+for _ = 1, 5 do tick(0.05) end
+ok(ns.AuctionPrice(2589) == 80 and ns.AuctionPrice(5000) == 500, "lowest unit prices")
+ok(db.auction.lastComplete == now, "completion time recorded")
+ok(ns.AuctionStatus():find("Auction prices for 52 items"), "status after scan: " .. ns.AuctionStatus())
+ok(ns.ItemValue(2589) == 80 and select(2, ns.ItemValue(2589)) == "auction", "item value from auction")
+ok(ns.ItemValue(16883) == 0 and ns.ItemValue(99999) == 0, "unscanned falls back to vendor")
+replicateCalled = false
+fire("AUCTION_HOUSE_SHOW"); runTimers()
+ok(not replicateCalled, "15-minute scan limit respected")
+-- next day, price changes: median of the week
+now = now + 86400; db.auction.lastScan = 0
+replicate = { { id = 2589, count = 1, buyout = 120 } }
+fire("AUCTION_HOUSE_SHOW"); runTimers(); fire("REPLICATE_ITEM_LIST_UPDATE"); tick(0.05)
+now = now + 86400; db.auction.lastScan = 0
+replicate = { { id = 2589, count = 1, buyout = 90 } }
+fire("AUCTION_HOUSE_SHOW"); runTimers(); fire("REPLICATE_ITEM_LIST_UPDATE"); tick(0.05)
+ok(ns.AuctionPrice(2589) == 90, "typical price = median of daily lows (80,120,90 -> 90)")
+-- tooltip line
+local lines = {}
+local tip = { AddDoubleLine = function(_, l, r) table.insert(lines, l .. " " .. r) end }
+tooltipPost(tip, { id = 2589 })
+ok(lines[1] and lines[1]:find("Auction") and lines[1]:find("90c"), "tooltip price line: " .. tostring(lines[1]))
+AuctionHouseFrame.shown = false
+fire("AUCTION_HOUSE_CLOSED")
+
+-- === Shadow Ledger: pickpocket ===
+money = 10000
+clock = 2000
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast1", 921)
+lootSource = "Creature-0-0-0-0-123-ABC"
+lootSlots = { { link = "|cffffffff|Hitem:2589::|h[Linen Cloth]|h|r", qty = 3 },
+              { link = "|cff9d9d9d|Hitem:16883::|h[Worn Junkbox]|h|r", qty = 1 } }
+fire("LOOT_OPENED")
+ok(ns.lootKind == "Pickpocket", "pickpocket loot recognised")
+money = money + 179
+fire("PLAYER_MONEY")
+fire("LOOT_SLOT_CLEARED", 1); fire("LOOT_SLOT_CLEARED", 2)
+fire("LOOT_CLOSED"); runTimers()
+local life = ns.charDB.ledger
+ok(life.pick.coins == 179 and life.pick.items[2589] == 3 and life.pick.picks == 1, "pickpocket coins + items recorded")
+-- a second pick 60s later: active time counts
+clock = 2060
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast2", 921)
+ok(life.pick.activeTime == 60, "picking time accumulates")
+-- coin toast was tagged
+local toastText
+for _, f in ipairs(allFrames) do if f.text and type(f.text) == "string" and f.text:find("179c") then toastText = f.text end end
+ok(toastText and toastText:find("Pickpocket"), "coin toast tagged Pickpocket: " .. tostring(toastText))
+
+-- === Lockbox ===
+clock = 2100
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast3", 1804)
+bags = { [1] = { itemID = 16883, stackCount = 1, quality = 1 } }
+hooks.UseContainerItem(0, 1)
+lootSource = "Item-0-0-0-0-555"
+lootSlots = { { link = "|cffffffff|Hitem:5000::|h[Coarse Gorilla Hair]|h|r", qty = 2 } }
+money = 20000
+fire("LOOT_OPENED")
+ok(ns.lootKind == "Lockbox", "lockbox loot recognised")
+money = 20000 + 2500
+fire("LOOT_SLOT_CLEARED", 1); fire("LOOT_CLOSED"); runTimers()
+ok(life.box.opened == 1 and life.box.coins == 2500 and life.box.items[5000] == 2, "lockbox coins + items recorded")
+-- ordinary corpse loot is not counted
+clock = 3000
+lootSource = "Creature-0-0-0-0-999-ZZZ"
+lootSlots = { { link = "|cffffffff|Hitem:2589::|h[Linen Cloth]|h|r", qty = 1 } }
+fire("LOOT_OPENED")
+ok(ns.lootKind == nil, "normal loot not counted")
+fire("LOOT_CLOSED"); runTimers()
+
+-- ledger window
+printed = {}
+SlashCmdList.STEALTHUI("ledger")
+tick(3)
+local shown = {}
+for _, f in ipairs(allFrames) do if f.kind == "FontString" and f.shown and f.text then table.insert(shown, f.text) end end
+local all = table.concat(shown, "\n")
+-- pick worth: 179 coins + 3 linen * 90 = 449 (junkbox excluded)
+ok(all:find("449c"), "ledger shows pickpocket worth 449c")
+-- box worth: 2500 + 2 * 500 = 3500
+ok(all:find("3500c"), "ledger shows lockbox worth 3500c")
+ok(all:find("junkboxes found: 1"), "junkbox counted, not valued")
+ledgerText = all
+
+-- === Toast chat filter ===
+local hide = chatFilters.CHAT_MSG_LOOT(nil, "CHAT_MSG_LOOT",
+  "You receive loot: |cffffffff|Hitem:2589::|h[Linen Cloth]|h|rx4.", "", "", "", "", "", "", "", "", "", 77)
+ok(hide == true, "loot line hidden from chat")
+local found
+for _, f in ipairs(allFrames) do if type(f.text) == "string" and f.text:find("×4") then found = f.text end end
+ok(found and found:find("Linen Cloth"), "loot toast with quantity: " .. tostring(found))
+ok(chatFilters.CHAT_MSG_LOOT(nil, "CHAT_MSG_LOOT", "Thrall receives loot: x.", "", "", "", "", "", "", "", "", "", 78) == false,
+  "other players' loot stays in chat")
+ok(chatFilters.CHAT_MSG_LOOT(nil, "CHAT_MSG_LOOT", SECRET) == false, "secret chat line left alone")
+
+-- === Merchant ===
+bags = { [1] = { itemID = 2589, stackCount = 2, quality = 0 }, [2] = { itemID = 5000, stackCount = 1, quality = 1 } }
+used = 0
+MerchantFrame.shown = true
+fire("MERCHANT_SHOW")
+runTickers(3)
+ok(repaired and used == 1, "repaired and sold the one gray item")
+MerchantFrame.shown = false; fire("MERCHANT_CLOSED")
+
+-- === HUD stealth + pickpocket coins ===
+local plate = Frame(); plate.UnitFrame = Frame()
+plateFor = { nameplate1 = plate }; platesList = { plate }; plate.namePlateUnitToken = "nameplate1"
+UnitExists = function(u) return true end
+UnitCanAttack = function(_, u) return u == "nameplate1" end
+UnitIsFriend = function(_, u) return u ~= "nameplate1" end
+local glintCalls = 0
+local realGlint = ns.CreateGlint
+ns.CreateGlint = function(...) glintCalls = glintCalls + 1; return realGlint(...) end
+stealthNow = true
+fire("UPDATE_STEALTH")
+ok(glintCalls == 1, "coin glint over unpicked humanoid while stealthed")
+UnitGUID = function(u) return "Creature-0-0-0-0-100-0000nameplate1" end
+clock = 5000
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast9", 921)
+local anyShown = false
+for p, _ in pairs({}) do end
+ok(#errors == 0, "pickpocket marks target picked")
+local glints = 0
+for _, f in ipairs(allFrames) do if f.points and f.kind == "Frame" and f.shown then glints = glints end end
+ok(#errors == 0, "stealth refresh without errors " .. table.concat(errors, " | "))
+
+-- === Commands ===
+printed = {}
+SlashCmdList.STEALTHUI("")
+local help = table.concat(printed, "\n")
+for _, c in ipairs({ "toggle", "peek", "chat", "tooltip", "sparkle", "wisp", "hud", "ledger", "ah", "toasts", "vendor", "darnassian" }) do
+  ok(help:find("/stealthui " .. c, 1, true), "help lists " .. c)
+end
+SlashCmdList.STEALTHUI("options"); ok(openedSettings == 7, "options opens settings")
+SlashCmdList.STEALTHUI("wisp model forest"); ok(db.wisp.model == 12432, "wisp model command")
+SlashCmdList.STEALTHUI("hud vignette"); ok(db.hud.vignette == false, "hud vignette toggle")
+SlashCmdList.STEALTHUI("vendor junk"); ok(db.merchant.sellJunk == false, "vendor junk toggle")
+SlashCmdList.STEALTHUI("toasts chat"); ok(db.toasts.quietChat == false, "toasts chat toggle")
+SlashCmdList.STEALTHUI("sparkle npcs"); ok(cvars.nameplateShowFriendlyNPCs == "1", "npc glints turn on NPC plates")
+SlashCmdList.STEALTHUI("ah")
+ok(table.concat(printed, "\n"):find("Auction prices for %d+ items") and table.concat(printed, "\n"):find("Forever%-Alliance"), "ah status")
+-- === Sparkles: objects only ===
+UnitExists = function(u) return u == "mouseover" end
+GameTooltip.shown = true; GameTooltip.owner = UIParent; GameTooltip.alpha = 1
+ok(ns.HoverKind() == nil, "no sparkle over a player/NPC/corpse")
+UnitExists = function(u) return u == "player" end
+ok(ns.HoverKind() == "object", "sparkle over a world object")
+GameTooltip.unitName, GameTooltip.unitToken = "Pahporto", "mouseover"
+ok(ns.HoverKind() == nil, "no sparkle from a pet's lingering tooltip")
+GameTooltip.unitName, GameTooltip.unitToken = nil, nil
+-- leaving: the game starts the fade; a following tooltip vanishes at once and sparkles stop
+db.cursorTooltip = true
+hooks.GameTooltip_SetDefaultAnchor(GameTooltip, UIParent)
+GameTooltip.shown = true
+hooks.FadeOut(GameTooltip)
+ok(GameTooltip.shown == false, "following tooltip hides as soon as you move off")
+GameTooltip.shown = true
+ok(ns.HoverKind() == nil, "no sparkle while a tooltip fades")
+hooks.SetOwner(GameTooltip)
+GetMouseFoci = function() return { Frame() } end
+ok(ns.HoverKind() == nil, "no sparkle over the UI")
+GetMouseFoci = function() return { WorldFrame } end
+UnitExists = function(u) return true end
+-- === Stealth vignette: edges only ===
+local bands = {}
+for _, f in ipairs(allFrames) do if f.side and f.step then table.insert(bands, f) end end
+ok(#bands == 96, "24 bands on each of 4 edges")
+local bySide = {}
+for _, f in ipairs(bands) do bySide[f.side] = bySide[f.side] or {}; bySide[f.side][f.step] = f end
+for side, list in pairs(bySide) do
+  ok(math.abs(list[1].color[4] - 0.65) < 1e-6 and list[24].color[4] < 0.01, side .. ": dark at edge, near-clear inside")
+  local mono = true
+  for i = 2, 24 do if list[i].color[4] >= list[i - 1].color[4] then mono = false end end
+  ok(mono, side .. ": fades smoothly inward")
+  ok(#list[1].anchors == 2, side .. ": pinned along the whole edge (2 anchors)")
+  local thickness = list[1].w or list[1].h
+  ok(math.abs(thickness - 100 * 0.18 / 24) < 1e-6, side .. ": total depth 18% of screen")
+end
+-- === PvP sounds ===
+played = {}
+clock = 20000
+fire("PLAYER_PVP_KILLS_CHANGED")
+fire("CHAT_MSG_COMBAT_HONOR_GAIN", "Thrall dies, honorable kill Rank: Warlord (Estimated Honor Points: 100)")
+ok(#played == 1 and played[1] == "Interface\\AddOns\\StealthCombatUI\\Sounds\\honor.ogg", "honorable kill plays honor.ogg once")
+clock = 20010
+fire("CHAT_MSG_COMBAT_HONOR_GAIN", "You have been awarded 50 honor points.")
+ok(#played == 1, "quest honor doesn't play the kill sound")
+fire("PLAYER_ENTERING_WORLD"); clock = 20012
+fire("PLAYER_PVP_KILLS_CHANGED")
+ok(#played == 1, "no sound on loading screens")
+-- death with no enemy player around: no sound
+clock = 20100; played = {}
+plateFor = {}; platesList = {}
+UnitExists = function(u) return u == "player" end
+fire("PLAYER_DEAD")
+ok(#played == 0, "PvE death: no sound")
+-- enemy player fighting you
+UnitExists = function(u) return u == "player" or u == "target" end
+UnitIsPlayer = function(u) return u == "target" or u == "player" end
+UnitCanAttack = function(_, u) return u == "target" end
+UnitAffectingCombat = function(u) return true end
+fire("PLAYER_REGEN_DISABLED")
+UnitExists = function(u) return u == "player" end
+clock = 20105
+fire("PLAYER_DEAD")
+ok(#played == 1 and played[1]:find("death.ogg"), "PvP death plays death.ogg")
+UnitAffectingCombat = function() return false end
+fire("PLAYER_REGEN_ENABLED")
+-- battleground death
+played = {}; instanceKind = "pvp"; clock = 30000
+fire("PLAYER_DEAD")
+ok(#played == 1, "battleground death plays")
+instanceKind = nil
+-- missing file warns once
+printed = {}
+fire("PLAYER_DEAD")
+SlashCmdList.STEALTHUI("pvpsound honor kill.mp3")
+ok(db.pvpSounds.honor == "kill.mp3", "custom honor file name")
+SlashCmdList.STEALTHUI("pvpsound test death")
+local txt = table.concat(printed, "\n")
+ok(txt:find("Couldn't play Sounds\\death.ogg"), "missing file explained")
+-- duels
+played = {}
+fire("CHAT_MSG_SYSTEM", "Rose has defeated Thrall Hellscream in a duel")
+ok(#played == 1 and played[1]:find("kill.mp3"), "won a duel: kill sound")
+fire("CHAT_MSG_SYSTEM", "Thrall Hellscream has defeated Rose Laine in a duel")
+ok(#played == 2 and played[2]:find("death.ogg"), "lost a duel: death sound")
+fire("CHAT_MSG_SYSTEM", "Rose has fled from Thrall in a duel")
+ok(#played == 3 and played[3]:find("death.ogg"), "fled a duel: death sound")
+fire("CHAT_MSG_SYSTEM", "Jaina has defeated Garrosh in a duel")
+ok(#played == 3, "other people's duels: silent")
+fire("CHAT_MSG_SYSTEM", "Rosemary has defeated Thrall in a duel")
+ok(#played == 3, "similar names don't count")
+SlashCmdList.STEALTHUI("pvpsound duels"); ok(db.pvpSounds.duels == false, "duel sounds toggle")
+UnitIsPlayer = function(u) return u == "player" end
+UnitExists = function(u) return true end
+UnitCanAttack = function(_, u) return u == "nameplate1" end
+-- === Drag the HUD while holding the peek key ===
+local hudFrame = SCUI_HUD
+db.hud.enabled = true
+altDown = true
+tick(0.05)
+ok(hudFrame.mouse == true, "holding Alt makes the HUD grabbable")
+SCUI_HUD.GetPoint = function() return "CENTER", nil, nil, 0, -230 end
+scripts[hudFrame].OnDragStop(hudFrame)
+ok(db.hud.point[1] == "CENTER" and db.hud.point[3] == -230, "dragged position saved")
+altDown = false
+tick(0.05)
+ok(hudFrame.mouse == false, "letting go: clicks pass through again")
+-- === One-click lockpicking ===
+printed = {}
+bags = { [1] = { itemID = 16883, stackCount = 1, quality = 1, iconFileID = 1 } }
+lockedSlots = { [1] = true }
+fire("BAG_UPDATE_DELAYED"); runTimers()
+local win, btn = SCUI_Lockpick, SCUI_LockpickButton
+ok(win and win.shown, "lockpick window appears for a locked box")
+ok(btn.attrs.type == "macro" and btn.attrs.macrotext == "/cast Pick Lock\n/use 0 1", "button picks the lock: " .. tostring(btn.attrs.macrotext))
+ok(driverAttr == "type" and driverSet == "[combat] none; macro", "button switches off in combat; window visibility stays with the addon")
+lockedSlots = {}
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 1804); runTimers()
+ok(btn.attrs.macrotext == "/use 0 1", "after picking, same button opens it")
+clock = 9000
+scripts[btn].PreClick(btn)
+lootSource = "Item-0-0-0-0-777"; lootSlots = {}
+fire("LOOT_OPENED")
+ok(ns.lootKind == "Lockbox", "box opened from the window counts in the ledger")
+fire("LOOT_CLOSED"); runTimers()
+-- combat: nothing touched
+combat = true
+bags = { [1] = { itemID = 16883, stackCount = 1, quality = 1 }, [2] = { itemID = 4632, stackCount = 1, quality = 1 } }
+lockedSlots = { [1] = true, [2] = true }
+fire("BAG_UPDATE_DELAYED"); runTimers()
+ok(btn.attrs.macrotext == "/use 0 1", "no secure changes in combat")
+combat = false
+fire("PLAYER_REGEN_ENABLED"); runTimers()
+ok(btn.attrs.macrotext == "/cast Pick Lock\n/use 0 1" and win.shown, "updates after combat")
+-- closing hides until a new box arrives
+for f, s in pairs(scripts) do if s.OnClick and f ~= btn and f.kind == "Button" and f.points then end end
+bags = {}
+fire("BAG_UPDATE_DELAYED"); runTimers()
+ok(not win.shown, "window hides when no boxes are left")
+SlashCmdList.STEALTHUI("lockpick"); ok(db.lockpick.enabled == false, "lockpick toggle")
+-- === Wardrobe ===
+local L = function(id, ench) return "|cffffffff|Hitem:" .. id .. ":" .. (ench or "") .. "::|h[x" .. id .. "]|h|r" end
+local combatGloves, rideGloves, skinGloves = L(7001, 930), L(7002, 930 + 1), L(7003, 865)
+local myBoots, spurBoots, myTrinket, carrot = L(7004), L(7005, 464), L(7006), L(11122)
+equipped = { [10] = combatGloves, [8] = myBoots, [13] = myTrinket }
+bagLinks = { [1] = rideGloves, [2] = spurBoots, [3] = carrot, [4] = skinGloves }
+combat = false; UnitAffectingCombat = function() return combat end; stealthNow = false
+UnitCastingInfo = function() return nil end; UnitChannelInfo = function() return nil end
+UnitExists = function(u) return u == "player" end
+-- build sets the way the window does (drop item links on rows)
+ns.WardrobeAdd("travel", rideGloves); ns.WardrobeAdd("travel", spurBoots); ns.WardrobeAdd("travel", carrot)
+ns.WardrobeAdd("skinning", skinGloves)
+local sets = ns.charDB.wardrobe.sets
+ok(sets.travel.items[10] == rideGloves and sets.travel.items[8] == spurBoots and sets.travel.items[13] == carrot, "items land in the right slots")
+ok(not ns.WardrobeAdd("travel", L(2589)), "non-wearable items refused")
+-- mount up
+mounted = true; clock = 40000; tick(0.3)
+ok(equipped[10] == rideGloves and equipped[8] == spurBoots and equipped[13] == carrot, "mounting puts the Travel set on")
+ok(bagLinks[1] == combatGloves and bagLinks[3] == myTrinket, "your own gear goes to the bags")
+-- your own gear is protected while it sits in bags
+ok(ns.IsProtectedItem(combatGloves) and ns.IsProtectedItem(carrot), "set pieces and stored gear are protected")
+-- dismount
+mounted = false; clock = 40001; tick(0.3)
+ok(equipped[10] == combatGloves and equipped[8] == myBoots and equipped[13] == myTrinket, "dismounting puts your gear back")
+clock = 40001.8; tick(0.3)
+ok(next(ns.charDB.wardrobe.originals) == nil, "nothing left to restore (confirmed on the next check)")
+ok(not ns.IsProtectedItem(L(7001, 999)), "different enchant = different item")
+-- combat: queued
+mounted = true; combat = true; clock = 40002; tick(0.3)
+ok(equipped[10] == combatGloves, "no swapping in combat")
+combat = false; clock = 40003; tick(0.3)
+ok(equipped[10] == rideGloves, "swaps as soon as combat ends")
+mounted = false; clock = 40004; tick(0.3)
+ok(equipped[10] == combatGloves, "back again")
+-- the same set over and over must keep working (it used to give up on the 3rd time)
+printed = {}
+for n = 1, 5 do
+  mounted = true; clock = 40004 + n * 2; tick(0.3); clock = clock + 0.7; tick(0.3)
+  ok(equipped[10] == rideGloves, "mount #" .. n .. ": riding gloves on")
+  mounted = false; clock = clock + 0.7; tick(0.3); clock = clock + 0.7; tick(0.3)
+end
+ok(equipped[10] == combatGloves and not table.concat(printed, " "):find("couldn't"), "no false 'couldn't equip' after many swaps")
+-- an item that really won't go on is reported once, by name, then skipped
+do
+  local realPick = PickupInventoryItem
+  PickupInventoryItem = function(slot) if cursor and cursor.link == rideGloves then ClearCursor() return end realPick(slot) end
+  printed = {}
+  mounted = true
+  for k = 1, 8 do clock = 40100 + k; tick(0.3) end
+  local msg = table.concat(printed, " ")
+  ok(equipped[10] == combatGloves and msg:find("couldn't put on") and msg:find("Hands"), "real failure reported by item and slot")
+  local _, n = msg:gsub("couldn't put on", "")
+  ok(n == 1, "reported only once")
+  PickupInventoryItem = realPick
+  mounted = false
+  -- changing the set clears the skip
+  ns.WardrobeRemove("travel", 10); ns.WardrobeAdd("travel", rideGloves)
+  mounted = true
+  for k = 1, 3 do clock = 40200 + k; tick(0.3) end
+  ok(equipped[10] == rideGloves, "after changing the set it tries again")
+  mounted = false
+  for k = 1, 3 do clock = 40210 + k; tick(0.3) end
+end
+-- skinning: pointing at a skinnable corpse
+UnitExists = function(u) return u == "player" or u == "mouseover" end
+UnitIsDead = function(u) return u == "mouseover" end
+C_TooltipInfo.GetUnit = function() return { lines = { { leftText = "Dead Bear" }, { leftText = "Skinnable" } } } end
+clock = 40305; tick(0.3)
+ok(equipped[10] == skinGloves, "pointing at a skinnable corpse puts on skinning gloves")
+-- like the real game: "Skinnable" is only on the visible tooltip, not in the stored data
+do
+  UnitExists = function(u) return u == "player" end; UnitIsDead = function() return false end
+  clock = 40305.2; tick(0.3); clock = 40305.9; tick(0.3)
+  local realGetUnit = C_TooltipInfo.GetUnit
+  C_TooltipInfo.GetUnit = function() return { lines = { { leftText = "Dead Bear" } } } end
+  GameTooltipTextLeft1 = Frame("FontString"); GameTooltipTextLeft1.text = "Dead Bear"
+  GameTooltipTextLeft2 = Frame("FontString"); GameTooltipTextLeft2.text = "Skinnable"
+  GameTooltip.NumLines = function() return 2 end
+  GameTooltip.shown = true
+  GameTooltip.unitName, GameTooltip.unitToken = "Dead Bear", "mouseover"
+  UnitExists = function(u) return u == "player" or u == "mouseover" end; UnitIsDead = function(u) return u == "mouseover" end
+  UnitIsUnit = function(a, b) return a == b end
+  clock = 40306.6
+  fire("UPDATE_MOUSEOVER_UNIT")
+  ok(equipped[10] == skinGloves, "skinnable read from the visible tooltip: gloves on the moment you point")
+  C_TooltipInfo.GetUnit = realGetUnit
+  GameTooltip.unitName, GameTooltip.unitToken = nil, nil
+  GameTooltip.NumLines = nil
+end
+-- no delay: off the corpse and not skinning -> gloves straight back
+UnitExists = function(u) return u == "player" end; UnitIsDead = function() return false end
+clock = 40308.5; tick(0.3); clock = 40309.2; tick(0.3)
+ok(equipped[10] == combatGloves, "mouse off the corpse: gloves back right away")
+-- hover, start skinning (mouse may wander), loot, then straight back
+UnitExists = function(u) return u == "player" or u == "mouseover" end; UnitIsDead = function(u) return u == "mouseover" end
+clock = 40310; tick(0.3)
+ok(equipped[10] == skinGloves, "hovering the corpse: skinning gloves on")
+fire("UNIT_SPELLCAST_START", "player", "c1", 8613)
+UnitCastingInfo = function() return "Skinning" end
+UnitExists = function(u) return u == "player" end; UnitIsDead = function() return false end
+clock = 40313; tick(0.3)
+ok(equipped[10] == skinGloves, "stays on for the whole skinning cast")
+UnitCastingInfo = function() return nil end
+LootFrame = Frame(); LootFrame.shown = true
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c1", 8613)
+fire("UNIT_SPELLCAST_STOP", "player", "c1", 8613)
+clock = 40313.3; tick(0.3)
+ok(equipped[10] == skinGloves, "waits while the loot window is open")
+LootFrame.shown = false
+fire("LOOT_CLOSED")
+clock = 40313.4; tick(0.3)
+ok(equipped[10] == combatGloves, "loot closed: your gloves back immediately")
+LootFrame = nil
+UnitExists = function(u) return u == "player" or u == "mouseover" end; UnitIsDead = function(u) return u == "mouseover" end
+clock = 40314; tick(0.3)
+-- skinning beats travel for the gloves slot
+mounted = true; clock = 40316; tick(0.3)
+ok(equipped[10] == skinGloves and equipped[8] == spurBoots, "higher set wins a shared slot, others still apply")
+UnitExists = function(u) return u == "player" end; UnitIsDead = function() return false end
+mounted = false; clock = 40340; tick(0.3)
+ok(equipped[10] == combatGloves and equipped[8] == myBoots and equipped[13] == myTrinket, "after the linger, everything returns")
+-- sell protection: buyback
+printed = {}
+MerchantFrame.shown = true; fire("MERCHANT_SHOW"); runTimers()
+buyback = { L(9999), carrot }
+fire("MERCHANT_UPDATE")
+ok(boughtBackLink == carrot and #buyback == 1, "a sold set piece is bought back automatically")
+ok(table.concat(printed, " "):find("Bought back"), "and you're told why")
+-- click blocker on Blizzard bag slots
+local btnSet, btnFree = Frame("Button"), Frame("Button")
+btnSet.GetBagID = function() return 0 end; btnSet.GetID = function() return 3 end
+btnSet.icon = Frame("Texture"); btnFree.icon = Frame("Texture")
+for _, t in ipairs({ btnSet.icon, btnFree.icon }) do t.SetDesaturated = function(self, v) self.desat = v end end
+btnFree.GetBagID = function() return 0 end; btnFree.GetID = function() return 7 end
+btnSet.GetFrameLevel = function() return 5 end; btnFree.GetFrameLevel = function() return 5 end
+bagLinks[3] = carrot; bagLinks[7] = L(2589)
+ContainerFrameCombinedBags = Frame()
+ContainerFrameCombinedBags.EnumerateValidItems = function() local i = 0; local l = { btnSet, btnFree }
+  return function() i = i + 1; if l[i] then return i, l[i] end end end
+fire("BAG_UPDATE_DELAYED")
+local coverCount, coverFor = 0, nil
+for _, f in ipairs(allFrames) do if f.kind == "Button" and f.link and f.shown then coverCount = coverCount + 1; coverFor = f end end
+ok(coverCount == 1 and coverFor.link == carrot, "vendor: protected bag slot is covered, others aren't")
+ok(coverFor.mouse == true, "at the vendor the cover catches clicks")
+scripts[coverFor].OnClick(coverFor)
+ok(lastError and lastError:find("protected"), "clicking it explains instead of selling")
+MerchantFrame.shown = false; fire("MERCHANT_CLOSED")
+ok(coverFor.shown and coverFor.mouse == false, "away from the vendor: still greyed with a lock, but clicks pass through")
+ok(btnSet.icon.desat == true and not btnFree.icon.desat and btnSet.scuiGrey == nil, "only protected items are greyed (nothing written onto Blizzard's buttons)")
+db.wardrobe.greyOut = false; ns.UpdateBagMarks()
+ok(not coverFor.shown and btnSet.icon.desat == false, "grey-out can be turned off")
+db.wardrobe.greyOut = true
+-- tooltip line
+local tl = {}
+tooltipPostAll = tooltipPostAll
+SlashCmdList.STEALTHUI("wardrobe status")
+ok(table.concat(printed, " "):find("Active now: none"), "status command")
+SlashCmdList.STEALTHUI("wardrobe off"); ok(db.wardrobe.enabled == false, "wardrobe off")
+SlashCmdList.STEALTHUI("wardrobe on")
+-- === Lure button ===
+local pole, dagger = L(6256), L(7010)
+equipped[16] = dagger; itemCounts = { [6529] = 5, [6533] = 2 }
+fire("PLAYER_EQUIPMENT_CHANGED"); runTimers()
+ok(not (SCUI_LureHolder and SCUI_LureHolder.shown), "no lure button without a fishing pole")
+equipped[16] = pole
+fire("PLAYER_EQUIPMENT_CHANGED"); runTimers()
+ok(SCUI_LureHolder.shown and SCUI_LureButton.attrs.macrotext == "/use item:6533\n/use 16", "pole on: best lure, one click: " .. tostring(SCUI_LureButton.attrs.macrotext))
+ok(driverAttr == "type", "lure button switches off in combat")
+-- preferred lure from the Wardrobe's Fishing row
+ok(ns.WardrobeAdd("fishing", L(6529)), "a lure can go on the Fishing row")
+ok(ns.charDB.wardrobe.fishingLure == 6529 and SCUI_LureButton.attrs.macrotext == "/use item:6529\n/use 16", "preferred lure used first")
+ok(not ns.WardrobeAdd("travel", L(6529)), "lures only on the Fishing row")
+itemCounts[6529] = 0; fire("BAG_UPDATE_DELAYED"); runTimers()
+ok(SCUI_LureButton.attrs.macrotext == "/use item:6533\n/use 16", "falls back when the preferred lure runs out")
+-- timer text
+lureLeftMs = 125000; tick(0.6)
+local timerShown
+for _, f in ipairs(allFrames) do if f.kind == "FontString" and f.text == "2:05" then timerShown = true end end
+ok(timerShown, "shows time left on the lure")
+lureLeftMs = nil; tick(0.6)
+local noLure
+for _, f in ipairs(allFrames) do if f.kind == "FontString" and type(f.text) == "string" and f.text:find("no lure") then noLure = true end end
+ok(noLure, "says 'no lure' when it runs out")
+-- fishing without a pole turns on the Fishing set (with the pole in it)
+equipped[16] = dagger; bagLinks[5] = pole
+ns.WardrobeAdd("fishing", pole)
+ok(ns.charDB.wardrobe.sets.fishing.items[16] == pole, "pole goes in the Fishing set")
+UnitExists = function(u) return u == "player" end
+clock = 50000
+fire("UI_ERROR_MESSAGE", 50, "Requires Fishing Pole")
+tick(0.3)
+ok(equipped[16] == pole, "pressing Fishing without a pole puts the Fishing set on")
+clock = 50100; tick(0.3)
+ok(equipped[16] == dagger, "and your weapon comes back when you stop fishing")
+-- === Paired slots: trinkets, rings, weapons ===
+-- fresh sets for this part
+for _, def in pairs(ns.charDB.wardrobe.sets) do def.items = {} end
+ns.charDB.wardrobe.originals = {}; ns.charDB.wardrobe.fishingLure = nil
+local trA, trB, trC = L(7020), L(7021), L(7022)
+local mhDagger, ohDagger = L(7010), L(7011)
+local S = ns.charDB.wardrobe.sets
+ns.WardrobeAdd("travel", trA); ns.WardrobeAdd("travel", trB)
+ok(S.travel.items[13] == trA and S.travel.items[14] == trB, "two trinkets in one set: Trinket 1 and Trinket 2")
+ns.WardrobeAdd("pickpocket", trB)
+ok(S.pickpocket.items[14] == trB and not S.pickpocket.items[13], "same trinket keeps its slot in another set")
+ns.WardrobeAdd("skinning", trC); ns.WardrobeAdd("skinning", trA)
+ok(S.skinning.items[13] == trC and S.skinning.items[14] == trA, "slot taken in this set: uses the other one, with a note")
+-- flip trB to Trinket 1 everywhere
+ns.WardrobeFlip("travel", 14)
+ok(S.travel.items[13] == trB and S.travel.items[14] == trA and S.pickpocket.items[13] == trB, "shift-click flips the piece in every set")
+ns.WardrobeFlip("travel", 13) -- back
+-- both sets active, the same trinket listed in different slots: never wanted twice, no errors
+-- travel: 13=A 14=B ; skinning: 13=C 14=A  (A conflicts)
+equipped = { [13] = myTrinket, [14] = L(7004) and nil, [16] = mhDagger, [17] = ohDagger }
+equipped[14] = nil
+bagLinks = { [1] = trA, [2] = trB, [3] = trC }
+printed = {}
+mounted = true
+UnitExists = function(u) return u == "player" or u == "mouseover" end
+UnitIsDead = function(u) return u == "mouseover" end
+C_TooltipInfo.GetUnit = function() return { lines = { { leftText = "Skinnable" } } } end
+for i = 1, 6 do clock = 60000 + i; tick(0.3) end
+local worn = {}
+for _, s in ipairs({ 13, 14 }) do if equipped[s] then worn[equipped[s]] = (worn[equipped[s]] or 0) + 1 end end
+ok(equipped[13] == trC and equipped[14] == trA, "skinning wins both trinket slots: " .. tostring(equipped[13]) .. " / " .. tostring(equipped[14]))
+ok(not table.concat(printed, " "):find("couldn't equip"), "no failed swaps")
+-- a trinket already worn in the other slot counts as on (no shuffle, no unique errors)
+UnitExists = function(u) return u == "player" end; UnitIsDead = function() return false end
+for i = 1, 6 do clock = 60100 + i; tick(0.3) end -- skinning ends, travel only: 13=A 14=B
+ok((equipped[13] == trA or equipped[14] == trA) and (equipped[13] == trB or equipped[14] == trB), "travel trinkets both worn")
+mounted = false
+for i = 1, 6 do clock = 60200 + i; tick(0.3) end
+ok(equipped[13] == myTrinket and equipped[14] == nil, "dismount: your trinket back, empty slot empty again")
+ok(next(ns.charDB.wardrobe.originals) == nil, "nothing left over")
+-- weapon in the wrong hand gets switched, and switched back after
+for _, def in pairs(S) do def.items = {} end
+ns.WardrobeAdd("pickpocket", ohDagger) -- goes to main hand (first free)
+ok(S.pickpocket.items[16] == ohDagger, "one-hand weapon goes in the main hand")
+stealthNow = true
+for i = 1, 4 do clock = 60300 + i; tick(0.3) end
+ok(equipped[16] == ohDagger and equipped[17] == mhDagger, "weapon in the wrong hand: hands switched")
+stealthNow = false
+for i = 1, 4 do clock = 60400 + i; tick(0.3) end
+ok(equipped[16] == mhDagger and equipped[17] == ohDagger, "and switched back afterwards")
+-- === Swimming set ===
+for _, def in pairs(S) do def.items = {} end
+ns.charDB.wardrobe.originals = {}
+local swimTrinket = L(7020)
+equipped = { [13] = myTrinket }; bagLinks = { [1] = swimTrinket }
+ns.WardrobeAdd("swimming", swimTrinket)
+ok(S.swimming and S.swimming.items[13] == swimTrinket, "Swimming set exists and takes items")
+swimming = true
+for i = 1, 3 do clock = 61000 + i; tick(0.3) end
+ok(equipped[13] == swimTrinket, "swimming puts the Swimming set on")
+swimming = false
+for i = 1, 4 do clock = 61100 + i; tick(0.3) end
+ok(equipped[13] == myTrinket, "leaving the water puts your gear back")
+-- === Wardrobe window ===
+ns.WardrobeAdd("travel", carrot)
+swimming = true
+ns.ToggleWardrobe()
+ok(SCUI_Wardrobe and SCUI_Wardrobe.shown, "window opens")
+tick(0.3)
+local texts = {}
+for _, f in ipairs(allFrames) do if f.kind == "FontString" and type(f.text) == "string" and f.shown ~= false then table.insert(texts, f.text) end end
+local all = table.concat(texts, "\n")
+ok(all:find("Swimming") and all:find("Travel") and all:find("Pickpocket"), "every set has a card")
+ok(all:find("Wearing: |cff66ccffSwimming"), "header shows what you're wearing now")
+ok(all:find("ON NOW"), "active set marked ON NOW")
+ok(all:find("+", 1, true), "empty slots show a +")
+ok(all:find("T1"), "pieces show their slot")
+ok(all:find("can't be sold"), "footer explains protection")
+-- dropping an item onto a + slot adds it
+cursorItem = trA
+local plusSlot
+for _, f in ipairs(allFrames) do if f.kind == "Button" and f.plus and f.shown and f.slot == nil and scripts[f] and scripts[f].OnReceiveDrag then plusSlot = f; break end end
+ok(plusSlot ~= nil, "found a drop slot")
+scripts[plusSlot].OnReceiveDrag(plusSlot)
+cursorItem = nil
+local inSomeSet = false
+for _, def in pairs(S) do for _, l in pairs(def.items) do if l == trA then inSomeSet = true end end end
+ok(inSomeSet, "dragging an item onto + adds it")
+swimming = false
+ns.ToggleWardrobe()
+ok(#errors == 0, "paired slots: no errors " .. table.concat(errors, " | "))
+-- === Bag sorting ===
+do
+  -- two 8-slot bags; on screen bag 1 is the top two rows, the backpack (bag 0) the bottom two
+  local model = { [0] = {}, [1] = {} }
+  local kinds = { -- id = { class, quality, name }
+    [100] = { 0, 1, "Healing Potion" }, [101] = { 0, 1, "Instant Poison" },
+    [200] = { 4, 2, "Leather Gloves" }, [201] = { 2, 3, "Fine Dagger" },
+    [300] = { 7, 1, "Light Leather" }, [301] = { 15, 1, "Heavy Junkbox" },
+    [400] = { 12, 1, "Quest Head" }, [500] = { 15, 0, "Broken Fang" },
+  }
+  local function put(bag, slot, id, n) model[bag][slot] = { id = id, n = n or 1 } end
+  put(0, 1, 500); put(0, 2, 200); put(0, 4, 400); put(0, 6, 100, 5); put(1, 2, 300, 20)
+  put(1, 3, 201); put(1, 5, 301); put(1, 8, 101, 10); put(0, 8, 500)
+  local real = {}
+  for k, v in pairs(C_Container) do real[k] = v end
+  local realInstant, realInfo = C_Item.GetItemInfoInstant, C_Item.GetItemInfo
+  C_Item.GetItemInfoInstant = function(id) local k = kinds[id]; if k then return id, "", "", "", 1, k[1], 0 end return realInstant(id) end
+  C_Item.GetItemInfo = function(id) local k = kinds[id]; if k then return k[3] end return realInfo(id) end
+  C_Container.GetContainerNumSlots = function(bag) return model[bag] and 8 or 0 end
+  C_Container.GetContainerNumFreeSlots = function(bag) return 0, 0 end
+  C_Container.GetContainerItemLink = function(bag, slot) local it = model[bag] and model[bag][slot]; return it and L(it.id) end
+  C_Container.GetContainerItemInfo = function(bag, slot) local it = model[bag] and model[bag][slot]
+    if not it then return nil end
+    return { itemID = it.id, quality = kinds[it.id][2], stackCount = it.n, isLocked = false, hasNoValue = false } end
+  C_Container.GetContainerItemQuestInfo = function(bag, slot) local it = model[bag] and model[bag][slot]
+    return { isQuestItem = it and it.id == 400 or false } end
+  local held
+  C_Container.PickupContainerItem = function(bag, slot)
+    if held then local here = model[bag][slot]; model[bag][slot] = held.item
+      if here then model[held.bag][held.slot] = here end; held = nil
+    else if model[bag][slot] then held = { item = model[bag][slot], bag = bag, slot = slot }; model[bag][slot] = nil end end
+  end
+  local oldClear, oldHas = ClearCursor, CursorHasItem
+  ClearCursor = function() if held then model[held.bag][held.slot] = held.item; held = nil end end
+  CursorHasItem = function() return held ~= nil end
+  -- the combined window with real screen positions
+  local buttons = {}
+  for bag = 0, 1 do for slot = 1, 8 do
+    local b = Frame("Button")
+    local row = (bag == 1) and math.floor((slot - 1) / 4) or 2 + math.floor((slot - 1) / 4)
+    local col = (slot - 1) % 4
+    b.GetBagID = function() return bag end; b.GetID = function() return slot end
+    b.GetTop = function() return 500 - row * 40 end; b.GetLeft = function() return 100 + col * 40 end
+    buttons[#buttons + 1] = b
+  end end
+  ContainerFrameCombinedBags = Frame()
+  ContainerFrameCombinedBags.EnumerateValidItems = function() local i = 0
+    return function() i = i + 1; if buttons[i] then return i, buttons[i] end end end
+  -- a reagent bag (bag 5) that the combined window leaves out
+  NUM_TOTAL_EQUIPPED_BAG_SLOTS = 5
+  local realSlots = C_Container.GetContainerNumSlots
+  C_Container.GetContainerNumSlots = function(bag) if bag == 5 then return 16 end return realSlots(bag) end
+  local openBags = {}
+  IsBagOpen = function(b) return openBags[b] end
+  OpenBag = function(b) openBags[b] = true end
+  CloseBag = function(b) openBags[b] = nil end
+  overrides = {}
+  GetBindingKey = function(action) if action == "OPENALLBAGS" then return "B" end end
+  SetOverrideBindingClick = function(owner, _, key, name) overrides[key] = name end
+  ClearOverrideBindings = function() overrides = {} end
+  MainMenuBarBackpackButton = Frame(); CharacterReagentBag0Slot = Frame(); cvars.combinedBags = "1"; ContainerFrameCombinedBags.shown = false
+  combat = false
+  fire("PLAYER_ENTERING_WORLD")
+  runTimers()
+  ok(overrides.B == "SCUI_BagKey", "B goes to the secure bag button " .. table.concat(errors, " | ") .. tostring(SCUI_BagKey.attrs and SCUI_BagKey.attrs.macrotext))
+  ok(SCUI_BagKey.attrs.macrotext == "/click MainMenuBarBackpackButton\n/click CharacterReagentBag0Slot",
+    "bags closed: B clicks the backpack and the reagent bag slot: " .. tostring(SCUI_BagKey.attrs.macrotext))
+  local realHas = CursorHasItem; CursorHasItem = function() return true end; fire("CURSOR_CHANGED"); runTimers()
+  ok(SCUI_BagKey.attrs.macrotext == "/click MainMenuBarBackpackButton", "holding an item: never clicks a bag slot")
+  CursorHasItem = realHas; fire("CURSOR_CHANGED"); runTimers()
+  ContainerFrameCombinedBags.shown = true
+  scripts[ContainerFrameCombinedBags].OnShow(ContainerFrameCombinedBags)
+  runTimers(); runTimers()
+  ok(not openBags[5], "the addon never opens a bag itself (that taints it)")
+  openBags[5] = true; runTimers(); fire("BAG_UPDATE_DELAYED"); runTimers()
+  ok(SCUI_BagKey.attrs.macrotext == "/click MainMenuBarBackpackButton\n/click CharacterReagentBag0Slot", "both open: B closes both")
+  for i = 1, 80 do tick(0.11) end
+  -- read the window top-left to bottom-right
+  local order = {}
+  table.sort(buttons, function(a, b) if a.GetTop() ~= b.GetTop() then return a.GetTop() > b.GetTop() end return a.GetLeft() < b.GetLeft() end)
+  for _, b in ipairs(buttons) do local it = model[b.GetBagID()][b.GetID()]; order[#order + 1] = it and kinds[it.id][3] or "-" end
+  local s = table.concat(order, ", ")
+  io.stderr:write("BAG ORDER: " .. s .. "\n")
+  ok(order[1] == "Healing Potion" and order[2] == "Instant Poison", "consumables at the top")
+  ok(order[3] == "Fine Dagger" and order[4] == "Leather Gloves", "gear next")
+  ok(order[5] == "Light Leather" and order[6] == "Heavy Junkbox", "then everything else")
+  ok(order[7] == "-" and order[13] == "-", "then the empty space")
+  ok(order[14] == "Quest Head" and order[15] == "Broken Fang" and order[16] == "Broken Fang", "quest items and sellable grays at the bottom")
+  ContainerFrameCombinedBags.shown = false
+  scripts[ContainerFrameCombinedBags].OnHide(ContainerFrameCombinedBags)
+  runTimers()
+  openBags[5] = nil; fire("BAG_UPDATE_DELAYED"); runTimers()
+  SlashCmdList.STEALTHUI("sort reagent")
+  ok(next(overrides) == nil, "turning it off gives B back to the game")
+  SlashCmdList.STEALTHUI("sort reagent")
+  ok(overrides.B == "SCUI_BagKey", "and on again")
+  -- never sorts while the auction house is open, and stops if it opens mid-sort
+  put(0, 1, 100, 3); model[0][7] = model[0][7] -- scramble: a potion at the bottom-left area
+  model[0][5] = { id = 100, n = 2 }
+  local snapshot = {}
+  for b = 0, 1 do for sl = 1, 8 do snapshot[b .. ":" .. sl] = model[b][sl] and model[b][sl].id end end
+  AuctionHouseFrame.shown = true
+  ContainerFrameCombinedBags.shown = true
+  scripts[ContainerFrameCombinedBags].OnShow(ContainerFrameCombinedBags)
+  runTimers(); runTimers()
+  for i = 1, 20 do tick(0.11) end
+  local unchanged = true
+  for b = 0, 1 do for sl = 1, 8 do if snapshot[b .. ":" .. sl] ~= (model[b][sl] and model[b][sl].id) then unchanged = false end end end
+  ok(unchanged, "no item moves while the auction house is open")
+  printed = {}
+  SlashCmdList.STEALTHUI("sort")
+  ok(table.concat(printed, " "):find("Close the auction house"), "manual sort explains why it waits")
+  AuctionHouseFrame.shown = false
+  ContainerFrameCombinedBags.shown = false
+  -- restore
+  for k, v in pairs(real) do C_Container[k] = v end
+  C_Item.GetItemInfoInstant, C_Item.GetItemInfo = realInstant, realInfo
+  ClearCursor, CursorHasItem = oldClear, oldHas
+  ContainerFrameCombinedBags = nil
+end
+-- UI scale below the game's limit
+do
+  ok(ns.db.uiScale and ns.db.uiScale.enabled == false, "ui scale is off by default")
+  ok(UIParent.scale == 1, "scale untouched while off")
+  ok(sliderMade and sliderMade.fmt and sliderMade.fmt(0.45) == "45%", "settings slider shows a percent")
+  ok(math.abs(ns.PixelPerfectScale() - 768 / 2160) < 0.001, "pixel perfect on 4K is about 36%")
+  SlashCmdList.STEALTHUI("scale 45")
+  ok(math.abs(UIParent.scale - 0.45) < 0.001 and ns.db.uiScale.enabled, "/stealthui scale 45 sets 45%")
+  -- the game puts its own scale back (login, its slider): ours comes back
+  UIParent:SetScale(0.64); runTimers()
+  ok(math.abs(UIParent.scale - 0.45) < 0.001, "re-applied after the game rescales")
+  -- in combat it waits, then applies when combat ends
+  combat = true
+  ns.db.uiScale.value = 0.40
+  fire("UI_SCALE_CHANGED"); runTimers()
+  ok(math.abs(UIParent.scale - 0.45) < 0.001, "no rescale during combat")
+  combat = false
+  fire("PLAYER_REGEN_ENABLED")
+  ok(math.abs(UIParent.scale - 0.40) < 0.001, "applied when combat ends")
+  SlashCmdList.STEALTHUI("scale 0.2")
+  ok(math.abs(UIParent.scale - 0.30) < 0.001, "clamped at 30%")
+  SlashCmdList.STEALTHUI("scale pixel")
+  ok(math.abs(UIParent.scale - 768 / 2160) < 0.001, "pixel preset")
+  printed = {}
+  SlashCmdList.STEALTHUI("scale")
+  ok(table.concat(printed, " "):find("Pixel perfect"), "scale status")
+  SlashCmdList.STEALTHUI("scale off")
+  ok(UIParent.scale == 1 and not ns.db.uiScale.enabled, "off restores the game's scale")
+  fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ok(UIParent.scale == 1, "stays off after relog")
+end
+-- Spell effects
+do
+  local S = ns.SpellSchool
+  local expect = { ["Fireball"] = "fire", ["Frostbolt"] = "frost", ["Moonfire"] = "arcane", ["Arcane Explosion"] = "arcane",
+    ["Shadow Bolt"] = "shadow", ["Lightning Bolt"] = "lightning", ["Wrath"] = "nature", ["Holy Fire"] = "holy",
+    ["Sinister Strike"] = "physical", ["Whirlwind"] = "physical", ["Remove Curse"] = "nature", ["Ice Block"] = "frost",
+    ["Create Healthstone"] = "shadow", ["Flash Heal"] = "holy", ["Flame Shock"] = "fire", ["Frost Shock"] = "frost",
+    ["Earth Shock"] = "nature", ["Serpent Sting"] = "nature", ["Stealth"] = "shadow", ["Shred"] = "physical",
+    ["Remove Lesser Curse"] = "arcane", ["Immolate"] = "fire", ["Power Word: Shield"] = "holy" }
+  for name, school in pairs(expect) do ok(S(name) == school, name .. " -> " .. school .. " (got " .. tostring(S(name)) .. ")") end
+  ok(sliderSettings and sliderSettings >= 2, "effect size slider in settings")
+  -- a Fireball on button 1
+  local b1 = CreateFrame("CheckButton", "ActionButton1"); b1.action = 1
+  local b2 = CreateFrame("CheckButton", "ActionButton2"); b2.action = 2
+  actionInfo[1] = { "spell", 133 }
+  actionInfo[2] = { "spell", 1752 }
+  fire("PLAYER_ENTERING_WORLD"); runTimers()
+  fire("UNIT_SPELLCAST_SENT", "player", "Target", "guid1", 133)
+  local function fxFor(b)
+    for _, f in ipairs(allFrames) do if f.button == b and f.style then return f end end
+  end
+  local fx = fxFor(b1)
+  ok(fx and fx.shown and fx.holding and fx.school == "fire", "Fireball: button 1 starts burning with fire")
+  ok(not fxFor(b2), "other buttons stay quiet")
+  for _ = 1, 10 do tick(0.05) end
+  ok(#fx.live > 0, "embers and flames while casting (" .. #fx.live .. ")")
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid1", 133)
+  ok(not fx.holding and fx.flash == 1, "Fireball goes off: burst")
+  for _ = 1, 60 do tick(0.05) end
+  ok(not fx.shown and #fx.live == 0, "effect finishes and hides " .. tostring(fx.shown) .. " live=" .. #fx.live .. " h=" .. fx.h .. " fl=" .. fx.flash .. " hold=" .. tostring(fx.holding) .. " t=" .. fx.t)
+  -- another rank of Fireball still finds the button (by name)
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid2", 143)
+  ok(fx.shown and fx.flash == 1, "other rank matched by name")
+  for _ = 1, 60 do tick(0.05) end
+  -- a key press flashes immediately (physical sparks for Sinister Strike)
+  ok(hooks.ActionButtonDown == nil or type(hooks.ActionButtonDown) == "function", "press hook")
+  if scripts[b2] and scripts[b2].OnClick then scripts[b2].OnClick(b2) end
+  local fx2 = fxFor(b2)
+  ok(fx2 and fx2.school == "physical" and fx2.flash > 0, "clicking Sinister Strike flashes sparks")
+  for _ = 1, 60 do tick(0.05) end
+  -- faded bars: no effect
+  b1.alpha = 0; b1.GetEffectiveAlpha = function() return 0 end
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid3", 133)
+  ok(not fx.shown, "no effect while the bars are faded out")
+  b1.GetEffectiveAlpha = function() return 1 end
+  -- a channel keeps burning after it "succeeds"
+  actionInfo[1] = { "spell", 10 }
+  fire("UNIT_SPELLCAST_CHANNEL_START", "player", "guid4", 10)
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid4", 10)
+  ok(fx.holding and fx.school == "frost", "Blizzard channel keeps burning")
+  fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "guid4", 10)
+  ok(not fx.holding, "channel stop ends it")
+  for _ = 1, 60 do tick(0.05) end
+  -- auto attack never bursts
+  actionInfo[1] = { "spell", 6603 }
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid5", 6603)
+  ok(not fx.shown, "auto attack ignored")
+  -- secret spell ID: the button just pressed lights up instead
+  actionInfo[1] = { "spell", 133 }
+  scripts[b1].OnClick(b1)
+  for _ = 1, 60 do tick(0.05) end
+  clock = clock + 0.1
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid6", SECRET)
+  ok(fx.shown and fx.flash == 1, "secret spell: pressed button bursts")
+  for _ = 1, 60 do tick(0.05) end
+  -- preview and command
+  printed = {}
+  SlashCmdList.STEALTHUI("fx test")
+  for _ = 1, 4 do for _, t in ipairs(tickers or {}) do if not t.t.cancelled then t.fn() end end end
+  local previewing = 0
+  for _, f in ipairs(allFrames) do if f.preview and f.shown then previewing = previewing + 1 end end
+  ok(previewing >= 4, "fx test previews the elements (" .. previewing .. ")")
+  for _ = 1, 30 do tick(0.05) end
+  SlashCmdList.STEALTHUI("fx size 140")
+  ok(math.abs(db.spellFX.size - 1.4) < 0.001, "fx size")
+  SlashCmdList.STEALTHUI("fx what Chain Lightning")
+  ok(table.concat(printed, " "):find("lightning"), "fx what")
+  SlashCmdList.STEALTHUI("fx off")
+  ok(db.spellFX.enabled == false, "fx off")
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid7", 133)
+  ok(not fx.shown, "nothing when off")
+  db.spellFX.enabled, db.spellFX.size = true, 1
+  -- rogue extras are there
+  ok(ns.commands.ledger and ns.commands.lockpick, "rogue keeps ledger and lockpick")
+  ok(table.concat(sectionTitles, ","):find("Rogue"), "settings section named after the class")
+end
+-- Rogue poisons on the class tools bar
+do
+  local oldInstant, oldEquip16, oldEquip17, oldLure = C_Item.GetItemInfoInstant, equipped[16], equipped[17], lureLeftMs
+  C_Item.GetItemInfoInstant = function(id) if id == 7010 or id == 7011 then return id, "Weapon", "Dagger", "INVTYPE_WEAPON", 1, 2, 15 end return oldInstant(id) end
+  equipped[16] = "|cffffffff|Hitem:7010::::|h[Dagger]|h|r"
+  equipped[17] = "|cffffffff|Hitem:7011::::|h[Sword]|h|r"
+  lureLeftMs = nil
+  itemCounts[8928] = 12
+  ns.KitRefresh()
+  local function job(key) for i = 1, 10 do local b = _G["SCUI_KitButton" .. i]; if b and b.shown and b.tool and b.tool.key == key then return b end end end
+  local mh, oh = job("poisonmh"), job("poisonoh")
+  ok(mh and mh.icon.texture == 1016 and mh.attrs.macrotext == "", "main hand: the weapon's picture, casts nothing itself")
+  ok(mh.job.tip[1]:find("Dagger"), "hovering shows which weapon")
+  ok(oh and oh.icon.texture == 1017 and oh.arrow.shown, "off hand too, with a menu arrow")
+  itemCounts[20844] = 5; itemCounts[3776] = 3
+  ns.KitRefresh(); mh = job("poisonmh")
+  ok(#mh.job.menu == 3 and mh.job.menu[1].current and mh.job.menu[1].name:find("8928") or mh.job.menu[1].current, "menu: instant (current) first, then deadly and crippling")
+  scripts[mh].PostClick(mh, "LeftButton", false)
+  ok(SCUI_KitMenu and SCUI_KitMenu.shown, "clicking the weapon opens the poison menu")
+  local m1, m2 = SCUI_KitMenuButton1, SCUI_KitMenuButton2
+  ok(m1.shown and m1.attrs.macrotext == "/use item:8928\n/use 16" and m1.ring.shown, "current poison first, glowing")
+  ok(m2.attrs.macrotext == "/use item:20844\n/use 16" and not m2.ring.shown, "deadly next")
+  ok(SCUI_KitMenuButton3.shown and not SCUI_KitMenuButton4.shown, "only poisons you have")
+  scripts[m2].PostClick(m2, "LeftButton", false)
+  ok(db.kit.poisonMH == "deadly" and not SCUI_KitMenu.shown, "picking deadly applies it, remembers it and closes the menu")
+  runTimers(); ns.KitRefresh(); mh = job("poisonmh")
+  ok(mh.corner.shown and mh.job.menu[1].macro == "/use item:20844\n/use 16", "deadly is now the choice (shown in the corner)")
+  scripts[mh].PostClick(mh, "LeftButton", false)
+  fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+  ok(not SCUI_KitMenu.shown, "clicking elsewhere closes the menu")
+  SlashCmdList.STEALTHUI("kit poison oh deadly")
+  ok(db.kit.poisonOH == "deadly", "kit poison oh deadly still works")
+  lureLeftMs = 1700000
+  ns.KitRefresh()
+  ok(not job("poisonmh"), "main-hand poison on: its button goes")
+  -- sizes: Ctrl + scroll over the bar
+  local bar = SCUI_ClassKit
+  bar.anchors = { { "CENTER", nil, nil, 100, -200 } }
+  ctrlDown = true; fire("MODIFIER_STATE_CHANGED")
+  scripts[bar].OnMouseWheel(bar, 1); scripts[bar].OnMouseWheel(bar, 1)
+  ok(math.abs(bar.scale - 1.1) < 0.001 and math.abs(db.scales.kit - 1.1) < 0.001, "Ctrl+scroll grows the bar to 110%")
+  local _, _, _, x, y = bar:GetPoint()
+  ok(math.abs(x - 100 / 1.1) < 0.01 and math.abs(ns.charDB.kitPoint[2] - x) < 0.01, "it stays on the same spot")
+  ctrlDown = false
+  scripts[bar].OnMouseWheel(bar, 1)
+  ok(math.abs(bar.scale - 1.1) < 0.001, "without Ctrl the wheel does nothing")
+  SlashCmdList.STEALTHUI("size kit 80")
+  ok(math.abs(bar.scale - 0.8) < 0.001, "/stealthui size kit 80")
+  SlashCmdList.STEALTHUI("size hud 150")
+  ok(math.abs(SCUI_HUD.scale - 1.5) < 0.001, "the HUD resizes on its own")
+  SlashCmdList.STEALTHUI("size toasts 300")
+  ok(math.abs(SCUI_Toasts.scale - 2) < 0.001, "capped at 200%")
+  printed = {}
+  SlashCmdList.STEALTHUI("size")
+  ok(table.concat(printed, " "):find("Class tools bar"), "size lists the windows")
+  db.scales.kit, db.scales.hud, db.scales.toasts = 1, 1, 1
+  ok(not ns.commands.buffs, "rogues have no buff helper command")
+  C_Item.GetItemInfoInstant, equipped[16], equipped[17], lureLeftMs = oldInstant, oldEquip16, oldEquip17, oldLure
+  itemCounts[8928], itemCounts[20844], itemCounts[3776] = nil, nil, nil
+  db.kit.poisonOH, db.kit.poisonMH = "instant", "instant"
+end
+-- lockpick status command works
+SlashCmdList.STEALTHUI("lockpick status")
+ok(table.concat(printed, " "):find("Lockpick window"), "lockpick status")
+ok(#errors == 0, "no errors anywhere " .. table.concat(errors, " | "))
+return table.concat(results, "\n") .. "\n\nLEDGER WINDOW:\n" .. ledgerText

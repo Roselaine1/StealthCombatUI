@@ -1,0 +1,256 @@
+-- StealthCombatUI — Options
+-- The settings window (Esc > Options > AddOns > StealthCombatUI), the minimap button,
+-- and the /stealthui command that routes to every module's commands.
+
+local _, ns = ...
+local Print = ns.Print
+
+-- === SETTINGS WINDOW ==========================================================
+-- { section } or { path, label, tooltip, onChange }
+
+local function Refresh() if ns.RefreshAllPlates then ns.RefreshAllPlates() end end
+
+local OPTIONS = {
+    { "Hiding the UI" },
+    { "alwaysShow", "UI Lock", "Keep everything visible all the time." },
+    { "showOnEnemyTarget", "Show bars when targeting an enemy", "You're probably about to pull, so your cooldowns appear." },
+    { "showWhenRecovering", "Show bars while recovering", "Health or mana not full: eating, drinking, bandaging." },
+    { "hideWhenMounted", "Stay hidden while mounted", "Out of combat on a mount, only hover or the peek key shows the UI." },
+    { "showMenusInTown", "Menus and bags in town", "In a city or inn, the micro menu and bags stay visible." },
+    { "chat.fade", "Fade chat when quiet", "Chat comes back when you hover it, type, or get a whisper, party or guild message." },
+    { "cursorTooltip", "Tooltips follow the cursor", "Tooltips appear next to your mouse instead of the corner." },
+    { "autoDarnassian", "Night Elves speak Darnassian", "Switch the chat language to Darnassian when you log in." },
+
+    { "Screen" },
+    { "uiScale.enabled", "Custom UI scale", "Use the size below instead of the game's own UI scale. It can go smaller than the game's 64% limit, and it stays put after relogs.",
+        function(value) ns.SetUIScale(nil, value) end },
+    { "uiScale.value", "UI size", "How big the whole interface is. Type /stealthui scale pixel for the sharpest size for your screen.",
+        function(value) ns.SetUIScale(value) end, { 0.30, 1.00, 0.01 } },
+
+    { "CLASS" }, -- shows as your class name
+    { "hud.enabled", "Health / power HUD", "A slim health and mana, rage or energy display under your character (with combo points for rogues and druids). Hold your peek key (Alt) and drag it to move it." },
+    { "spellFX.enabled", "Glowing spell presses", "Pressing an action button lights it up in the spell's element: fire, frost, arcane, shadow, holy, nature, lightning, or sparks for physical attacks. Try /stealthui fx test." },
+    { "spellFX.size", "Spell effect size", "How big and busy the spell effects are.", nil, { 0.50, 1.50, 0.05 } },
+    { "kit.enabled", "Class tools bar", "One-click buttons for your class's chores that only appear when needed: conjuring, healthstones, poisons, pets, armor, resurrecting... Right-click one to hide it for 15 minutes. /stealthui kit",
+        function() if ns.KitRefresh then ns.KitRefresh() end end },
+    { "buffs.enabled", "Buff helper", "A button on the tools bar that buffs whoever is missing yours, at the highest rank their level allows. /stealthui buffs",
+        function() if ns.KitRefresh then ns.KitRefresh() end end, nil, classes = { MAGE = true, PRIEST = true, DRUID = true, PALADIN = true } },
+    { "hud.vignette", "Dark screen edges in stealth", "The edges of the screen darken while you're stealthed (Stealth, Prowl or Shadowmeld)." },
+    { "hud.pickMarks", "Coins over unpicked humanoids", "While stealthed, a gold coin glints over humanoids you haven't pickpocketed.", only = "ROGUE" },
+
+    { "World" },
+    { "sparkles.hover", "Sparkles on objects", "Stars drift up when you point at a chest, quest object, herb, ore or other object on the ground. Never on players or NPCs." },
+    { "sparkles.npcs", "Glints over friendly NPCs", "Turns on friendly NPC nameplates and shows only a glint.",
+        function(value) ns.SetNPCGlints(value) end },
+    { "wisp.enabled", "Wisp over your contacts", "Friends, guildmates and people you often play with.", Refresh },
+    { "wisp.quietPlates", "Hide other friendly nameplates", "Only your contacts keep anything over their heads.", Refresh },
+
+    { "pvpSounds.enabled", "PvP sounds", "Your own sound files (in the addon's Sounds folder) on honorable kills and PvP deaths." },
+    { "pvpSounds.duels", "Duel sounds", "Winning a duel plays the kill sound; losing plays the death sound." },
+
+    { "wardrobe.greyOut", "Grey out protected items in bags", "Set pieces, and your gear while a set is on, look greyed out with a lock. They can't be sold." },
+    { "wardrobe.enabled", "Automatic gear swapping (Wardrobe)", "Travel, pickpocket and gathering sets swap on by themselves. Set them up with /stealthui wardrobe." },
+
+    { "Bags" },
+    { "bags.autoSort", "Keep bags in order", "Consumables at the top, gear in the middle, quest items and sellable grays at the bottom. Sorts when you open your bags, and after the broom." },
+    { "bags.openReagentBag", "B opens the reagent bag too", "Your Open All Bags key (B) also opens and closes your reagent bag, the same as clicking its bag slot. Needs the combined bag window." },
+
+    { "Loot & gold" },
+    { "toasts.enabled", "Loot pop-ups", "Loot and coins appear briefly beside your character." },
+    { "toasts.quietChat", "Keep loot out of chat", "Loot and coin lines are left out of the chat window." },
+    { "lure.enabled", "One-click lure button", "While a fishing pole is equipped, one click puts your best lure on it, with a timer." },
+    { "lockpick.enabled", "One-click lockpicking window", "When a lockbox is in your bags, one button picks it, then opens it.", only = "ROGUE" },
+    { "merchant.sellJunk", "Sell junk at vendors", "Gray items are sold when you open a vendor." },
+    { "merchant.repair", "Repair at vendors", "Gear is repaired when the vendor can." },
+    { "merchant.guildRepair", "Use guild bank for repairs", "When your guild allows it." },
+    { "auction.autoScan", "Scan the auction house on open", "A full price scan, at most once every 15 minutes." },
+    { "auction.tooltip", "Auction prices in tooltips", "Show the typical auction price on items." },
+
+    { "Sizes" }, -- tip: you can also hold Ctrl and scroll over any of these windows
+}
+for _, key in ipairs(ns.SEGMENT_ORDER) do
+    table.insert(OPTIONS, { "scales." .. key, ns.SEGMENT_LABELS[key],
+        "How big this window is. You can also hold Ctrl and scroll over it.",
+        function() ns.ApplySegmentScale(key, true) end, { 0.50, 2.00, 0.05 },
+        only = (key == "lockpick" or key == "ledger") and "ROGUE" or nil })
+end
+
+local function Resolve(path)
+    local tbl, key = ns.db, path
+    local parent, child = path:match("^(%w+)%.(%w+)$")
+    if parent then tbl, key = ns.db[parent], child end
+    return tbl, key
+end
+
+local function Lookup(tbl, key, path)
+    local parent, child = path:match("^(%w+)%.(%w+)$")
+    if parent then return ns.DEFAULTS[parent][child] end
+    return ns.DEFAULTS[key]
+end
+
+local category
+
+local function BuildSettings()
+    if not (Settings and Settings.RegisterVerticalLayoutCategory and Settings.RegisterAddOnSetting) then return end
+    local layout
+    category, layout = Settings.RegisterVerticalLayoutCategory("StealthCombatUI")
+    for _, opt in ipairs(OPTIONS) do
+        if (opt.only and opt.only ~= ns.CLASS) or (opt.classes and not opt.classes[ns.CLASS or ""]) then
+            -- another class's option: not shown
+        elseif #opt == 1 then
+            if CreateSettingsListSectionHeaderInitializer and layout then
+                local title = opt[1] == "CLASS" and ns.ClassName() or opt[1]
+                layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(title))
+            end
+        else
+            local path, label, tip, onChange, range = opt[1], opt[2], opt[3], opt[4], opt[5]
+            local tbl, key = Resolve(path)
+            local default = Lookup(tbl, key, path)
+            local setting = Settings.RegisterAddOnSetting(category, "SCUI_" .. path:gsub("%.", "_"),
+                key, tbl, type(default), label, default)
+            if range then
+                -- A slider; skipped quietly if this client's settings panel works differently.
+                pcall(function()
+                    local options = Settings.CreateSliderOptions(range[1], range[2], range[3])
+                    if options.SetLabelFormatter and MinimalSliderWithSteppersMixin then
+                        options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,
+                            function(v) return ("%d%%"):format(math.floor(v * 100 + 0.5)) end)
+                    end
+                    Settings.CreateSlider(category, setting, options, tip)
+                end)
+            else
+                Settings.CreateCheckbox(category, setting, tip)
+            end
+            if onChange and setting.SetValueChangedCallback then
+                setting:SetValueChangedCallback(function(_, value) onChange(value) end)
+            end
+        end
+    end
+    Settings.RegisterAddOnCategory(category)
+end
+
+local function OpenSettings()
+    if category and Settings.OpenToCategory then
+        Settings.OpenToCategory(category:GetID())
+    else
+        Print("Settings window unavailable; type /stealthui help for commands.")
+    end
+end
+
+ns.OnLoad(function()
+    local ok, err = pcall(BuildSettings)
+    if not ok then geterrorhandler()(err) end
+end)
+
+-- === COMMAND LIST =============================================================
+
+local function PrintHelp()
+    print("|cff66ccff=== StealthCombatUI — Commands ===|r")
+    local list = {}
+    for name, c in pairs(ns.commands) do table.insert(list, { name = name, c = c }) end
+    table.sort(list, function(a, b) return a.c.order < b.c.order end)
+    for _, e in ipairs(list) do
+        print("  |cffffd100/stealthui " .. e.name .. "|r — " .. e.c.help)
+    end
+    print("  |cffffd100/stealthui options|r — the settings window")
+    print("  |cffffd100/leave|r — leave your party or raid")
+    print("  |cffaaaaaaMinimap button: Left UI Lock · Right settings · " .. (ns.IsClass("ROGUE") and "Middle ledger · " or "")
+        .. "Shift wardrobe · Drag to move|r")
+end
+
+SLASH_STEALTHUI1 = "/stealthui"
+SlashCmdList["STEALTHUI"] = function(msg)
+    if not ns.db then return end
+    local cmd, rest = string.match(strtrim(msg or ""), "^(%S*)%s*(.-)$")
+    cmd = string.lower(cmd or "")
+    if cmd == "options" or cmd == "config" or cmd == "settings" then
+        OpenSettings()
+    elseif ns.commands[cmd] then
+        ns.commands[cmd].fn(rest)
+    else
+        PrintHelp()
+    end
+end
+
+SLASH_QUICKLEAVE1 = "/leave"
+SlashCmdList["QUICKLEAVE"] = function()
+    if C_PartyInfo and C_PartyInfo.LeaveParty then C_PartyInfo.LeaveParty()
+    elseif LeaveParty then LeaveParty() end
+end
+
+-- === MINIMAP BUTTON ===========================================================
+
+local btn = CreateFrame("Button", "StealthCombatUI_MinimapBtn", Minimap)
+btn:SetSize(31, 31)
+btn:SetFrameStrata("MEDIUM")
+btn:SetFrameLevel(8)
+btn:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
+btn:RegisterForDrag("LeftButton")
+btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+local border = btn:CreateTexture(nil, "OVERLAY")
+border:SetSize(53, 53)
+border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+border:SetPoint("TOPLEFT")
+
+local icon = btn:CreateTexture(nil, "BACKGROUND")
+icon:SetSize(20, 20)
+icon:SetPoint("CENTER")
+icon:SetTexture("Interface\\Icons\\Ability_Stealth")
+-- Your class's own icon (the stealth eye stays for rogues).
+local CLASS_ICON = {
+    MAGE = "Spell_Frost_IceStorm", WARLOCK = "Spell_Shadow_DeathCoil", PRIEST = "Spell_Holy_PowerWordShield",
+    DRUID = "Ability_Druid_Maul", SHAMAN = "Spell_Nature_BloodLust", PALADIN = "Spell_Holy_SealOfMight",
+    HUNTER = "INV_Weapon_Bow_07", WARRIOR = "INV_Sword_27",
+}
+ns.OnLoad(function()
+    local name = CLASS_ICON[ns.CLASS or ""]
+    if name then icon:SetTexture("Interface\\Icons\\" .. name) end
+end)
+icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+local function PlaceButton()
+    local rad = math.rad(ns.db and ns.db.mmAngle or 185)
+    -- Just outside the rim, whatever size the minimap is (Forever reskinned it).
+    local radius = (Minimap:GetWidth() or 140) / 2 + 10
+    btn:ClearAllPoints()
+    btn:SetPoint("CENTER", Minimap, "CENTER", math.cos(rad) * radius, math.sin(rad) * radius)
+end
+ns.OnLoad(PlaceButton)
+
+btn:SetScript("OnDragStart", function(self)
+    self:SetScript("OnUpdate", function()
+        local mx, my = Minimap:GetCenter()
+        local cx, cy = GetCursorPosition()
+        local scale = Minimap:GetEffectiveScale()
+        ns.db.mmAngle = math.deg(math.atan2(cy / scale - my, cx / scale - mx))
+        PlaceButton()
+    end)
+end)
+btn:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+
+btn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:AddLine("StealthCombatUI", 0.4, 0.8, 1.0)
+    GameTooltip:AddLine("Left-Click: UI Lock " .. (ns.db and ns.OnOff(ns.db.alwaysShow) or ""), 0.9, 0.9, 0.9)
+    GameTooltip:AddLine("Right-Click: Settings", 0.7, 0.85, 1.0)
+    if ns.IsClass("ROGUE") then GameTooltip:AddLine("Middle-Click: Shadow Ledger", 0.7, 0.85, 1.0) end
+    GameTooltip:AddLine("Shift-Click: Wardrobe (gear sets)", 0.7, 0.85, 1.0)
+    GameTooltip:AddLine("Hold " .. (ns.db and ns.db.peekKey or "ALT") .. ": peek at the whole UI", 0.7, 0.85, 1.0)
+    GameTooltip:AddLine("/stealthui for all commands", 0.6, 0.6, 0.6)
+    GameTooltip:Show()
+end)
+btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+btn:SetScript("OnClick", function(_, button)
+    if not ns.db then return end
+    if IsShiftKeyDown() then
+        ns.ToggleWardrobe()
+    elseif button == "RightButton" then
+        OpenSettings()
+    elseif button == "MiddleButton" and ns.IsClass("ROGUE") then
+        ns.ToggleLedger()
+    else
+        ns.commands.toggle.fn()
+    end
+end)

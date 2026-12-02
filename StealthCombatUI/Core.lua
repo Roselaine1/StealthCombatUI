@@ -1,0 +1,362 @@
+-- StealthCombatUI — Core
+-- The shared foundation every other file builds on: saved settings, small helpers,
+-- one event dispatcher, and the list of slash commands.
+--
+-- WHY SEVERAL FILES: Lua stops loading a file that has more than 200 local variables at
+-- its top level ("too many local variables (limit is 200)"). Each file here gets its own
+-- 200, and the files share what they need through one table, `ns`, which WoW hands to
+-- every file of the same addon (that's what `local addonName, ns = ...` receives).
+
+local addonName, ns = ...
+ns.name = addonName
+
+-- === CLASS ====================================================================
+-- One addon for every class: shared parts work for everyone, and the rogue-only parts
+-- (pickpocket coins, Shadow Ledger, lockpicking, the Pickpocket gear set) only appear on rogues.
+ns.CLASS = select(2, UnitClass("player"))
+function ns.IsClass(class) return ns.CLASS == class end
+function ns.ClassName()
+    local name = UnitClass("player")
+    return type(name) == "string" and name or "Class"
+end
+
+-- === SETTINGS =================================================================
+
+-- Every setting, with its default. On load, anything missing from your saved settings is
+-- filled in from here, so new options appear after an update and your choices are kept.
+ns.DEFAULTS = {
+    alwaysShow          = false,  -- "UI Lock": everything always visible
+    mmAngle             = 185,    -- minimap button position (degrees around the rim)
+    peekKey             = "ALT",  -- hold to see everything: ALT, CTRL, SHIFT or NONE
+    linger              = 4,      -- seconds the UI stays up after combat ends
+    meterLinger         = 12,     -- seconds damage meters stay up after combat
+    showOnEnemyTarget   = true,   -- show bars when you target something attackable
+    showWhenRecovering  = true,   -- show bars + player frame while health or mana isn't full
+    hideWhenMounted     = true,   -- mounted and out of combat: only hover or peek shows the UI
+    showMenusInTown     = true,   -- in a city or inn: micro menu and bags stay visible
+    autoDarnassian      = true,   -- Night Elves speak Darnassian when they log in
+    cursorTooltip       = true,   -- tooltips follow the mouse
+    chat = {
+        fade      = true,         -- chat fades out when nothing's happening
+        holdTime  = 15,           -- seconds chat stays up after a whisper/party/guild message
+    },
+    sparkles = {
+        hover        = true,      -- sparkles at the cursor over clickable things
+        npcs         = false,     -- twinkling glints over friendly NPCs
+        setNPCPlates = false,     -- true if WE turned friendly NPC nameplates on
+    },
+    hud = {
+        enabled  = true,          -- small health / energy / combo display under your character
+        point    = { "CENTER", 0, -150 },
+        vignette = true,          -- darkened screen edges while stealthed
+        pickMarks = true,         -- coin glints over humanoids you haven't pickpocketed (while stealthed)
+    },
+    toasts = {
+        enabled   = true,         -- loot and coin pop up briefly near your character
+        quietChat = true,         -- ...and those lines are left out of chat
+    },
+    wardrobe = {
+        enabled = true,           -- automatic gear swapping (sets are per character)
+        greyOut = true,           -- grey out (and lock) items in your bags that the Wardrobe protects
+    },
+    pvpSounds = {
+        enabled = true,           -- play your own sound files on honorable kills and PvP deaths
+        honor   = "honor.ogg",    -- file in the addon's Sounds folder
+        death   = "death.ogg",
+        duels   = true,           -- win a duel = kill sound, lose one = death sound
+        channel = "Master",
+    },
+    bags = {
+        autoSort = true,          -- keep bags in order: consumables, gear, other, space, quest, junk
+        openReagentBag = true,    -- B also opens the reagent bag
+    },
+    lure = {
+        enabled = true,           -- one-click lure button while a fishing pole is equipped
+    },
+    lockpick = {
+        enabled = true,           -- one-click lockpicking window when a lockbox is in your bags
+    },
+    merchant = {
+        sellJunk    = true,       -- sell gray items when you open a vendor
+        repair      = true,       -- repair gear at vendors that can
+        guildRepair = false,      -- pay for repairs from the guild bank when allowed
+    },
+    scales = {                    -- size of each window (0.5 - 2.0)
+        kit = 1, hud = 1, lure = 1, toasts = 1, wardrobe = 1, lockpick = 1, ledger = 1,
+    },
+    kit = {
+        enabled     = true,       -- the class tools bar (only shows when a tool has something to do)
+        waterTarget = 40,         -- mage: conjure water until you have this many
+        foodTarget  = 20,         -- mage: ...and food
+        poisonMH    = "instant",  -- rogue: poison for each weapon
+        poisonOH    = "instant",
+        off         = {},         -- [tool key] = true for tools you've turned off
+    },
+    buffs = {
+        enabled   = true,         -- buff helper on the tools bar (mage, priest, druid, paladin)
+        strangers = true,         -- also buff your target when they're not in your group
+        skip      = { ["Thorns"] = true, ["Shadow Protection"] = true }, -- buffs it doesn't hand out
+    },
+    spellFX = {
+        enabled = true,           -- action buttons light up in the spell's element when pressed
+        size    = 1.00,           -- 0.5 - 1.5: how big and busy the effects are
+    },
+    uiScale = {
+        enabled = false,          -- use our own UI scale (can go below the game's 64% minimum)
+        value   = 0.50,           -- 0.30 - 1.00
+    },
+    auction = {
+        autoScan = true,          -- full scan when you open the auction house (once per 15 min)
+        tooltip  = true,          -- show auction prices in item tooltips
+        lastScan = 0,             -- time of the last full scan REQUEST (the 15-minute limit is account-wide)
+        lastComplete = 0,         -- time the last scan actually FINISHED and saved prices
+        prices   = {},            -- [market key] = { [itemID] = { latest, seen, hist = { {day, price}, ... } } }
+    },
+    wisp = {
+        enabled       = true,
+        friends       = true,
+        guild         = true,
+        autoThreshold = 3,
+        quietPlates   = true,
+        model         = 10045,    -- 3D model display ID for the wisp; 0 = 2D orb
+        contacts      = {},
+        blocked       = {},
+    },
+}
+
+-- Per-character data (the gold ledger), kept separate so each character has its own.
+ns.CHAR_DEFAULTS = {
+    ledgerShown = false,
+    ledgerPoint = { "CENTER", 260, 80 },
+    lockpickPoint = { "CENTER", 260, -60 },
+    lurePoint = { "CENTER", 0, -230 },
+    kitPoint = { "CENTER", 0, -260 },
+    kitMemory = {},           -- your last armor, aura, demon, aspect, imbue
+    ledger = {
+        pick = { coins = 0, items = {}, picks = 0, loots = 0, activeTime = 0 },
+        box  = { coins = 0, items = {}, opened = 0 },
+    },
+}
+
+local function ApplyDefaults(target, defaults)
+    for k, v in pairs(defaults) do
+        if type(v) == "table" then
+            -- Empty default tables (contacts, prices, items...) hold data, not settings: only create them.
+            if type(target[k]) ~= "table" then target[k] = {} end
+            if next(v) ~= nil and #v == 0 then ApplyDefaults(target[k], v) end
+            if #v > 0 and #target[k] == 0 then -- list defaults like a saved position
+                for i, item in ipairs(v) do target[k][i] = item end
+            end
+        elseif target[k] == nil then
+            target[k] = v
+        end
+    end
+end
+ns.ApplyDefaults = ApplyDefaults
+
+-- Modules ask to be told once settings are loaded: ns.OnLoad(function(db, charDB) ... end)
+local loadCallbacks = {}
+function ns.OnLoad(fn) table.insert(loadCallbacks, fn) end
+
+-- === HELPERS ==================================================================
+
+function ns.Print(msg)
+    print("|cff66ccffStealthCombatUI:|r " .. msg)
+end
+
+function ns.OnOff(v) return v and "|cff55ff77ON|r" or "|cffff5555OFF|r" end
+
+function ns.IsSafeFrame(frame)
+    return frame and (not frame.IsForbidden or not frame:IsForbidden())
+end
+
+-- Only touch a frame's alpha when it actually needs to change.
+function ns.ApplyAlpha(frame, alpha)
+    if ns.IsSafeFrame(frame) and frame.GetAlpha and math.abs(frame:GetAlpha() - alpha) > 0.001 then
+        frame:SetAlpha(alpha)
+    end
+end
+
+-- SECRET VALUES. Forever runs on the modern (Midnight) client: in combat and in instances
+-- the game can hand addons "secret" values (names, health, casts...) that addon code may
+-- display but not compare, do maths on, or test with if/and/or. Check before touching.
+function ns.IsSecret(v)
+    return issecretvalue ~= nil and issecretvalue(v) == true
+end
+
+function ns.Plain(s)
+    return not ns.IsSecret(s) and type(s) == "string" and s ~= ""
+end
+
+-- Game settings (CVars): modern client keeps these under C_CVar.
+function ns.GetSetting(name)
+    if C_CVar and C_CVar.GetCVar then return C_CVar.GetCVar(name) end
+    return GetCVar and GetCVar(name)
+end
+function ns.ChangeSetting(name, value)
+    if C_CVar and C_CVar.SetCVar then return pcall(C_CVar.SetCVar, name, value) end
+    return pcall(SetCVar, name, value)
+end
+
+-- Money as text with coin icons, e.g. 1g 79s 3c.
+function ns.Money(copper)
+    copper = math.floor(copper or 0)
+    if GetMoneyString then return GetMoneyString(copper, true) end
+    local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+    return (g > 0 and (g .. "g ") or "") .. ((g > 0 or s > 0) and (s .. "s ") or "") .. c .. "c"
+end
+
+function ns.ItemIDFromLink(link)
+    return type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+end
+
+-- A cluster of twinkling stars on a frame. Used for NPC glints and pickpocket coins.
+function ns.CreateGlint(parent, color, size)
+    local glint = CreateFrame("Frame", nil, parent)
+    size = size or 26
+    glint:SetSize(size, size)
+    local stars = { { 0, 0, 0.7, 0 }, { -0.35, 0.25, 0.4, 0.35 }, { 0.3, -0.2, 0.35, 0.7 } }
+    for _, s in ipairs(stars) do
+        local star = glint:CreateTexture(nil, "ARTWORK")
+        star:SetTexture("Interface\\Cooldown\\star4")
+        star:SetBlendMode("ADD")
+        star:SetVertexColor(color[1], color[2], color[3])
+        star:SetSize(size * s[3], size * s[3])
+        star:SetPoint("CENTER", size * s[1], size * s[2])
+        star:SetAlpha(0)
+
+        local twinkle = star:CreateAnimationGroup()
+        twinkle:SetLooping("REPEAT")
+        local appear = twinkle:CreateAnimation("Alpha")
+        appear:SetFromAlpha(0); appear:SetToAlpha(1)
+        appear:SetDuration(0.4); appear:SetStartDelay(s[4]); appear:SetSmoothing("OUT"); appear:SetOrder(1)
+        local turn = twinkle:CreateAnimation("Rotation")
+        turn:SetDegrees(-90); turn:SetDuration(1.0); turn:SetStartDelay(s[4]); turn:SetOrder(1)
+        local vanish = twinkle:CreateAnimation("Alpha")
+        vanish:SetFromAlpha(1); vanish:SetToAlpha(0)
+        vanish:SetDuration(0.6); vanish:SetSmoothing("IN"); vanish:SetOrder(2)
+        local rest = twinkle:CreateAnimation("Alpha")
+        rest:SetFromAlpha(0); rest:SetToAlpha(0); rest:SetDuration(1.2); rest:SetOrder(3)
+        twinkle:Play()
+    end
+    return glint
+end
+
+-- === EVENTS ===================================================================
+-- One frame listens for everything; modules subscribe with ns.On(event, handler).
+-- A handler that errors is reported once and doesn't stop the others.
+
+local handlers = {}
+local eventFrame = CreateFrame("Frame")
+local reported = {}
+
+function ns.On(event, fn)
+    if not handlers[event] then
+        handlers[event] = {}
+        eventFrame:RegisterEvent(event)
+    end
+    table.insert(handlers[event], fn)
+end
+
+eventFrame:SetScript("OnEvent", function(_, event, ...)
+    if event ~= "ADDON_LOADED" and not ns.db then return end
+    for _, fn in ipairs(handlers[event]) do
+        local ok, err = pcall(fn, event, ...)
+        if not ok and not reported[err] then
+            reported[err] = true
+            geterrorhandler()(err)
+        end
+    end
+end)
+
+-- === SLASH COMMANDS ===========================================================
+-- Modules add their own: ns.Command("hud", handler, "help text", order)
+
+ns.commands = {}
+function ns.Command(name, fn, help, order)
+    ns.commands[name] = { fn = fn, help = help, order = order or 50 }
+end
+
+-- === SIZES ====================================================================
+-- Every window of the addon can be resized on its own: hold Ctrl and scroll over it, use the
+-- sliders in settings, or /stealthui size. Sizes are kept per window (account-wide);
+-- positions stay where they were.
+
+ns.SEGMENTS = {}
+ns.SEGMENT_LABELS = {
+    kit = "Class tools bar", hud = "Health / power HUD", lure = "Lure button", toasts = "Loot pop-ups",
+    wardrobe = "Wardrobe window", lockpick = "Lockpicking window", ledger = "Shadow Ledger",
+}
+ns.SEGMENT_ORDER = { "kit", "hud", "lure", "toasts", "wardrobe", "lockpick", "ledger" }
+local MIN_SIZE, MAX_SIZE = 0.5, 2.0
+
+local function SegmentScale(key) return (ns.db and ns.db.scales[key]) or 1 end
+ns.SegmentScale = SegmentScale
+
+-- keepPlace: the window was already showing at another size; keep it on the same spot.
+function ns.ApplySegmentScale(key, keepPlace)
+    local seg = ns.SEGMENTS[key]
+    if not seg or not ns.db then return end
+    local f = seg.frame
+    if InCombatLockdown() and f.IsProtected and f:IsProtected() then seg.pending = true return end
+    local new, old = SegmentScale(key), f:GetScale() or 1
+    if math.abs(new - old) < 0.001 then return end
+    local point, rel, relPoint, x, y = f:GetPoint()
+    f:SetScale(new)
+    if keepPlace and point and type(x) == "number" and type(y) == "number" then
+        x, y = x * old / new, y * old / new
+        f:ClearAllPoints()
+        f:SetPoint(point, rel, relPoint, x, y)
+        if seg.save then seg.save(point, x, y) end
+    end
+end
+
+function ns.SetSegmentScale(key, value)
+    value = math.floor(math.max(MIN_SIZE, math.min(MAX_SIZE, value)) * 20 + 0.5) / 20
+    ns.db.scales[key] = value
+    ns.ApplySegmentScale(key, true)
+    return value
+end
+
+-- Registers a window: save(point, x, y) stores its position after a resize.
+function ns.Scalable(frame, key, save)
+    ns.SEGMENTS[key] = { frame = frame, save = save }
+    if ns.db then ns.ApplySegmentScale(key, false) end
+    frame:SetScript("OnMouseWheel", function(self, delta)
+        if not IsControlKeyDown() or InCombatLockdown() then return end
+        local v = ns.SetSegmentScale(key, SegmentScale(key) + delta * 0.05)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(("%s: %d%%"):format(ns.SEGMENT_LABELS[key] or key, math.floor(v * 100 + 0.5)))
+        GameTooltip:Show()
+    end)
+end
+
+ns.On("MODIFIER_STATE_CHANGED", function()
+    if InCombatLockdown() then return end
+    local ctrl = IsControlKeyDown() and true or false -- the wheel only belongs to us while Ctrl is held
+    for _, seg in pairs(ns.SEGMENTS) do
+        if seg.frame.EnableMouseWheel then seg.frame:EnableMouseWheel(ctrl) end
+    end
+end)
+ns.On("PLAYER_REGEN_ENABLED", function()
+    for key, seg in pairs(ns.SEGMENTS) do
+        if seg.pending then seg.pending = false; ns.ApplySegmentScale(key, true) end
+    end
+end)
+
+-- === STARTUP ==================================================================
+
+ns.On("ADDON_LOADED", function(_, loaded)
+    if loaded ~= addonName then return end
+    StealthCombatUIDB = StealthCombatUIDB or {}
+    StealthCombatUICharDB = StealthCombatUICharDB or {}
+    ApplyDefaults(StealthCombatUIDB, ns.DEFAULTS)
+    ApplyDefaults(StealthCombatUICharDB, ns.CHAR_DEFAULTS)
+    ns.db, ns.charDB = StealthCombatUIDB, StealthCombatUICharDB
+    ns.CLASS = select(2, UnitClass("player")) or ns.CLASS
+    for key in pairs(ns.SEGMENTS) do ns.ApplySegmentScale(key, false) end
+    for _, fn in ipairs(loadCallbacks) do
+        local ok, err = pcall(fn, ns.db, ns.charDB)
+        if not ok then geterrorhandler()(err) end
+    end
+end)
