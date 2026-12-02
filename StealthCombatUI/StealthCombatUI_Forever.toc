@@ -24,8 +24,10 @@ Wardrobe.lua
 Bags.lua
 HUD.lua
 SliceDice.lua
+Cooldowns.lua
 SpellFX.lua
 Finisher.lua
+Interrupt.lua
 PortraitFX.lua
 Toasts.lua
 Warnings.lua

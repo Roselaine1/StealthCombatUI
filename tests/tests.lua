@@ -1161,7 +1161,80 @@ do
   fire("UNIT_POWER_FREQUENT", "player")
   ok(rawequal(g.value, SECRET), "secret combo points go straight to the bar (the game compares, not us)")
   UnitPower = oldPower
+
+  -- interrupt cue on a Kick button
+  do
+    C_Spell.GetSpellName = function(id) if id == 1766 then return "Kick" end if id == 2098 then return "Eviscerate" end return spellName(id) end
+    local kick = CreateFrame("CheckButton", "MultiBarBottomLeftButton2"); kick.action = 62
+    actionInfo[62] = { "spell", 1766 }
+    ns.FindSpellButtons()
+    ns.RebuildInterruptGlow()
+    local kg = ns.interruptGlows[kick]
+    ok(kg and kg.placed and not kg:IsShown(), "Kick gets a glow, hidden while nobody's casting")
+    local oldExists, oldCan, oldCast = UnitExists, UnitCanAttack, UnitCastingInfo
+    UnitExists = function(u) return u == "player" or u == "target" end
+    UnitCanAttack = function() return true end
+    UnitCastingInfo = function(u) if u == "target" then return "Shadow Bolt", nil, 136197, 0, 3000, false, 1, false end end
+    fire("UNIT_SPELLCAST_START", "target")
+    ok(kg:IsShown() and kg.pulse.playing, "the target casts something interruptible: Kick glows and pulses")
+    UnitCastingInfo = function(u) if u == "target" then return "Shadow Bolt", nil, 136197, 0, 3000, false, 1, true end end
+    fire("UNIT_SPELLCAST_NOT_INTERRUPTIBLE", "target")
+    ok(not kg:IsShown(), "a cast that can't be interrupted: no glow")
+    UnitCastingInfo = function(u) if u == "target" then return "Shadow Bolt", nil, 136197, 0, 3000, false, 1, SECRET end end
+    local fromBool
+    kg.SetAlphaFromBoolean = function(self, v, a, b) fromBool = { v, a, b } end
+    fire("UNIT_SPELLCAST_START", "target")
+    ok(kg:IsShown() and fromBool and rawequal(fromBool[1], SECRET) and fromBool[2] == 0 and fromBool[3] == 1,
+      "hidden 'can't be interrupted': the game decides whether the glow shows")
+    UnitCastingInfo = function() return nil end
+    fire("UNIT_SPELLCAST_STOP", "target")
+    ok(not kg:IsShown() and not kg.pulse.playing, "the cast ends: the glow goes")
+    UnitCanAttack = function() return false end
+    UnitCastingInfo = function(u) if u == "target" then return "Heal", nil, 1, 0, 3000, false, 1, false end end
+    fire("UNIT_SPELLCAST_START", "target")
+    ok(not kg:IsShown(), "a friendly target casting: nothing")
+    UnitExists, UnitCanAttack, UnitCastingInfo = oldExists, oldCan, oldCast
+  end
   C_Spell.GetSpellName = spellName
+
+  -- cooldown strip
+  do
+    local oldInfo, oldCd, oldKnown, oldCombat = C_Spell.GetSpellInfo, C_Spell.GetSpellCooldown, IsPlayerSpell, UnitAffectingCombat
+    local ids = { ["Kick"] = 1766, ["Vanish"] = 1856, ["Sprint"] = 2983, ["Evasion"] = 5277 }
+    C_Spell.GetSpellInfo = function(name) local id = ids[name]; if id then return { spellID = id, iconID = 100 + id } end end
+    IsPlayerSpell = function(id) return id == 1766 or id == 1856 or id == 2983 or oldKnown(id) end
+    local cds = {}
+    C_Spell.GetSpellCooldown = function(id) return cds[id] or { startTime = 0, duration = 0, isEnabled = true } end
+    fire("SPELLS_CHANGED"); runTimers()
+    local I = ns.cooldownIcons
+    local shownIcons = 0
+    for _, ic in ipairs(I) do if ic:IsShown() then shownIcons = shownIcons + 1 end end
+    ok(shownIcons == 3, "only the cooldowns you know (Kick, Vanish, Sprint; not Evasion): " .. shownIcons)
+    ok(not SCUI_Cooldowns:IsShown(), "out of combat with everything ready: hidden")
+    cds[1856] = { startTime = GetTime(), duration = 300, isEnabled = true }
+    fire("SPELL_UPDATE_COOLDOWN"); runTimers()
+    local vanish
+    for _, ic in ipairs(I) do if ic.spell == 1856 then vanish = ic end end
+    ok(SCUI_Cooldowns:IsShown() and vanish.longCD, "Vanish cooling down: the strip shows, with its sweep")
+    cds[1856] = nil
+    cds[1766] = { startTime = GetTime(), duration = 1.5, isEnabled = true }
+    fire("SPELL_UPDATE_COOLDOWN"); runTimers()
+    ok(not SCUI_Cooldowns:IsShown(), "only the global cooldown: no sweep, strip stays hidden")
+    local flashed = false
+    vanish.flashAnim.Play = function() flashed = true end
+    scripts[vanish.cd].OnCooldownDone(vanish.cd)
+    ok(flashed and not vanish.longCD, "Vanish ready again: a flash")
+    flashed = false
+    scripts[vanish.cd].OnCooldownDone(vanish.cd)
+    ok(not flashed, "no flash after a mere global cooldown")
+    UnitAffectingCombat = function() return true end
+    cds[1766] = { startTime = SECRET, duration = SECRET, isEnabled = true, isOnGCD = SECRET }
+    fire("SPELL_UPDATE_COOLDOWN"); runTimers()
+    ok(SCUI_Cooldowns:IsShown(), "in combat: the strip shows")
+    UnitAffectingCombat = oldCombat
+    C_Spell.GetSpellInfo, C_Spell.GetSpellCooldown, IsPlayerSpell = oldInfo, oldCd, oldKnown
+    fire("SPELLS_CHANGED"); runTimers()
+  end
 
   -- warnings
   local toasts = {}

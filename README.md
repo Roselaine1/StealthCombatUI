@@ -22,6 +22,8 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
 - **Restock.** A per-character list of anything to keep in your bags; vendors top it up when you open them, and whatever vendors don't sell goes on Artisan Ledger's shopping list (`/stealthui restock`).
 - **Farming tracker.** Any items, reputations (with cloth turn-in maths), gold and XP: per hour, goals and time left, with loot valued at Artisan Ledger's best price (`/stealthui farm`).
 - **Slice and Dice tracker.** A timer bar under your character that goes green, yellow, then red as Slice and Dice runs low (a red glow pulses under 3 seconds), sweeps with light when you refresh it, and flashes "Slice and Dice!" when it drops in a fight, with an optional sound. Works in combat even when the game hides aura timers (`/stealthui snd`).
+- **Interrupt cue.** Your interrupt (Kick, Pummel, Counterspell...) glows blue on your bars while the target casts something you can stop (`/stealthui interrupt`).
+- **Cooldown strip.** Your big cooldowns in a row under your character, with a dark sweep while they recharge and a flash when they're ready (`/stealthui cooldowns`).
 - **Rogue extras.** The Shadow Ledger (pickpocket and lockbox gold tracking) and one-click lockpicking. The poison button glows green while a weapon has no poison.
 - **Small extras.** Custom PvP kill and death sounds, loot pop-ups, and a UI scale below the game's 64% minimum.
 - **Window sizes.** Every window can be resized on its own: hold Ctrl and scroll over it, or use `/stealthui size`.
@@ -55,6 +57,7 @@ Just push to `main`. Any push that changes the addon publishes a new release by 
 |---|---|
 | `StealthCombatUI/` | The addon itself (what goes in AddOns) |
 | `tests/` | Offline tests: the addon runs against mocked game APIs |
+| `.github/workflows/tests.yml` | Runs all the tests on GitHub after every push: a red X next to a commit means don't pull it yet |
 | `tests/modules_smoke.py` | Loads the addon with each module off in turn (and all off) and checks for errors |
 | `tools/make_textures.py` | Draws the spell-effect particle textures |
 | `tools/preview_spell_fx.py` | Runs the real spell-effect code offline and renders a preview image |
