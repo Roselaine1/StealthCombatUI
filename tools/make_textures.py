@@ -160,3 +160,43 @@ save("uf_trim", line, 128, 16)
 # gloss: soft shine across the top half of a bar
 x, y = grid(16, 32)
 save("uf_gloss", sstep(-0.1, 0.9, y) * 0.55, 16, 32)
+
+# --- modern unit frame card ---
+def rrect_sdf(x, y, hw, hh, r):
+    qx, qy = np.abs(x) - (hw - r), np.abs(y) - (hh - r)
+    return np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - r
+
+# card: 300x84 rounded rectangle (drawn 512x144), lighter at the top
+CWp, CHp = 512, 144
+x, y = grid(CWp, CHp)
+px, py = x * CWp / 2, y * CHp / 2                     # pixels from the centre
+d = rrect_sdf(px, py, CWp / 2 - 2, CHp / 2 - 2, 26)
+fill = 1 - sstep(-1.5, 1.5, d)
+shade = 0.55 + 0.45 * (y + 1) / 2
+save_rgba("uf_card", np.where(fill > 0, shade, 0), fill, CWp, CHp)
+# card edge: a thin outline with a soft glow outside it
+edge = np.exp(-(d / 2.2) ** 2) + 0.45 * np.exp(-(np.maximum(d, 0) / 9) ** 2) * (d > 0)
+save("uf_card_edge", np.clip(edge, 0, 1), CWp, CHp)
+# rounded corner filler: everything outside a rounded square (paint it the card colour)
+x, y = grid(128, 128)
+d = rrect_sdf(x * 64, y * 64, 64, 64, 14)
+save("uf_corner", sstep(-1, 1, d), 128, 128)
+# portrait rim: rounded-square outline
+save("uf_rim", np.exp(-(rrect_sdf(x * 64, y * 64, 61, 61, 13) / 1.8) ** 2), 128, 128)
+# level pill
+x, y = grid(64, 32)
+d = rrect_sdf(x * 32, y * 16, 31, 15, 15)
+save_rgba("uf_pill", np.where(d < -2.5, 0.16, 0.9), 1 - sstep(-1, 1, d), 64, 32)
+# sheen: a soft diagonal band of light
+x, y = grid(128, 128)
+save("uf_sheen", np.exp(-(((x - y) / np.sqrt(2)) / 0.18) ** 2) * (1 - sstep(0.7, 1.0, np.maximum(np.abs(x), np.abs(y)))), 128, 128)
+# bar: smooth fill with a highlight along the top
+x, y = grid(64, 16)
+save_rgba("uf_bar", 0.72 + 0.28 * sstep(-0.2, 0.9, y) - 0.12 * sstep(-0.3, -1.0, y), np.ones_like(x), 64, 16)
+print("unit frame textures ok")
+# card glow: soft light outside the card's edge (canvas has room around the card)
+GWp, GHp = 560, 192
+x, y = grid(GWp, GHp)
+d = rrect_sdf(x * GWp / 2, y * GHp / 2, CWp / 2 - 2, CHp / 2 - 2, 26)
+save("uf_card_glow", np.exp(-(np.maximum(d, 0) / 9) ** 2) * (d > -3) * (1 - sstep(-3, 0, -d) * 0), GWp, GHp)
+print("card glow ok")

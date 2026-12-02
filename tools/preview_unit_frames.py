@@ -87,42 +87,50 @@ def rect(base, x, y, w, h, col, a=1.0):
     reg = base[int(y * S):int((y + h) * S), int(x * S):int((x + w) * S)]
     reg[:] = reg * (1 - a) + np.array(col) * a
 
-FW, FH = 260, 92
+FW, FH = 330, 112
+CW, CH, P, PAD = 300, 84, 70, 7
 def frame(cls):
     effect, border, glow, ccol, name = THEMES[cls]
     base = np.zeros((FH * S, FW * S, 3), np.float32)
     base[:] = np.array([0.10, 0.11, 0.09])  # world behind
-    px, py = 14, 14; P = 64
+    cx0, cy0 = 15, 14                       # card top-left
+    ccx, ccy = cx0 + CW / 2, cy0 + CH / 2
+    blit(base, "uf_card_glow", ccx, ccy, CW + 28, CH + 28, glow, 0.5)
+    blit(base, "uf_card", ccx, ccy, CW, CH, (0.07, 0.07, 0.09), 0.93, 0, "BLEND")
+    blit(base, "uf_card", ccx, ccy, CW, CH, glow, 0.10)
+    blit(base, "uf_card_edge", ccx, ccy, CW, CH, border, 0.8)
+    # portrait
+    px, py = cx0 + PAD, cy0 + (CH - P) / 2
     pcx, pcy = px + P / 2, py + P / 2
-    # portrait background gradient + a stand-in head
-    for i in range(int(P - 6)):
-        k = i / (P - 6)
-        rect(base, px + 3, py + 3 + i, P - 6, 1, tuple(g * (0.28 - 0.2 * k) for g in glow))
     blit(base, "glow", pcx, pcy, P * 1.9, P * 1.9, glow, 0.45)
+    for i in range(int(P)):
+        k = i / P
+        rect(base, px, py + i, P, 1, tuple(g * (0.3 - 0.22 * k) for g in glow))
     if effect == "arcane":
         blit(base, "rune", pcx, pcy, P * 1.5, P * 1.5, glow, 0.6, 0.4)
     if effect == "holy":
         for i in range(6):
             ang = 0.3 + i / 6 * 2 * math.pi; ln = P * 0.95
             blit(base, "ray", pcx + math.cos(ang) * ln / 2, pcy - math.sin(ang) * ln / 2, P * 0.3, ln, glow, 0.45, ang - math.pi / 2)
-    blit(base, "glow", pcx, pcy + 6, 44, 48, (0.55, 0.5, 0.45), 0.9, 0, "BLEND")
-    blit(base, "glow", pcx, pcy - 6, 30, 30, (0.75, 0.65, 0.6), 1.0, 0, "BLEND")
-    # border, badge
-    blit(base, "uf_border", pcx, pcy, P + 4, P + 4, border, 1.0, 0, "BLEND")
-    # panel
-    qx = px + P + 4
-    rect(base, qx, py + 2, 170, 60, (0.03, 0.03, 0.05), 0.78)
-    blit(base, "uf_trim", qx + 85, py + 2, 170, 6, ccol, 1.0)
-    blit(base, "uf_trim", qx + 85, py + 62, 170, 6, border, 1.0)
-    rect(base, qx + 4, py + 23, 162, 18, (0.18, 0.75, 0.22))
-    rect(base, qx + 4, py + 44, 162, 12, (0.0, 0.55, 1.0) if cls in ("MAGE", "WARLOCK", "PRIEST", "PALADIN", "DRUID", "SHAMAN", "HUNTER")
-         else ((1, 0.85, 0.2) if cls == "ROGUE" else (0.8, 0.15, 0.1)))
-    blit(base, "uf_gloss", qx + 85, py + 32, 162, 18, (1, 1, 1), 0.35)
-    blit(base, "uf_gloss", qx + 85, py + 50, 162, 12, (1, 1, 1), 0.35)
-    # particles (in combat), from the real effect code
+    blit(base, "glow", pcx, pcy + 8, 50, 54, (0.55, 0.5, 0.45), 0.9, 0, "BLEND")
+    blit(base, "glow", pcx, pcy - 6, 34, 34, (0.75, 0.65, 0.6), 1.0, 0, "BLEND")
+    blit(base, "uf_corner", pcx, pcy, P, P, (0.07, 0.07, 0.09), 1.0, 0, "BLEND")
+    blit(base, "uf_rim", pcx, pcy, P, P, border, 1.0)
+    # content
+    qx = px + P + 10; qw = CW - (PAD + P + 10) - (PAD + 4)
+    rect(base, qx, cy0 + 30, qw, 20, (0.0, 0.0, 0.0), 0.55)
+    blit(base, "uf_bar", qx + qw / 2, cy0 + 40, qw, 20, (0.18, 0.78, 0.30), 1.0, 0, "BLEND")
+    pc = (1, 0.85, 0.2) if cls == "ROGUE" else ((0.8, 0.15, 0.1) if cls == "WARRIOR" else (0.0, 0.55, 1.0))
+    blit(base, "uf_bar", qx + qw / 2, cy0 + 59.5, qw, 11, pc, 1.0, 0, "BLEND")
+    blit(base, "uf_pill", qx + qw - 17, cy0 + 16.5, 34, 17, border, 1.0, 0, "BLEND")
+    # the travelling edge light and a sheen
+    t = 0.18 + 0.1 * len(cls) % 1
+    import random
+    ex, ey = cx0 + CW * 0.62, cy0 + 3
+    blit(base, "glow", ex, ey, 34, 34, glow, 1.0)
+    blit(base, "glow", ex, ey, 14, 14, (1, 1, 1), 0.8)
     for p in run(ns, effect, lua.table(*glow), 2.0).values():
         blit(base, p["tex"], pcx + p["x"], pcy - p["y"], p["w"], p["h"], (p["r"], p["g"], p["b"]), p["a"], p["rot"], p["blend"])
-    blit(base, "uf_badge", px + 4, py + P - 4, 26, 26, border, 1.0, 0, "BLEND")
     img = Image.fromarray((base * 255).astype("uint8"))
     d = ImageDraw.Draw(img)
     try:
@@ -131,10 +139,10 @@ def frame(cls):
     except Exception:
         f1 = f2 = None
     c255 = tuple(int(c * 255) for c in ccol)
-    d.text(((qx + 85) * S, (py + 12) * S), name, fill=c255, anchor="mm", font=f1)
-    d.text(((qx + 85) * S, (py + 32) * S), "4,708 / 4,708", fill=(255, 255, 255), anchor="mm", font=f2)
-    d.text(((qx + 85) * S, (py + 50) * S), "110 / 110" if cls in ("ROGUE", "WARRIOR") else "3,240 / 3,240", fill=(255, 255, 255), anchor="mm", font=f2)
-    d.text(((px + 4) * S, (py + P - 4) * S), "60", fill=(255, 210, 0), anchor="mm", font=f2)
+    d.text((qx * S, (cy0 + 16) * S), name, fill=c255, anchor="lm", font=f1)
+    d.text(((qx + qw - 17) * S, (cy0 + 16.5) * S), "60", fill=(255, 210, 0), anchor="mm", font=f2)
+    d.text(((qx + qw / 2) * S, (cy0 + 40) * S), "4,708 / 4,708", fill=(255, 255, 255), anchor="mm", font=f2)
+    d.text(((qx + qw / 2) * S, (cy0 + 59.5) * S), "110 / 110" if cls in ("ROGUE", "WARRIOR") else "3,240 / 3,240", fill=(255, 255, 255), anchor="mm", font=f2)
     return img
 
 order = ["ROGUE", "MAGE", "WARLOCK", "PRIEST", "PALADIN", "DRUID", "SHAMAN", "HUNTER", "WARRIOR"]

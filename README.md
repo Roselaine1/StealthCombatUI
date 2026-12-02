@@ -6,7 +6,7 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
 
 - **Hides the interface until you need it.** Bars, frames, chat, buffs and the tracker fade out and come back in combat, when you target an enemy, or while you hold Alt.
 - **Cursor tooltip and world sparkles.** The tooltip follows your mouse, and sparkles appear on clickable objects such as chests and quest items.
-- **Unit frames.** Player, target and target-of-target frames with 3D portraits and a class-themed look: each class has its own living effect around the portrait (shadow smoke, arcane rune, fel flames, holy rays, radiance, leaves, lightning, wilds, embers) that flares up in combat. NPC targets are coloured by hostility, gold for elites, silver for rares.
+- **Unit frames.** Player, target and target-of-target frames beside the middle of the screen, in a modern card style with 3D portraits and a class-themed look (an edge light that travels around the card, a sheen, a glow): each class has its own living effect around the portrait (shadow smoke, arcane rune, fel flames, holy rays, radiance, leaves, lightning, wilds, embers) that flares up in combat. NPC targets are coloured by hostility, gold for elites, silver for rares.
 - **HUD.** A slim health and power display under your character, with combo points for rogues and druids and darkened screen edges while stealthed.
 - **Glowing spell presses.** Action buttons light up in the spell's element (fire, frost, arcane, shadow, holy, nature, lightning or physical).
 - **Class tools bar.** One-click buttons that only appear when there's something to do:

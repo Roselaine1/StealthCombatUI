@@ -1157,6 +1157,16 @@ do
   ok(P.attrs.unit == "player" and P.attrs["*type1"] == "target" and P.attrs["*type2"] == "togglemenu", "click to target, right-click menu")
   ok(unitWatched[T] and unitWatched[TT], "target frames show and hide with the target (secure unit watch)")
   ok(ns.UnitFramesActive(), "unit frames active")
+  ok(db.unitFrames.player[1] == "CENTER" and db.unitFrames.player[2] < 0 and db.unitFrames.target[2] > 0, "frames sit either side of the middle")
+  local px, py = ns.UnitFrameEdgePath(0)
+  local smooth, inside = true, true
+  for i = 1, 400 do
+    local x, y = ns.UnitFrameEdgePath(i / 400)
+    if math.abs(x - px) + math.abs(y - py) > 4 then smooth = false end
+    if math.abs(x) > 150 or math.abs(y) > 42 then inside = false end
+    px, py = x, y
+  end
+  ok(smooth and inside, "the edge light travels smoothly around the card")
   -- player: rogue theme, smoke, numbers
   ok(P.effect == ns.UF_EFFECTS.smoke, "rogue portrait: shadow smoke")
   ok(P.health.text.text == "50 / 100", "health numbers: " .. tostring(P.health.text.text))

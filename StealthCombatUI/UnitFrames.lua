@@ -1,6 +1,6 @@
 -- StealthCombatUI — Unit frames
--- Player, target and target-of-target frames in the classic layout (portrait, level medallion,
--- name, health and power with numbers), with:
+-- Player, target and target-of-target frames in a modern card layout (rounded portrait, level
+-- pill, name, health and power with numbers), beside the middle of the screen like retail, with:
 --   * a 3D portrait (a flat one when the unit is too far away to draw)
 --   * a class theme: border colour and a living effect around the portrait. Rogues trail
 --     shadow smoke, mages a turning arcane rune, warlocks fel flames, priests holy rays,
@@ -20,9 +20,7 @@
 local _, ns = ...
 
 local TEX = "Interface\\AddOns\\StealthCombatUI\\Textures\\"
-local PORTRAIT = 64
-local PANEL_W, PANEL_H = 170, 60
-local W, H = PORTRAIT + 8 + PANEL_W, PORTRAIT + 8
+local PORTRAIT = 70
 local PI2 = math.pi * 2
 
 local function rand(a, b) return a + math.random() * (b - a) end
@@ -157,21 +155,23 @@ local EFFECTS = {
 ns.UF_EFFECTS = EFFECTS
 
 -- === BUILDING A FRAME =========================================================
+-- A modern card: a dark rounded panel with the 3D portrait in a rounded square at one end,
+-- name and a level pill on top, health and power bars below. Around it, in your class
+-- colour: a softly pulsing edge, a light that travels around the card, and a sheen that
+-- sweeps across it now and then. The portrait has the class effect (smoke, runes...).
+
+local CW, CH = 300, 84
+local PAD = 7
 
 local function Bar(parent, height, r, g, b)
     local bar = CreateFrame("StatusBar", nil, parent)
-    bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    bar:SetStatusBarTexture(TEX .. "uf_bar")
     bar:SetStatusBarColor(r, g, b)
     bar:SetHeight(height)
     bar:SetMinMaxValues(0, 1)
     local bg = bar:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetColorTexture(0, 0, 0, 0.6)
-    local gloss = bar:CreateTexture(nil, "OVERLAY", nil, 1)
-    gloss:SetAllPoints()
-    gloss:SetTexture(TEX .. "uf_gloss")
-    gloss:SetBlendMode("ADD")
-    gloss:SetAlpha(0.35)
+    bg:SetColorTexture(0, 0, 0, 0.55)
     bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     bar.text:SetPoint("CENTER", 0, 0)
     bar.text:SetShadowOffset(1, -1)
@@ -187,10 +187,16 @@ local function OnEnter(self)
     GameTooltip:Show()
 end
 
-local function Build(key, unit, mirrored, small)
+local function Tex(parent, layer, name, sub)
+    local t = parent:CreateTexture(nil, layer, nil, sub)
+    if name then t:SetTexture(TEX .. name) end
+    return t
+end
+
+local function Build(key, unit, mirrored)
     local f = CreateFrame("Button", "SCUI_" .. key .. "Frame", UIParent, "SecureUnitButtonTemplate")
     f.key, f.unit, f.mirrored = key, unit, mirrored
-    f:SetSize(W, H)
+    f:SetSize(CW, CH)
     f:SetFrameStrata("LOW")
     f:SetAttribute("unit", unit)
     f:SetAttribute("*type1", "target")
@@ -208,36 +214,71 @@ local function Build(key, unit, mirrored, small)
         ns.db.unitFrames[key:lower()] = { point, x, y }
     end)
 
+    -- the card
+    f.card = Tex(f, "BACKGROUND", "uf_card")
+    f.card:SetAllPoints()
+    f.card:SetVertexColor(0.07, 0.07, 0.09)
+    f.card:SetAlpha(0.93)
+    f.tint = Tex(f, "BACKGROUND", "uf_card", 1) -- a whisper of class colour
+    f.tint:SetAllPoints()
+    f.tint:SetBlendMode("ADD")
+    f.tint:SetAlpha(0.10)
+
+    -- light along the edge, and the sheen (clipped to the card)
+    local deco = CreateFrame("Frame", nil, f)
+    deco:SetAllPoints()
+    deco:SetFrameLevel(f:GetFrameLevel() + 1)
+    f.glowOut = Tex(f, "BACKGROUND", "uf_card_glow", -1) -- soft light spilling past the edge
+    f.glowOut:SetPoint("TOPLEFT", -14, 14)
+    f.glowOut:SetPoint("BOTTOMRIGHT", 14, -14)
+    f.glowOut:SetBlendMode("ADD")
+    f.edge = Tex(deco, "ARTWORK", "uf_card_edge")
+    f.edge:SetAllPoints()
+    f.edge:SetBlendMode("ADD")
+    f.comet = Tex(deco, "OVERLAY", "glow")
+    f.comet:SetSize(34, 34)
+    f.comet:SetBlendMode("ADD")
+    f.comet2 = Tex(deco, "OVERLAY", "glow")
+    f.comet2:SetSize(14, 14)
+    f.comet2:SetBlendMode("ADD")
+    local clip = CreateFrame("Frame", nil, f)
+    clip:SetPoint("TOPLEFT", 4, -4)
+    clip:SetPoint("BOTTOMRIGHT", -4, 4)
+    clip:SetFrameLevel(f:GetFrameLevel() + 1)
+    if clip.SetClipsChildren then clip:SetClipsChildren(true) end
+    f.sheen = Tex(clip, "ARTWORK", "uf_sheen")
+    f.sheen:SetSize(CH * 1.6, CH * 1.6)
+    f.sheen:SetBlendMode("ADD")
+    f.sheen:SetAlpha(0)
+    f.clip = clip
+
     -- portrait box
     local pb = CreateFrame("Frame", nil, f)
     pb:SetSize(PORTRAIT, PORTRAIT)
-    pb:SetPoint(mirrored and "TOPRIGHT" or "TOPLEFT", mirrored and -4 or 4, -4)
+    pb:SetPoint(mirrored and "RIGHT" or "LEFT", mirrored and -PAD or PAD, 0)
+    pb:SetFrameLevel(f:GetFrameLevel() + 2)
     f.pbox = pb
-    f.pbg = pb:CreateTexture(nil, "BACKGROUND")
-    f.pbg:SetPoint("TOPLEFT", 3, -3)
-    f.pbg:SetPoint("BOTTOMRIGHT", -3, 3)
+    f.pbg = Tex(pb, "BACKGROUND")
+    f.pbg:SetAllPoints()
     f.pbg:SetColorTexture(1, 1, 1, 1)
 
-    -- behind the portrait: the arcane rune / holy rays
+    -- behind the portrait: halo, arcane rune, holy rays
     f.back = CreateFrame("Frame", nil, pb)
     f.back:SetAllPoints()
     f.back:SetFrameLevel(pb:GetFrameLevel() + 1)
-    -- a soft halo in the theme's colour, glowing past the border
-    f.halo = f.back:CreateTexture(nil, "BACKGROUND")
+    f.halo = Tex(f.back, "BACKGROUND", "glow")
     f.halo:SetPoint("CENTER")
     f.halo:SetSize(PORTRAIT * 1.9, PORTRAIT * 1.9)
-    f.halo:SetTexture(TEX .. "glow")
     f.halo:SetBlendMode("ADD")
     f.halo:SetAlpha(0)
-    f.aura = f.back:CreateTexture(nil, "ARTWORK")
+    f.aura = Tex(f.back, "ARTWORK")
     f.aura:SetPoint("CENTER")
     f.aura:SetSize(PORTRAIT * 1.5, PORTRAIT * 1.5)
     f.aura:SetBlendMode("ADD")
     f.aura:SetAlpha(0)
     f.rays = {}
     for i = 1, 6 do
-        local r = f.back:CreateTexture(nil, "ARTWORK")
-        r:SetTexture(TEX .. "ray")
+        local r = Tex(f.back, "ARTWORK", "ray")
         r:SetBlendMode("ADD")
         r:SetSize(PORTRAIT * 0.3, PORTRAIT * 0.95)
         r:SetAlpha(0)
@@ -246,37 +287,35 @@ local function Build(key, unit, mirrored, small)
 
     -- the 3D portrait, with a flat one for units too far away to draw
     f.model = CreateFrame("PlayerModel", nil, pb)
-    f.model:SetPoint("TOPLEFT", 4, -4)
-    f.model:SetPoint("BOTTOMRIGHT", -4, 4)
+    f.model:SetAllPoints()
     f.model:SetFrameLevel(pb:GetFrameLevel() + 2)
-    f.flat = pb:CreateTexture(nil, "ARTWORK")
-    f.flat:SetPoint("TOPLEFT", 4, -4)
-    f.flat:SetPoint("BOTTOMRIGHT", -4, 4)
+    f.flat = Tex(pb, "ARTWORK")
+    f.flat:SetAllPoints()
     f.flat:SetTexCoord(0.12, 0.88, 0.12, 0.88)
     f.flat:Hide()
 
-    -- border, combat glow, dead shade
+    -- rounded corners (painted card colour), rim, combat glow, dead shade
     local top = CreateFrame("Frame", nil, pb)
     top:SetAllPoints()
     top:SetFrameLevel(pb:GetFrameLevel() + 4)
-    f.shade = top:CreateTexture(nil, "BACKGROUND")
-    f.shade:SetPoint("TOPLEFT", 4, -4)
-    f.shade:SetPoint("BOTTOMRIGHT", -4, 4)
+    f.shade = Tex(top, "BACKGROUND")
+    f.shade:SetAllPoints()
     f.shade:SetColorTexture(0, 0, 0, 0.6)
     f.shade:Hide()
-    f.border = top:CreateTexture(nil, "ARTWORK")
-    f.border:SetPoint("TOPLEFT", -2, 2)
-    f.border:SetPoint("BOTTOMRIGHT", 2, -2)
-    f.border:SetTexture(TEX .. "uf_border")
-    f.combat = top:CreateTexture(nil, "OVERLAY")
+    f.corners = Tex(top, "BORDER", "uf_corner")
+    f.corners:SetAllPoints()
+    f.corners:SetVertexColor(0.07, 0.07, 0.09)
+    f.border = Tex(top, "ARTWORK", "uf_rim")
+    f.border:SetAllPoints()
+    f.border:SetBlendMode("ADD")
+    f.combat = Tex(top, "OVERLAY", "frame")
     f.combat:SetPoint("CENTER")
     f.combat:SetSize(PORTRAIT * 1.5, PORTRAIT * 1.5)
-    f.combat:SetTexture(TEX .. "frame")
     f.combat:SetBlendMode("ADD")
     f.combat:SetVertexColor(1, 0.2, 0.15)
     f.combat:SetAlpha(0)
 
-    -- particles in front
+    -- particles around the portrait
     local fx = CreateFrame("Frame", nil, f)
     fx:SetPoint("CENTER", pb, "CENTER")
     fx:SetSize(PORTRAIT, PORTRAIT)
@@ -285,50 +324,37 @@ local function Build(key, unit, mirrored, small)
     fx.style = { color = { 1, 1, 1 } }
     f.fx = fx
 
-    -- level medallion
-    local badge = CreateFrame("Frame", nil, f)
-    badge:SetSize(26, 26)
-    badge:SetPoint("CENTER", pb, mirrored and "BOTTOMRIGHT" or "BOTTOMLEFT", mirrored and -4 or 4, 4)
-    badge:SetFrameLevel(pb:GetFrameLevel() + 8)
-    f.badgeTex = badge:CreateTexture(nil, "ARTWORK")
+    -- text and bars
+    local content = CreateFrame("Frame", nil, f)
+    content:SetPoint("TOPLEFT", mirrored and PAD + 4 or PAD + PORTRAIT + 10, -8)
+    content:SetPoint("BOTTOMRIGHT", mirrored and -(PAD + PORTRAIT + 10) or -(PAD + 4), 8)
+    content:SetFrameLevel(f:GetFrameLevel() + 3)
+    f.panel = content
+
+    local pill = CreateFrame("Frame", nil, content)
+    pill:SetSize(34, 17)
+    pill:SetPoint(mirrored and "TOPLEFT" or "TOPRIGHT", 0, 0)
+    f.badgeTex = Tex(pill, "ARTWORK", "uf_pill")
     f.badgeTex:SetAllPoints()
-    f.badgeTex:SetTexture(TEX .. "uf_badge")
-    f.level = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.level = pill:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     f.level:SetPoint("CENTER", 0, 0)
 
-    -- panel: name, health, power
-    local panel = CreateFrame("Frame", nil, f)
-    panel:SetSize(PANEL_W, PANEL_H)
-    panel:SetPoint(mirrored and "TOPRIGHT" or "TOPLEFT", pb, mirrored and "TOPLEFT" or "TOPRIGHT", mirrored and -4 or 4, -2)
-    f.panel = panel
-    local bg = panel:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.03, 0.03, 0.05, 0.78)
-    f.trimTop = panel:CreateTexture(nil, "BORDER")
-    f.trimTop:SetTexture(TEX .. "uf_trim")
-    f.trimTop:SetBlendMode("ADD")
-    f.trimTop:SetPoint("BOTTOMLEFT", panel, "TOPLEFT", 0, -3)
-    f.trimTop:SetPoint("BOTTOMRIGHT", panel, "TOPRIGHT", 0, -3)
-    f.trimTop:SetHeight(6)
-    f.trimBottom = panel:CreateTexture(nil, "BORDER")
-    f.trimBottom:SetTexture(TEX .. "uf_trim")
-    f.trimBottom:SetBlendMode("ADD")
-    f.trimBottom:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", 0, 3)
-    f.trimBottom:SetPoint("TOPRIGHT", panel, "BOTTOMRIGHT", 0, 3)
-    f.trimBottom:SetHeight(6)
-
-    f.name = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.name:SetPoint("TOP", 0, -4)
-    f.name:SetWidth(PANEL_W - 12)
+    f.name = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.name:SetPoint(mirrored and "TOPRIGHT" or "TOPLEFT", 0, -1)
+    f.name:SetPoint(mirrored and "LEFT" or "RIGHT", pill, mirrored and "RIGHT" or "LEFT", mirrored and 6 or -6, 0)
+    f.name:SetJustifyH(mirrored and "RIGHT" or "LEFT")
     f.name:SetWordWrap(false)
-    f.tag = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    f.tag:SetPoint(mirrored and "TOPLEFT" or "TOPRIGHT", mirrored and 4 or -4, -5)
-    f.health = Bar(panel, 18, 0.18, 0.75, 0.22)
-    f.health:SetPoint("TOPLEFT", 4, -21)
-    f.health:SetPoint("TOPRIGHT", -4, -21)
-    f.power = Bar(panel, 12, 1, 0.85, 0.2)
-    f.power:SetPoint("TOPLEFT", f.health, "BOTTOMLEFT", 0, -3)
-    f.power:SetPoint("TOPRIGHT", f.health, "BOTTOMRIGHT", 0, -3)
+    f.tag = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.tag:SetPoint(mirrored and "TOPLEFT" or "TOPRIGHT", pill, mirrored and "BOTTOMLEFT" or "BOTTOMRIGHT", 0, -1)
+    f.tag:SetJustifyH(mirrored and "LEFT" or "RIGHT")
+
+    f.health = Bar(content, 20, 0.18, 0.78, 0.30)
+    f.health:SetPoint("TOPLEFT", 0, -22)
+    f.health:SetPoint("TOPRIGHT", 0, -22)
+    f.power = Bar(content, 11, 1, 0.85, 0.2)
+    f.power:SetPoint("TOPLEFT", f.health, "BOTTOMLEFT", 0, -4)
+    f.power:SetPoint("TOPRIGHT", f.health, "BOTTOMRIGHT", 0, -4)
+    f.power.text:SetFontObject("GameFontHighlightSmall")
 
     frames[key] = f
     return f
@@ -337,24 +363,25 @@ end
 local function BuildSmall(key, unit, parent)
     local f = CreateFrame("Button", "SCUI_" .. key .. "Frame", parent, "SecureUnitButtonTemplate")
     f.key, f.unit, f.small = key, unit, true
-    f:SetSize(120, 24)
+    f:SetSize(150, 28)
     f:SetAttribute("unit", unit)
     f:SetAttribute("*type1", "target")
     f:SetAttribute("*type2", "togglemenu")
     f:RegisterForClicks("AnyUp")
     f:SetScript("OnEnter", OnEnter)
     f:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    local bg = f:CreateTexture(nil, "BACKGROUND")
+    local bg = Tex(f, "BACKGROUND", "uf_card")
     bg:SetAllPoints()
-    bg:SetColorTexture(0.03, 0.03, 0.05, 0.75)
+    bg:SetVertexColor(0.07, 0.07, 0.09)
+    bg:SetAlpha(0.9)
     f.name = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.name:SetPoint("TOPLEFT", 4, -2)
-    f.name:SetPoint("TOPRIGHT", -4, -2)
+    f.name:SetPoint("TOPLEFT", 8, -3)
+    f.name:SetPoint("TOPRIGHT", -8, -3)
     f.name:SetJustifyH("LEFT")
     f.name:SetWordWrap(false)
-    f.health = Bar(f, 6, 0.18, 0.75, 0.22)
-    f.health:SetPoint("BOTTOMLEFT", 3, 3)
-    f.health:SetPoint("BOTTOMRIGHT", -3, 3)
+    f.health = Bar(f, 6, 0.18, 0.78, 0.30)
+    f.health:SetPoint("BOTTOMLEFT", 8, 5)
+    f.health:SetPoint("BOTTOMRIGHT", -8, 5)
     f.health.text:Hide()
     frames[key] = f
     return f
@@ -404,10 +431,14 @@ local function ApplyTheme(f, theme, nameColor)
     local b, g = theme.border, theme.glow
     f.border:SetVertexColor(b[1], b[2], b[3])
     f.badgeTex:SetVertexColor(b[1], b[2], b[3])
+    f.edge:SetVertexColor(b[1], b[2], b[3])
+    f.glowOut:SetVertexColor(g[1], g[2], g[3])
+    f.tint:SetVertexColor(g[1], g[2], g[3])
+    f.comet:SetVertexColor(g[1], g[2], g[3])
+    f.comet2:SetVertexColor(1, 1, 1)
+    f.sheen:SetVertexColor(g[1] * 0.6 + 0.4, g[2] * 0.6 + 0.4, g[3] * 0.6 + 0.4)
     f.pbg:SetGradient("VERTICAL", CreateColor(g[1] * 0.08, g[2] * 0.08, g[3] * 0.08, 1),
-        CreateColor(g[1] * 0.28, g[2] * 0.28, g[3] * 0.28, 1))
-    f.trimTop:SetVertexColor(nameColor[1], nameColor[2], nameColor[3])
-    f.trimBottom:SetVertexColor(b[1], b[2], b[3])
+        CreateColor(g[1] * 0.3, g[2] * 0.3, g[3] * 0.3, 1))
     f.name:SetTextColor(nameColor[1], nameColor[2], nameColor[3])
     f.tag:SetText(theme.label or "")
     f.tag:SetTextColor(b[1], b[2], b[3])
@@ -488,21 +519,74 @@ ns.UpdateUnitFrame = UpdateInfo
 
 -- === EFFECTS LOOP =============================================================
 
+-- A point on the card's rounded edge, `s` from 0 to 1 around it (clockwise from top left).
+local function EdgePath(s)
+    local hw, hh, r = CW / 2 - 3, CH / 2 - 3, 13
+    local sx, sy = 2 * (hw - r), 2 * (hh - r)
+    local arc = math.pi * r / 2
+    local total = 2 * sx + 2 * sy + 4 * arc
+    local d = (s % 1) * total
+    local segs = {
+        { sx, function(t) return -hw + r + t, hh end },
+        { arc, function(t) local a = math.pi / 2 - t / r return hw - r + math.cos(a) * r, hh - r + math.sin(a) * r end },
+        { sy, function(t) return hw, hh - r - t end },
+        { arc, function(t) local a = -t / r return hw - r + math.cos(a) * r, -hh + r + math.sin(a) * r end },
+        { sx, function(t) return hw - r - t, -hh end },
+        { arc, function(t) local a = -math.pi / 2 - t / r return -hw + r + math.cos(a) * r, -hh + r + math.sin(a) * r end },
+        { sy, function(t) return -hw, -hh + r + t end },
+        { arc, function(t) local a = math.pi - t / r return -hw + r + math.cos(a) * r, hh - r + math.sin(a) * r end },
+    }
+    for _, seg in ipairs(segs) do
+        if d <= seg[1] then return seg[2](d) end
+        d = d - seg[1]
+    end
+    return -hw + r, hh
+end
+
 local function Effects(f, dt)
     local fx = f.fx
     fx.t = fx.t + dt
-    local on = ns.db.unitFrames.effects and f.effect and f:GetEffectiveAlpha() > 0.05 and UnitExists(f.unit)
+    local db = ns.db.unitFrames
+    local strength = db.effectStrength or 1
+    local on = db.effects and f:GetEffectiveAlpha() > 0.05 and UnitExists(f.unit)
     local inCombat = on and UnitAffectingCombat(f.unit)
     if ns.IsSecret(inCombat) then inCombat = false end
     local intensity = on and (inCombat and 1 or 0.5) or 0
     fx.heat = (fx.heat or 0) + ((intensity - (fx.heat or 0)) * math.min(1, dt * 2))
+    local heat = fx.heat * strength
     local e = f.effect
-    f.halo:SetAlpha(e and on and (0.18 + 0.3 * fx.heat) * (0.85 + 0.15 * math.sin(fx.t * 2)) or 0)
+
+    -- the card: pulsing edge, a travelling light, a sheen now and then
+    local pulse = 0.8 + 0.2 * math.sin(fx.t * 2.2)
+    f.edge:SetAlpha(on and math.min(1, 0.45 + 0.35 * heat) * pulse or 0.4)
+    f.glowOut:SetAlpha(on and math.min(0.9, 0.15 + 0.35 * heat) * pulse or 0)
+    if on then
+        f.cometS = (f.cometS or 0) + dt * (0.08 + 0.10 * fx.heat) * (f.mirrored and -1 or 1)
+        local x, y = EdgePath(f.cometS)
+        f.comet:ClearAllPoints(); f.comet:SetPoint("CENTER", f, "CENTER", x, y)
+        f.comet2:ClearAllPoints(); f.comet2:SetPoint("CENTER", f, "CENTER", x, y)
+        f.comet:SetAlpha(math.min(1, 0.4 + 0.6 * heat))
+        f.comet2:SetAlpha(math.min(1, 0.3 + 0.5 * heat))
+        local cycle = (fx.t + (f.mirrored and 3 or 0)) % 7
+        if cycle < 1.4 then
+            local k = cycle / 1.4
+            f.sheen:ClearAllPoints()
+            f.sheen:SetPoint("CENTER", f.clip, "CENTER", (k - 0.5) * (CW + CH * 1.6), 0)
+            f.sheen:SetAlpha(math.sin(k * math.pi) * math.min(0.5, 0.25 + 0.25 * heat))
+        else
+            f.sheen:SetAlpha(0)
+        end
+    else
+        f.comet:SetAlpha(0); f.comet2:SetAlpha(0); f.sheen:SetAlpha(0)
+    end
+
+    -- the portrait's class effect
+    f.halo:SetAlpha(e and on and math.min(0.8, (0.18 + 0.3 * heat)) * (0.85 + 0.15 * math.sin(fx.t * 2)) or 0)
     if on and e then
-        fx.acc = fx.acc + dt * e.rate * fx.heat
+        fx.acc = fx.acc + dt * e.rate * heat
         while fx.acc >= 1 do e.emit(fx); fx.acc = fx.acc - 1 end
         if e.aura then
-            f.aura:SetAlpha(0.25 + 0.45 * fx.heat)
+            f.aura:SetAlpha(math.min(1, 0.25 + 0.45 * heat))
             if f.aura.SetRotation then f.aura:SetRotation(fx.t * e.auraSpin) end
         end
         if e.rays then
@@ -512,15 +596,15 @@ local function Effects(f, dt)
                 r:ClearAllPoints()
                 r:SetPoint("CENTER", f.back, "CENTER", math.cos(a) * len * 0.5, math.sin(a) * len * 0.5)
                 if r.SetRotation then r:SetRotation(a - math.pi / 2) end
-                r:SetAlpha((0.2 + 0.35 * fx.heat) * (0.75 + 0.25 * math.sin(fx.t * 3 + i)))
+                r:SetAlpha(math.min(1, (0.2 + 0.35 * heat)) * (0.75 + 0.25 * math.sin(fx.t * 3 + i)))
             end
         end
     end
     ns.FX.Step(fx, dt)
     -- combat: the portrait's edge glows red
-    local glow = inCombat and (0.35 + 0.25 * math.sin(fx.t * 4)) or 0
-    f.combat:SetAlpha(glow)
+    f.combat:SetAlpha(inCombat and (0.35 + 0.25 * math.sin(fx.t * 4)) or 0)
 end
+ns.UnitFrameEdgePath = EdgePath
 
 -- === CAST BAR (target) ========================================================
 
@@ -528,8 +612,8 @@ local function BuildCastBar(f)
     local c = CreateFrame("StatusBar", nil, f)
     c:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
     c:SetHeight(11)
-    c:SetPoint("TOPLEFT", f.panel, "BOTTOMLEFT", 16, -6)
-    c:SetPoint("TOPRIGHT", f.panel, "BOTTOMRIGHT", 0, -6)
+    c:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 24, -6)
+    c:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", -8, -6)
     local bg = c:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0, 0, 0, 0.7)
@@ -593,12 +677,18 @@ end
 
 local function Setup()
     if frames.Player or not ns.db.unitFrames.enabled then return end
+    -- 5.4.1: the frames moved from the top left to either side of the middle, like retail.
+    if not ns.db.unitFrames.centred then
+        ns.db.unitFrames.player = { "CENTER", -270, -190 }
+        ns.db.unitFrames.target = { "CENTER", 270, -190 }
+        ns.db.unitFrames.centred = true
+    end
     if InCombatLockdown() then return end
     local player = Build("Player", "player", false)
     local target = Build("Target", "target", true)
     BuildCastBar(target)
     local tot = BuildSmall("TargetTarget", "targettarget", target)
-    tot:SetPoint("TOPRIGHT", target.panel, "BOTTOMRIGHT", 0, -22)
+    tot:SetPoint("TOPRIGHT", target, "BOTTOMRIGHT", -6, -22)
     Place(player, "player")
     Place(target, "target")
     ns.Scalable(player, "playerframe", function(point, x, y) ns.db.unitFrames.player = { point, x, y } end)
@@ -700,6 +790,24 @@ ns.Command("frames", function(rest)
         ns.Print("Unit frames: " .. ns.OnOff(db.enabled) .. ". Type /reload to apply.")
     elseif arg == "preview" or arg == "test" then
         Preview()
+    elseif arg:match("^strength") then
+        local n = tonumber(arg:match("(%d+)"))
+        if n then db.effectStrength = math.max(0.25, math.min(2, n / 100)) end
+        ns.Print(("Effect strength: %d%%."):format(math.floor((db.effectStrength or 1) * 100 + 0.5)))
+    elseif arg == "art" then
+        -- Which of Blizzard's own frame art and class crests this client has (for future looks).
+        local names = { "UI-HUD-UnitFrame-Player-PortraitOn", "UI-HUD-UnitFrame-Target-PortraitOn",
+            "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Gold", "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Silver",
+            "UI-HUD-UnitFrame-Player-PortraitOn-Bar-Health", "UI-HUD-UnitFrame-Player-Portrait-Mask",
+            "classicon-rogue", "classicon-mage", "UI-Frame-DiamondMetal-Header-CornerLeft", "GarrMission_ClassIcon-Rogue" }
+        local have, missing = {}, {}
+        for _, n in ipairs(names) do
+            local ok, info = pcall(C_Texture and C_Texture.GetAtlasInfo or function() end, n)
+            table.insert(ok and info and have or missing, n)
+        end
+        ns.Print(("Built-in art: %d of %d found."):format(#have, #names))
+        print("  |cff66ff66have:|r " .. table.concat(have, ", "))
+        print("  |cffff6666missing:|r " .. table.concat(missing, ", "))
     elseif arg == "effects" then
         db.effects = not db.effects
         ns.Print("Portrait effects: " .. ns.OnOff(db.effects) .. ".")
@@ -708,16 +816,17 @@ ns.Command("frames", function(rest)
         ns.Print("Health and power numbers: " .. ns.OnOff(db.numbers) .. ".")
         for _, f in pairs(frames) do UpdateInfo(f) end
     elseif arg == "reset" then
-        db.player, db.target = { "TOPLEFT", 20, -24 }, { "TOPLEFT", 290, -24 }
+        db.player, db.target = { "CENTER", -270, -190 }, { "CENTER", 270, -190 }
         if not InCombatLockdown() then
             if frames.Player then Place(frames.Player, "player") end
             if frames.Target then Place(frames.Target, "target") end
         end
-        ns.Print("Unit frames moved back to the top left.")
+        ns.Print("Unit frames moved back beside the middle of the screen.")
     else
         ns.Print("Unit frames: " .. ns.OnOff(db.enabled) .. ", effects " .. ns.OnOff(db.effects) .. ", numbers " .. ns.OnOff(db.numbers) .. ".")
         print("  |cffffd100/stealthui frames preview|r — see every class theme")
-        print("  |cffffd100/stealthui frames effects||numbers|r — portrait effects / health numbers on or off")
+        print("  |cffffd100/stealthui frames effects||numbers|r — effects / health numbers on or off")
+        print("  |cffffd100/stealthui frames strength 50-200|r — how strong the effects are")
         print("  |cffffd100/stealthui frames on||off|r (then /reload) · |cffffd100frames reset|r · hold Alt and drag to move")
     end
 end, "player / target frames (preview, effects, numbers, on/off, reset)", 6)

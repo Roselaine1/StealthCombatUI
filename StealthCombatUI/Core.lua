@@ -58,8 +58,9 @@ ns.DEFAULTS = {
         hideBlizzard = true,      -- hide Blizzard's player and target frames while ours are on
         effects      = true,      -- class effects around the portraits
         numbers      = true,      -- "4,708 / 4,708" on the bars
-        player       = { "TOPLEFT", 20, -24 },
-        target       = { "TOPLEFT", 290, -24 },
+        effectStrength = 1,       -- 0.25 - 2: how strong the class effects are
+        player       = { "CENTER", -270, -190 },
+        target       = { "CENTER", 270, -190 },
     },
     warnings = {
         durability   = true,      -- a heads-up when your gear gets low

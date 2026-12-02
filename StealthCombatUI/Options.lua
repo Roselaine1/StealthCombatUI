@@ -31,6 +31,7 @@ local OPTIONS = {
     { "unitFrames.enabled", "Player and target frames", "StealthCombatUI's own frames with 3D portraits and your class's look, instead of Blizzard's. Takes effect after /reload.",
         function() ns.Print("Type /reload to switch unit frames.") end },
     { "unitFrames.effects", "Portrait effects", "Your class's effect around the portraits (smoke, runes, flames...). Subtle out of combat, stronger in it." },
+    { "unitFrames.effectStrength", "Effect strength", "How strong the class effects on the frames are.", nil, { 0.25, 2.00, 0.05 } },
     { "unitFrames.numbers", "Health and power numbers", "Show \"4,708 / 4,708\" on the bars." },
 
     { "CLASS" }, -- shows as your class name
