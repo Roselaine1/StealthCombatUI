@@ -89,6 +89,12 @@ MinimalSliderWithSteppersMixin = { Label = { Right = 1 } }
 GameTooltip.GetUnit = function(self) return self.unitName, self.unitToken end
 GameTooltip.FadeOut = function() end
 Minimap = Frame(); PlayerFrame = Frame(); TargetFrame = Frame(); ChatFrame1 = Frame()
+BLIZZ_MOVED = 0
+for _, bf in ipairs({ PlayerFrame, TargetFrame }) do
+  bf.SetParent = function() BLIZZ_MOVED = BLIZZ_MOVED + 1 end
+  bf.SetPoint = function() BLIZZ_MOVED = BLIZZ_MOVED + 1 end
+  bf.ClearAllPoints = function() BLIZZ_MOVED = BLIZZ_MOVED + 1 end
+end
 MerchantFrame = Frame(); MerchantFrame.shown = false
 AuctionHouseFrame = Frame(); AuctionHouseFrame.shown = false
 hooks = {}

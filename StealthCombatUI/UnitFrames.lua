@@ -564,10 +564,11 @@ local function Theme(unit)
     return base, nameColor
 end
 
--- Places Blizzard's dragon the way retail does: in TargetFrame.xml the portrait (58px) sits
--- with its top-right corner at (-26, -19) and the dragon's top-right corner at (-11, -8), so
--- the dragon's corner is 44px right of and 40px above the portrait's centre. Scaled to our ring.
-local DRAGON_SCALE = D / 60
+-- Places Blizzard's dragon around the ring. Measured from the art in game: the dragon coils
+-- round a circle about 68px across whose centre is 40px left of and 46px below the art's
+-- top-right corner. Scaled so that circle matches our ring.
+local DRAGON_HOLE, DRAGON_DX, DRAGON_DY = 68, 40, 46
+local DRAGON_SCALE = D / DRAGON_HOLE
 function ShowDragon(f, names)
     if not (C_Texture and C_Texture.GetAtlasInfo and f.dragon.SetAtlas) then return false end
     for _, name in ipairs(names) do
@@ -577,7 +578,7 @@ function ShowDragon(f, names)
             f.dragon:SetVertexColor(1, 1, 1)
             f.dragon:SetSize(info.width * DRAGON_SCALE, info.height * DRAGON_SCALE)
             f.dragon:ClearAllPoints()
-            f.dragon:SetPoint("TOPRIGHT", f.pbox, "CENTER", 44 * DRAGON_SCALE, 40 * DRAGON_SCALE)
+            f.dragon:SetPoint("TOPRIGHT", f.pbox, "CENTER", DRAGON_DX * DRAGON_SCALE, DRAGON_DY * DRAGON_SCALE)
             f.dragon:Show()
             return true
         end
@@ -960,16 +961,18 @@ end
 
 -- === BLIZZARD'S FRAMES ========================================================
 
-local hidden = CreateFrame("Frame")
-hidden:Hide()
 local blizzardHidden = false
+-- Blizzard's player and target frames belong to Edit Mode, like the action bars. Moving them
+-- (SetParent / SetPoint) from addon code taints Edit Mode, and that can stop protected action
+-- bar code, such as switching to the stealth bar, from running. So they stay where they are:
+-- silenced, see-through and unclickable.
 local function HideBlizzard()
     if blizzardHidden or InCombatLockdown() then return end
     for _, bf in ipairs({ PlayerFrame, TargetFrame }) do
         if bf and bf.UnregisterAllEvents then
             pcall(bf.UnregisterAllEvents, bf)
-            pcall(bf.Hide, bf)
-            pcall(bf.SetParent, bf, hidden)
+            pcall(bf.SetAlpha, bf, 0)
+            pcall(bf.EnableMouse, bf, false)
         end
     end
     blizzardHidden = true

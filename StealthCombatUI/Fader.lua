@@ -330,3 +330,30 @@ ns.Command("chat", function()
     ns.db.chat.fade = not ns.db.chat.fade
     ns.Print("Chat fades when quiet: " .. ns.OnOff(ns.db.chat.fade) .. ".")
 end, "Fade chat when nothing's happening", 10)
+
+-- === BAR CHECKS ===============================================================
+-- If the game ever blocks a protected action because of StealthCombatUI (for example the bar
+-- switching to its stealth page), say so in chat, once per action, so it can be fixed.
+local blockedSeen = {}
+for _, ev in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+    ns.On(ev, function(event, addon, func)
+        if addon ~= "StealthCombatUI" then return end
+        local key = tostring(func)
+        if blockedSeen[key] then return end
+        blockedSeen[key] = true
+        ns.Print(("|cffff5555The game blocked %s because of StealthCombatUI.|r Please tell Claude this line."):format(key))
+    end)
+end
+
+-- /stealthui bars: what the game thinks your action bar page is right now.
+ns.Command("bars", function()
+    local function v(fn, ...) if type(fn) ~= "function" then return "n/a" end local ok, r = pcall(fn, ...) return ok and tostring(r) or "error" end
+    local b = _G.ActionButton1
+    local slot = b and (b.action or (b.GetAttribute and b:GetAttribute("action"))) or "n/a"
+    ns.Print(("Bars: stealthed %s, bonus bar %s, page %s, button 1 shows slot %s, override bar %s."):format(
+        v(IsStealthed), v(GetBonusBarOffset), v(GetActionBarPage), tostring(slot), v(HasOverrideActionBar)))
+    local n = 0
+    for _ in pairs(blockedSeen) do n = n + 1 end
+    print(n == 0 and "  No actions blocked by StealthCombatUI this session."
+        or ("  |cffff5555Blocked this session:|r " .. table.concat((function() local t = {} for k in pairs(blockedSeen) do t[#t + 1] = k end return t end)(), ", ")))
+end, "check your action bar page (for stealth bar problems)", 95)

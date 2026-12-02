@@ -1148,10 +1148,9 @@ do
 end
 -- Unit frames
 do
-  local hidCalls = 0
-  PlayerFrame.UnregisterAllEvents = function() hidCalls = hidCalls + 1 end
-  TargetFrame.UnregisterAllEvents = function() hidCalls = hidCalls + 1 end
   fire("PLAYER_LOGIN")
+  ok(PlayerFrame.alpha == 0 and TargetFrame.alpha == 0, "Blizzard's player and target frames see-through")
+  ok(BLIZZ_MOVED == 0, "never moved (moving Edit Mode frames taints the action bars' stealth paging)")
   local P, T, TT = SCUI_PlayerFrame, SCUI_TargetFrame, SCUI_TargetTargetFrame
   ok(P and T and TT, "player, target and target-of-target frames exist")
   ok(P.attrs.unit == "player" and P.attrs["*type1"] == "target" and P.attrs["*type2"] == "togglemenu", "click to target, right-click menu")
@@ -1310,5 +1309,16 @@ SlashCmdList.STEALTHUI("minimap")
 ok(db.mmHidden and not StealthCombatUI_MinimapBtn:IsShown(), "minimap button can be hidden")
 SlashCmdList.STEALTHUI("minimap")
 ok(not db.mmHidden and StealthCombatUI_MinimapBtn:IsShown(), "and shown again")
+-- blocked actions are reported, once each, only for StealthCombatUI
+printed = {}
+fire("ADDON_ACTION_BLOCKED", "OtherAddon", "Foo()")
+fire("ADDON_ACTION_BLOCKED", "StealthCombatUI", "MainActionBar:SetAttribute()")
+fire("ADDON_ACTION_BLOCKED", "StealthCombatUI", "MainActionBar:SetAttribute()")
+local said = table.concat(printed, " ")
+local _, count = said:gsub("blocked MainActionBar", "")
+ok(count == 1 and not said:find("Foo"), "a blocked action is reported in chat, once")
+printed = {}
+SlashCmdList.STEALTHUI("bars")
+ok(table.concat(printed, " "):find("bonus bar") and table.concat(printed, " "):find("MainActionBar"), "/stealthui bars shows the page and what was blocked")
 ok(#errors == 0, "no errors anywhere " .. table.concat(errors, " | "))
 return table.concat(results, "\n") .. "\n\nLEDGER WINDOW:\n" .. ledgerText
