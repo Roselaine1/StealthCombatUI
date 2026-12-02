@@ -565,9 +565,9 @@ local function Theme(unit)
 end
 
 -- Places Blizzard's dragon around the ring. Measured from the art in game: the dragon coils
--- round a circle about 68px across whose centre is 40px left of and 46px below the art's
+-- round a circle about 72px across whose centre is 40px left of and 46px below the art's
 -- top-right corner. Scaled so that circle matches our ring.
-local DRAGON_HOLE, DRAGON_DX, DRAGON_DY = 68, 40, 46
+local DRAGON_HOLE, DRAGON_DX, DRAGON_DY = 72, 40, 46
 local DRAGON_SCALE = D / DRAGON_HOLE
 function ShowDragon(f, names)
     if not (C_Texture and C_Texture.GetAtlasInfo and f.dragon.SetAtlas) then return false end
@@ -626,15 +626,32 @@ end
 
 -- 3D models keep their camera from when they were set up: after a resize they draw the head
 -- in the wrong place, so point the camera at the unit again.
+-- Shows the flat 2D portrait instead of the 3D one.
+local function ShowFlat(f)
+    f.model:Hide()
+    if SetPortraitTexture then pcall(SetPortraitTexture, f.flat, f.unit) end
+    f.flat:Show()
+end
+
+-- Loads the unit into the 3D portrait. The old model is cleared first: if the game can't
+-- draw this unit, a model frame quietly keeps showing whoever it showed before (that's how
+-- your own face ended up on a target). If loading fails outright, the flat portrait is used.
+local function LoadModel(f, fresh)
+    local m = f.model
+    if fresh and m.ClearModel then pcall(m.ClearModel, m) end -- only for a new unit: clearing blinks
+    local ok = pcall(m.SetUnit, m, f.unit)
+    pcall(m.SetPortraitZoom, m, 1)
+    pcall(m.SetCamDistanceScale, m, 1)
+    if m.RefreshCamera then pcall(m.RefreshCamera, m) end
+    if not ok then ShowFlat(f) end
+end
+
 function RefreshModel(f)
     local m = f.model
     if not m or not m:IsShown() or not UnitExists(f.unit) then return end
     m:ClearAllPoints()
     m:SetAllPoints(m:GetParent())
-    pcall(m.SetUnit, m, f.unit)
-    pcall(m.SetPortraitZoom, m, 1)
-    pcall(m.SetCamDistanceScale, m, 1)
-    if m.RefreshCamera then pcall(m.RefreshCamera, m) end
+    LoadModel(f)
 end
 
 function RefreshModelSoon(f)
@@ -643,7 +660,7 @@ function RefreshModelSoon(f)
     C_Timer.After(0.2, function() RefreshModel(f) end)   -- and once more, after the model reloads
 end
 
-local function UpdatePortrait(f)
+local function UpdatePortrait(f, fresh)
     if f.small or not f.model then return end -- target-of-target has no portrait
     local unit = f.unit
     if not UnitExists(unit) then return end
@@ -654,13 +671,9 @@ local function UpdatePortrait(f)
     elseif visible and not ns.IsSecret(visible) then
         f.flat:Hide()
         f.model:Show()
-        pcall(f.model.SetUnit, f.model, unit)
-        pcall(f.model.SetPortraitZoom, f.model, 1)
-        pcall(f.model.SetCamDistanceScale, f.model, 1)
+        LoadModel(f, fresh)
     else
-        f.model:Hide()
-        if SetPortraitTexture then pcall(SetPortraitTexture, f.flat, unit) end
-        f.flat:Show()
+        ShowFlat(f)
     end
 end
 
@@ -705,7 +718,7 @@ function UpdateInfo(f)
     ApplyTheme(f, theme, nameColor)
     UpdateHealth(f)
     UpdatePower(f)
-    UpdatePortrait(f)
+    UpdatePortrait(f, true) -- a new target, or the frame's first fill
 end
 ns.UpdateUnitFrame = UpdateInfo
 

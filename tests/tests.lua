@@ -1249,6 +1249,23 @@ do
     ok(not P.modelFaded and P.model:IsShown() and P.model.alpha == 0.5, "fading back in brings the head back, faded to match")
     ns.UnitFrameFade(P, 1)
   end
+  -- the 3D portrait is cleared before each unit, and falls back to the flat portrait
+  do
+    local cleared, failSet = 0, false
+    T.model.ClearModel = function() cleared = cleared + 1 end
+    T.model.SetUnit = function(self, u) if failSet then error("can't draw") end self.unitShown = u end
+    local oldExists, oldVis = UnitExists, UnitIsVisible
+    UnitExists = function(u) return u == "player" or u == "target" end
+    UnitIsVisible = function() return true end
+    fire("PLAYER_TARGET_CHANGED")
+    ok(cleared > 0 and T.model.unitShown == "target", "the target's model is cleared and loaded fresh")
+    failSet = true; T.model.unitShown = nil
+    fire("PLAYER_TARGET_CHANGED")
+    ok(T.flat:IsShown() and not T.model:IsShown(), "a model the game can't draw falls back to the flat portrait")
+    failSet = false
+    UnitExists, UnitIsVisible = oldExists, oldVis
+    fire("PLAYER_TARGET_CHANGED")
+  end
   -- model / portrait events reach every frame for that unit, including target-of-target (no portrait)
   do
     local oldExists = UnitExists
