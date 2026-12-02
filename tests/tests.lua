@@ -1091,6 +1091,11 @@ do
   ns.UpdateHUDTimers()
   ok(not b.snd.shown, "hidden timers in combat: the bar hides instead of guessing")
   C_UnitAuras.GetPlayerAuraBySpellID = function() return nil end
+  local oldByName = C_UnitAuras.GetAuraDataBySpellName
+  C_UnitAuras.GetAuraDataBySpellName = function(unit, name) if name == "Slice and Dice" then return { expirationTime = GetTime() + 8, duration = 18 } end end
+  ns.UpdateHUDTimers()
+  ok(b.snd.shown and math.abs(b.snd.value - 8) < 0.01, "Slice and Dice found by name when the server's spell ID differs")
+  C_UnitAuras.GetAuraDataBySpellName = oldByName
   ns.UpdateHUDTimers()
   ok(not b.snd.shown, "no Slice and Dice: bar hidden")
   db.hud.timers = false; lureLeftMs = 900000; ns.UpdateHUDTimers()
@@ -1243,6 +1248,16 @@ do
     ns.UnitFrameFade(P, 0.5)
     ok(not P.modelFaded and P.model:IsShown() and P.model.alpha == 0.5, "fading back in brings the head back, faded to match")
     ns.UnitFrameFade(P, 1)
+  end
+  -- model / portrait events reach every frame for that unit, including target-of-target (no portrait)
+  do
+    local oldExists = UnitExists
+    UnitExists = function(u) return u == "player" or u == "target" or u == "targettarget" end
+    local n = #errors
+    fire("UNIT_MODEL_CHANGED", "targettarget"); fire("UNIT_PORTRAIT_UPDATE", "targettarget")
+    TT.unit = "player"; fire("UNIT_MODEL_CHANGED", "player"); TT.unit = "targettarget"
+    ok(#errors == n, "portrait events skip the target-of-target frame " .. table.concat(errors, " | ", n + 1))
+    UnitExists = oldExists
   end
   -- stealth: the frame fades into the shadows, ribbons of smoke wrap the ring
   do

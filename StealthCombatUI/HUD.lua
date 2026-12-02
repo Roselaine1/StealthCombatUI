@@ -47,7 +47,7 @@ local comboBar  = MakeBar(4, -16, 0.95, 0.30, 0.25)
 local sndBar = MakeBar(3, -22, 1.00, 0.62, 0.10)
 local mhBar = MakeBar(2, -27, 0.35, 0.95, 0.35)
 local ohBar = MakeBar(2, -31, 0.25, 0.75, 0.30)
-local SND = { 5171, 6774 } -- Slice and Dice ranks
+local SND = { 5171, 6774, 315496 } -- Slice and Dice: classic ranks and the modern spell
 ns.hudBars = { snd = sndBar, mh = mhBar, oh = ohBar }
 
 -- Dividers turn the combo bar into 5 pips.
@@ -80,11 +80,36 @@ end
 -- Remaining / full duration of Slice and Dice, or nil. The game may hide aura timers in combat
 -- on this client (secret values): then the bar is driven by the game's own duration object
 -- when there is one, and otherwise simply hidden rather than guessed.
+-- Found by spell ID first, then by name, since the server's spell ID for it can differ.
+local sndName
+local function SliceAndDiceName()
+    if sndName then return sndName end
+    local n
+    if C_Spell and C_Spell.GetSpellName then n = select(2, pcall(C_Spell.GetSpellName, 5171)) end
+    if type(n) ~= "string" and GetSpellInfo then n = select(2, pcall(GetSpellInfo, 5171)) end
+    sndName = (type(n) == "string" and not ns.IsSecret(n)) and n or "Slice and Dice"
+    return sndName
+end
+
 local function SliceAndDice()
-    if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return nil end
-    for _, id in ipairs(SND) do
-        local ok, a = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+    if not C_UnitAuras then return nil end
+    if C_UnitAuras.GetPlayerAuraBySpellID then
+        for _, id in ipairs(SND) do
+            local ok, a = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+            if ok and a then return a end
+        end
+    end
+    local name = SliceAndDiceName()
+    if C_UnitAuras.GetAuraDataBySpellName then
+        local ok, a = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
         if ok and a then return a end
+    end
+    if C_UnitAuras.GetAuraDataByIndex then
+        for i = 1, 40 do
+            local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+            if not ok or not a then break end
+            if not ns.IsSecret(a.name) and a.name == name then return a end
+        end
     end
 end
 

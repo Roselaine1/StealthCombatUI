@@ -644,6 +644,7 @@ function RefreshModelSoon(f)
 end
 
 local function UpdatePortrait(f)
+    if f.small or not f.model then return end -- target-of-target has no portrait
     local unit = f.unit
     if not UnitExists(unit) then return end
     local visible = UnitIsVisible(unit)
