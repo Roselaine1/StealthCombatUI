@@ -1,4 +1,4 @@
-# StealthCombatUI — automatic updates from GitHub (Windows)
+# StealthCombatUI - automatic updates from GitHub (Windows)
 #
 # What this does, once:
 #   1. Clones the repository to Documents\StealthCombatUI (needs Git for Windows).
