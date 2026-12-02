@@ -21,6 +21,7 @@ function Frame(kind)
   f.GetAlpha = function(self) return self.alpha end
   f.SetAlpha = function(self, a) self.alpha = a end
   f.SetVertexColor = function(self, r, g, b) self.col = { r, g, b } end
+  f.SetTextColor = function(self, r, g, b) self.textColor = { r, g, b } end
   f.SetAtlas = function(self, name) self.atlas = name end
   f.IsShown = function(self) return self.shown end
   f.IsVisible = function(self) return self.shown end

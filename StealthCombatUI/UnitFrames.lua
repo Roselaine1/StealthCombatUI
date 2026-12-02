@@ -2,10 +2,10 @@
 -- Player, target and target-of-target frames in retail's shape, beside the middle of the screen:
 -- a round 3D portrait in a metal ring at the outer end, with the name, health and power running
 -- out from it in a slim housing, and the level on a medallion under the ring.
---   * a class theme: rogues trail shadow smoke, mages a turning arcane rune, warlocks fel flames,
+--   * a class theme: rogues get a glint of steel and drops of poison, mages a turning arcane rune, warlocks fel flames,
 --     (warlocks: shadow smoke, fel fire and a turning demonic sigil), priests holy rays, paladins golden radiance, druids leaves, shamans crackling lightning,
 --     hunters drifting wilds, warriors embers. A light circles the ring.
---   * the portrait reacts: a shroud of smoke in stealth (a puff as you slip in and out), a
+--   * the frame reacts: in stealth it fades into the shadows with ribbons of smoke round the ring; a
 --     brighter ring and red glow in combat, light spiralling in while you cast, a red heartbeat
 --     at low health
 --   * combo points as gems under your bars (rogues, and druids in cat form)
@@ -32,7 +32,7 @@ local function pick(t) return t[math.random(#t)] end
 -- === THEMES ===================================================================
 
 local CLASS_THEMES = {
-    ROGUE   = { fx = "smoke",    border = { 0.42, 0.38, 0.50 }, glow = { 0.55, 0.30, 0.90 } },
+    ROGUE   = { fx = "blade",    border = { 0.42, 0.38, 0.50 }, glow = { 0.55, 0.30, 0.90 } },
     MAGE    = { fx = "arcane",   border = { 0.45, 0.60, 0.95 }, glow = { 0.80, 0.45, 1.00 } },
     WARLOCK = { fx = "demonic",  border = { 0.48, 0.30, 0.58 }, glow = { 0.45, 1.00, 0.25 } },
     PRIEST  = { fx = "holy",     border = { 0.85, 0.85, 0.80 }, glow = { 1.00, 0.92, 0.60 } },
@@ -80,20 +80,25 @@ local function Edge(fx, where)
 end
 
 local EFFECTS = {
-    smoke = { rate = 16, emit = function(fx)
+    -- rogues: a glint of steel sweeps across the portrait now and then, and a drop of poison falls
+    blade = { rate = 1.4, emit = function(fx)
         local W = fx.W
-        local x, y = Edge(fx, pick({ "top", "sides", "sides", "bottom" }))
-        E(fx, { tex = "wisp", blend = "BLEND", x = x, y = y, vx = x * 0.35, vy = rand(0.15, 0.45) * W,
-            life = rand(1.4, 2.2), s0 = 0.25 * W, s1 = 0.65 * W, rot = rand(0, PI2), vrot = rand(-0.6, 0.6),
-            col = { 0.05, 0.03, 0.09 }, a = 0.6, fadeIn = 0.3 })
-        if math.random() < 0.85 then
-            E(fx, { tex = "wisp", x = x, y = y, vx = x * 0.3, vy = rand(0.2, 0.5) * W, life = rand(1.0, 1.6),
-                s0 = 0.3 * W, s1 = 0.7 * W, rot = rand(0, PI2), vrot = rand(-1, 1), col = fx.style.color, a = 0.5, fadeIn = 0.3 })
-        end
-        if math.random() < 0.12 then -- a drop of poison
+        local roll = math.random()
+        if roll < 0.45 then
+            local a = rand(0.55, 0.85) -- a diagonal sweep, top left to bottom right
+            local dir = math.random() < 0.5 and 1 or -1
+            E(fx, { tex = "slash", x = -0.55 * W * dir, y = 0.25 * W, vx = 2.6 * W * dir, vy = -1.2 * W, life = 0.42,
+                s0 = 0.55 * W, s1 = 0.45 * W, rot = -a * dir, col = { 0.92, 0.9, 1 }, a = 0.55, fadeIn = 0.3 })
+            E(fx, { tex = "spark", x = -0.3 * W * dir, y = 0.15 * W, vx = 2.6 * W * dir, vy = -1.2 * W, life = 0.3,
+                s0 = 0.16 * W, s1 = 0.05 * W, vrot = 3, col = { 1, 1, 1 }, a = 0.9, fadeIn = 0.4 })
+        elseif roll < 0.8 then -- a drop of poison running off the bottom of the ring
             local px, py = Edge(fx, "bottom")
-            E(fx, { tex = "ember", x = px, y = py, vy = -0.3 * W, ay = -0.8 * W, life = 0.8, s0 = 0.08 * W, s1 = 0.04 * W,
-                col = { 0.35, 1, 0.3 }, a = 0.9 })
+            E(fx, { tex = "ember", x = px * 0.6, y = py, vy = -0.25 * W, ay = -0.9 * W, life = 0.9, s0 = 0.09 * W, s1 = 0.05 * W,
+                col = pick({ { 0.35, 1, 0.3 }, { 0.5, 0.95, 0.2 } }), a = 0.9 })
+        else -- a faint mote of shadow drifting off the ring
+            local x, y = Edge(fx, "top")
+            E(fx, { tex = "spark", x = x, y = y, vy = rand(0.15, 0.35) * W, life = rand(1.0, 1.5), s0 = 0.08 * W, s1 = 0.02 * W,
+                col = fx.style.color, flicker = true, fadeIn = 0.3 })
         end
     end },
     arcane = { rate = 12, aura = "rune", auraSpin = 0.5, emit = function(fx)
@@ -390,6 +395,39 @@ local function Build(key, unit, mirrored)
     fx.style = { color = { 1, 1, 1 } }
     f.fx = fx
 
+    -- stealth: two smoke ribbons wrapping the ring (they turn slowly), and a shimmer that
+    -- passes over the whole frame
+    -- The ribbons live on their own layer so they stay clear while the frame fades in stealth;
+    -- the effects loop keeps it on the ring, at the frame's size and the interface's fade.
+    local rlayer = CreateFrame("Frame", nil, UIParent)
+    rlayer:SetSize(D, D)
+    rlayer:SetFrameStrata("LOW")
+    rlayer:SetFrameLevel(ring:GetFrameLevel() + 9)
+    f.ribbonLayer = rlayer
+    f.ribbons = {}
+    for i, spec in ipairs({ { 1.36, -0.28, 0.0 }, { 1.50, 0.20, 3.3 } }) do
+        local body = Tex(rlayer, "ARTWORK", "uf2_ribbon")
+        body:SetPoint("CENTER", rlayer, "CENTER")
+        body:SetBlendMode("BLEND")
+        body:SetVertexColor(0.09, 0.06, 0.15)
+        local edge = Tex(rlayer, "ARTWORK", "uf2_ribbon_edge", 1)
+        edge:SetPoint("CENTER", rlayer, "CENTER")
+        edge:SetBlendMode("ADD")
+        edge:SetVertexColor(0.70, 0.52, 1)
+        body:SetAlpha(0); edge:SetAlpha(0)
+        f.ribbons[i] = { body = body, edge = edge, size = D * spec[1], spin = spec[2], ang = spec[3] }
+    end
+    local shim = CreateFrame("Frame", nil, f)
+    shim:SetAllPoints()
+    shim:SetFrameLevel(f:GetFrameLevel() + 12)
+    if shim.SetClipsChildren then shim:SetClipsChildren(true) end
+    f.shimmer = Tex(shim, "OVERLAY", "uf_sheen")
+    f.shimmer:SetSize(FH * 1.8, FH * 1.8)
+    f.shimmer:SetBlendMode("ADD")
+    f.shimmer:SetVertexColor(0.6, 0.58, 0.9)
+    f.shimmer:SetAlpha(0)
+    f.shimClip = shim
+
     -- name above the housing, bars inside it
     local content = CreateFrame("Frame", nil, f)
     content:SetPoint("TOPLEFT", mirrored and 10 or D + 4, -2)
@@ -559,6 +597,7 @@ local function ApplyTheme(f, theme, nameColor)
     f.spark2:SetVertexColor(1, 1, 1)
     f.disc:SetVertexColor(g[1] * 0.35, g[2] * 0.35, g[3] * 0.35)
     f.name:SetTextColor(nameColor[1], nameColor[2], nameColor[3])
+    f.nameColor = nameColor
     f.tag:SetText(theme.label or "")
     f.tag:SetTextColor(b[1], b[2], b[3])
     f.fx.style = { color = g }
@@ -638,7 +677,7 @@ local function UpdatePower(f)
     Numbers(f.power.text, p, max)
     local _, token = UnitPowerType(f.unit)
     local c = token and PowerBarColor and PowerBarColor[token]
-    if c then f.power:SetStatusBarColor(c.r, c.g, c.b) end
+    if c then f.powerColor = { c.r, c.g, c.b }; f.power:SetStatusBarColor(c.r, c.g, c.b) end
 end
 
 function UpdateInfo(f)
@@ -670,13 +709,14 @@ ns.UpdateUnitFrame = UpdateInfo
 
 -- === EFFECTS LOOP =============================================================
 -- On top of the class effect, the portrait reacts to what you're doing:
---   stealth  a shroud of smoke wraps the ring, the portrait dims, the glow turns deep violet;
---            a puff of smoke when you slip in and when you step out
+--   stealth  you fade into the shadows: the whole frame turns half see-through and cold grey,
+--            a shimmer passes over it now and then, two ribbons of smoke wrap the ring and turn
+--            slowly, and a glint like a drawn blade catches on them
 --   combat   the ring burns brighter and the inside glows red, the effect flares up
 --   casting  light spirals into the portrait while you cast or channel
 --   low life a red heartbeat inside the ring (when the game lets addons read your health)
 
-local STEALTH_GLOW = { 0.45, 0.20, 0.85 }
+local STEALTH_GLOW = { 0.55, 0.50, 0.90 } -- cold moonlit violet
 
 -- A point on the ring, `where` = "top", "sides", "bottom" or anywhere.
 local function RingPoint(fx, where, rScale)
@@ -689,39 +729,8 @@ local function RingPoint(fx, where, rScale)
     return math.cos(a) * r, math.sin(a) * r, a
 end
 
-local function SmokePuff(fx, n, speed)
-    local W = fx.W
-    for i = 1, n do
-        local a = (i / n) * PI2 + rand(-0.25, 0.25)
-        local v = rand(speed * 0.7, speed * 1.2) * W
-        E(fx, { tex = "wisp", blend = "BLEND", x = math.cos(a) * W * 0.5, y = math.sin(a) * W * 0.5,
-            vx = math.cos(a) * v, vy = math.sin(a) * v, drag = 2.5, life = rand(0.8, 1.3), s0 = 0.35 * W, s1 = 0.95 * W,
-            rot = rand(0, PI2), vrot = rand(-1.5, 1.5), col = { 0.04, 0.02, 0.07 }, a = 0.75, fadeIn = 0.08 })
-        if i % 2 == 0 then
-            E(fx, { tex = "wisp", x = math.cos(a) * W * 0.5, y = math.sin(a) * W * 0.5,
-                vx = math.cos(a) * v * 0.8, vy = math.sin(a) * v * 0.8, drag = 2.5, life = rand(0.6, 1.0),
-                s0 = 0.3 * W, s1 = 0.8 * W, rot = rand(0, PI2), vrot = rand(-1, 1), col = STEALTH_GLOW, a = 0.55, fadeIn = 0.08 })
-        end
-    end
-end
-
--- The stealth shroud: dark smoke and violet wisps circling the ring.
-local function Shroud(fx)
-    local W = fx.W
-    local dir = math.random() < 0.7 and 1 or -1
-    E(fx, { tex = "wisp", blend = "BLEND", orbit = { r = rand(0.52, 0.72) * W, ang = rand(0, PI2), w = rand(0.6, 1.3) * dir, rise = rand(0.02, 0.12) * W },
-        life = rand(1.6, 2.6), s0 = rand(0.35, 0.5) * W, s1 = rand(0.7, 1.0) * W, rot = rand(0, PI2), vrot = rand(-0.8, 0.8),
-        col = { 0.03, 0.02, 0.05 }, a = 0.7, fadeIn = 0.35 })
-    if math.random() < 0.55 then
-        E(fx, { tex = "wisp", orbit = { r = rand(0.55, 0.75) * W, ang = rand(0, PI2), w = rand(0.8, 1.6) * dir, rise = rand(0.05, 0.15) * W },
-            life = rand(1.2, 2.0), s0 = rand(0.25, 0.4) * W, s1 = rand(0.6, 0.85) * W, rot = rand(0, PI2), vrot = rand(-1, 1),
-            col = STEALTH_GLOW, a = 0.45, fadeIn = 0.35 })
-    end
-    if math.random() < 0.08 then -- a glint, like eyes in the dark
-        local x, y = RingPoint(fx, "top", 0.9)
-        E(fx, { tex = "spark", x = x, y = y, life = 0.5, s0 = 0.12 * W, s1 = 0.02 * W, col = { 0.8, 0.6, 1 }, flicker = true })
-    end
-end
+local COLD = { 0.50, 0.52, 0.62 }
+local HEALTH = { 0.18, 0.78, 0.30 }
 
 -- Casting: light drawn in from the ring to the portrait.
 local function Gather(fx, col)
@@ -764,11 +773,8 @@ local function Effects(f, dt)
     local stealthed = on and isPlayer and IsStealthed and IsStealthed()
     if ns.IsSecret(stealthed) then stealthed = false end
     stealthed = stealthed and true or false
-    if stealthed ~= (f.wasStealthed or false) then
-        if on then SmokePuff(fx, stealthed and 14 or 10, stealthed and 0.9 or 1.4) end
-        f.wasStealthed = stealthed
-    end
-    f.st = Approach(f.st or 0, stealthed and 1 or 0, dt, 2.5)
+    f.st = Approach(f.st or 0, stealthed and 1 or 0, dt, 2.2)
+    if f.st < 0.002 then f.st = 0 elseif f.st > 0.998 then f.st = 1 end
     f.cb = Approach(f.cb or 0, inCombat and 1 or 0, dt, 3)
     local casting = on and isPlayer and IsCasting(f.unit)
     f.cs = Approach(f.cs or 0, casting and 1 or 0, dt, 5)
@@ -787,7 +793,7 @@ local function Effects(f, dt)
     -- the ring: a breathing glow and a light that circles it
     local pulse = 0.8 + 0.2 * math.sin(fx.t * (2.2 + 1.8 * cb))
     f.ringGlow:SetVertexColor(glow[1], glow[2], glow[3])
-    f.ringGlow:SetAlpha(on and math.min(1, (0.22 + 0.4 * heat + 0.25 * st)) * pulse or 0)
+    f.ringGlow:SetAlpha(on and math.max(0, math.min(1, (0.22 + 0.4 * heat - 0.12 * st))) * pulse or 0)
     f.hglow:SetAlpha(on and math.min(0.8, 0.12 + 0.25 * heat) * pulse * (1 - 0.6 * st) or 0)
     f.halo:SetVertexColor(glow[1], glow[2], glow[3])
     f.halo:SetAlpha(e and on and math.min(0.7, (0.06 + 0.22 * heat + 0.15 * st)) * (0.85 + 0.15 * math.sin(fx.t * 2)) or 0)
@@ -805,17 +811,75 @@ local function Effects(f, dt)
     end
 
     -- inside the ring: stealth darkens the edge; combat glows red; low health beats
-    f.inner:SetAlpha(on and st * 0.85 or 0)
+    f.inner:SetAlpha(on and st * 0.6 or 0)
     local beat = f.lo > 0.01 and (math.max(0, math.sin(fx.t * 7)) ^ 4) * f.lo or 0
     local red = math.max(cb * (0.25 + 0.15 * math.sin(fx.t * 4)), beat * 0.9)
     f.innerLight:SetVertexColor(1, 0.15 + 0.1 * (1 - beat), 0.1)
     f.innerLight:SetAlpha(on and red * (1 - 0.6 * st) or 0)
     f.disc:SetVertexColor(glow[1] * (0.35 - 0.2 * st), glow[2] * (0.35 - 0.2 * st), glow[3] * (0.35 - 0.2 * st))
 
+    -- stealth: the frame fades half see-through, its colours turn cold
+    local frameA = (f.fadeAlpha or 1) * (1 - 0.45 * st)
+    if math.abs(frameA - (f.frameA or -1)) > 0.005 then f.frameA = frameA; f:SetAlpha(frameA) end
+    if st > 0.002 or (f.coldWas or 0) > 0.002 then
+        f.coldWas = st
+        local k = 0.7 * st
+        local h = Lerp(HEALTH, COLD, k)
+        f.health:SetStatusBarColor(h[1], h[2], h[3])
+        local pc = Lerp(f.powerColor or { 1, 0.85, 0.2 }, COLD, k)
+        f.power:SetStatusBarColor(pc[1], pc[2], pc[3])
+        local nc = Lerp(f.nameColor or { 1, 1, 1 }, { 0.7, 0.7, 0.78 }, k)
+        f.name:SetTextColor(nc[1], nc[2], nc[3])
+        local mc = Lerp({ 0.82, 0.8, 0.78 }, { 0.62, 0.64, 0.75 }, k)
+        f.border:SetVertexColor(mc[1], mc[2], mc[3])
+    end
+    -- the smoke ribbons: they wind in as you slip into stealth and drift apart as you leave
+    local rl = f.ribbonLayer
+    if st > 0 then
+        if not rl:IsShown() then rl:Show() end
+        local scale = (f:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+        if math.abs(scale - (rl.lastScale or 0)) > 0.001 then rl.lastScale = scale; rl:SetScale(scale) end
+        rl:ClearAllPoints()
+        rl:SetPoint("CENTER", f.pbox, "CENTER")
+        rl:SetAlpha(f.fadeAlpha or 1)
+    elseif rl:IsShown() then
+        rl:Hide()
+    end
+    for _, rb in ipairs(f.ribbons) do
+        rb.ang = rb.ang + dt * rb.spin
+        local sz = rb.size * (1 + 0.35 * (1 - st))
+        local a = on and st * st or 0
+        for _, t in ipairs({ rb.body, rb.edge }) do
+            t:SetSize(sz, sz)
+            if t.SetRotation then t:SetRotation(rb.ang) end
+        end
+        rb.body:SetAlpha(a * 0.8)
+        rb.edge:SetAlpha(a * (0.7 + 0.3 * math.sin(fx.t * 1.3 + rb.ang)))
+    end
+    -- a slow shimmer across the frame every few seconds
+    if on and st > 0.05 then
+        local cycle = (fx.t % 4.5) / 1.6
+        if cycle < 1 then
+            f.shimmer:ClearAllPoints()
+            f.shimmer:SetPoint("CENTER", f.shimClip, "CENTER", (cycle - 0.5) * (FW + FH * 1.8) * (f.mirrored and -1 or 1), 0)
+            f.shimmer:SetAlpha(math.sin(cycle * math.pi) * 0.4 * st)
+        else
+            f.shimmer:SetAlpha(0)
+        end
+        f.glintAcc = (f.glintAcc or 0) + dt * 0.35 * st
+        if f.glintAcc >= 1 then -- a glint, like a blade catching the light
+            f.glintAcc = 0
+            local x, y = RingPoint(fx, "top", 1.15)
+            E(fx, { tex = "spark", x = x, y = y, life = 0.45, s0 = 0.22 * fx.W, s1 = 0.03 * fx.W, vrot = 4, col = { 1, 0.96, 1 }, fadeIn = 0.25 })
+        end
+    else
+        f.shimmer:SetAlpha(0)
+    end
+
     -- the 3D head: dims in stealth (models don't follow fading, so it's done by hand)
     local m = f.model
     if m:IsShown() then
-        local a = (f.fadeAlpha or 1) * (1 - 0.45 * st)
+        local a = (f.fadeAlpha or 1) * (1 - 0.5 * st)
         if math.abs(a - (f.modelAlpha or -1)) > 0.01 then
             f.modelAlpha = a
             if m.SetModelAlpha then pcall(m.SetModelAlpha, m, a) end
@@ -823,7 +887,7 @@ local function Effects(f, dt)
         end
     end
 
-    -- particles: the class effect (quieter in stealth), the shroud, cast light
+    -- particles: the class effect (quieter in stealth), cast light
     if on and e then
         fx.acc = fx.acc + dt * e.rate * heat * (1 - 0.7 * st)
         while fx.acc >= 1 do e.emit(fx); fx.acc = fx.acc - 1 end
@@ -843,10 +907,6 @@ local function Effects(f, dt)
             end
         end
     end
-    if on and st > 0.05 then
-        f.shroudAcc = (f.shroudAcc or 0) + dt * 22 * st * strength
-        while f.shroudAcc >= 1 do Shroud(fx); f.shroudAcc = f.shroudAcc - 1 end
-    end
     if on and f.cs > 0.05 then
         f.castAcc = (f.castAcc or 0) + dt * 18 * f.cs * strength
         while f.castAcc >= 1 do Gather(fx, Lerp(g, { 1, 1, 1 }, 0.3)); f.castAcc = f.castAcc - 1 end
@@ -854,7 +914,7 @@ local function Effects(f, dt)
     ns.FX.Step(fx, dt)
 end
 ns.UnitFrameRingPoint = RingPoint
-ns.UF_SHROUD, ns.UF_GATHER = Shroud, Gather -- for tools/preview_unit_frames.py
+ns.UF_GATHER = Gather
 
 -- === CAST BAR (target) ========================================================
 
@@ -1052,15 +1112,16 @@ end
 -- 3D models don't follow their frame's fading, so fade (and at the bottom, hide) them by hand.
 function FadeFrame(f, alpha)
     if f.unlocked then alpha = 1 end -- always visible while you move it
-    f:SetAlpha(alpha)
     f.fadeAlpha = alpha
+    f.frameA = alpha * (1 - 0.45 * (f.st or 0)) -- in stealth the frame fades half see-through
+    f:SetAlpha(f.frameA)
     local m = f.model
     if alpha < 0.05 then
         if not f.modelFaded then f.modelFaded = true; m:Hide() end
         return
     end
     if f.modelFaded then f.modelFaded = nil; UpdatePortrait(f) end
-    local a = alpha * (1 - 0.45 * (f.st or 0)) -- the head also dims in stealth
+    local a = alpha * (1 - 0.5 * (f.st or 0)) -- the head also dims in stealth
     f.modelAlpha = a
     if m.SetModelAlpha then pcall(m.SetModelAlpha, m, a) end
     m:SetAlpha(a)

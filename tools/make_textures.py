@@ -334,3 +334,19 @@ for sgn in (-1, 1):
 seal += np.exp(-(curve_dist([(-0.06, -0.20), (0, -0.40), (0.06, -0.20)]) / 0.016) ** 2)
 save("sigil", np.clip(a + np.clip(runes, 0, 1) * 0.9 + thorns * 0.8 + np.clip(seal, 0, 1) * 0.85, 0, 1) * (1 - sstep(0.96, 1.0, r)), 256, 256)
 print("sigil ok")
+
+# stealth smoke ribbon: one long tapered stroke of smoke curving a third of the way round
+# a circle (it turns in game), with fine streaks along it; and its thin bright edge
+x, y = grid(256, 256); r = np.hypot(x, y); th = np.mod(np.arctan2(y, x), 2 * np.pi)
+SPAN = np.radians(160)
+k = np.clip(th / SPAN, 0, 1) * (th < SPAN)
+taper = np.sin(k * np.pi) ** 1.1
+rad = 0.86 - 0.05 * k
+width = 0.015 + 0.13 * taper
+across = (r - rad) / (width + 1e-4)
+body = np.exp(-across ** 2) * taper * (th < SPAN)
+streaks = 0.65 + 0.35 * np.sin(across * 5.0 + th * 3.0) * np.sin(th * 11.0 + across * 2.0)
+save("uf2_ribbon", np.clip(body * streaks * 1.1, 0, 1) * (1 - sstep(0.97, 1.0, r)), 256, 256)
+edge = np.exp(-((r - rad - width * 0.85) / 0.008) ** 2) * taper ** 1.5 * (th < SPAN)
+save("uf2_ribbon_edge", np.clip(edge, 0, 1) * (1 - sstep(0.97, 1.0, r)), 256, 256)
+print("ribbon ok")

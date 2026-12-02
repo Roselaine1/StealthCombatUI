@@ -1167,7 +1167,7 @@ do
   ok(round, "effects start on the round portrait's ring")
   ok(P.wings and not P.wings:IsShown() and not P.dragon:IsShown(), "no dragon on your own frame")
   -- player: rogue theme, smoke, numbers
-  ok(P.effect == ns.UF_EFFECTS.smoke, "rogue portrait: shadow smoke")
+  ok(P.effect == ns.UF_EFFECTS.blade, "rogue portrait: a glint of steel and poison")
   ok(P.health.text.text == "50 / 100", "health numbers: " .. tostring(P.health.text.text))
   ok(P.level.text == 58 or P.level.text == "58", "level medallion")
   local oldHealth = UnitHealth
@@ -1176,14 +1176,19 @@ do
   ok(rawequal(P.health.value, SECRET), "hidden health still goes to the bar")
   UnitHealth = oldHealth; fire("UNIT_HEALTH", "player")
   -- effects: subtle out of combat, more in it
-  P.fx.live = {}; P.fx.acc = 0; P.fx.heat = 0.35
-  for _ = 1, 20 do tick(0.1) end
-  local calm = #P.fx.live
+  local emitted, oldEmit = 0, ns.FX.Emit
+  ns.FX.Emit = function(fx, p) if fx == P.fx then emitted = emitted + 1 end return oldEmit(fx, p) end
+  P.fx.live = {}; P.fx.acc = 0; P.fx.heat = 0.5
+  for _ = 1, 200 do tick(0.1) end
+  local calm = emitted; emitted = 0
   local oldCombat = UnitAffectingCombat
   UnitAffectingCombat = function() return true end
-  for _ = 1, 40 do tick(0.1) end
-  local busy = #P.fx.live
-  ok(calm > 0 and busy > calm, ("effects: %d particles out of combat, %d in combat"):format(calm, busy))
+  for _ = 1, 20 do tick(0.1) end
+  emitted = 0
+  for _ = 1, 200 do tick(0.1) end
+  local busy = emitted
+  ns.FX.Emit = oldEmit
+  ok(calm > 0 and busy > calm, ("effects: %d particles in 20s out of combat, %d in combat"):format(calm, busy))
   ok(P.innerLight.alpha and P.innerLight.alpha > 0, "the portrait glows red in combat")
   UnitAffectingCombat = oldCombat
   for _ = 1, 40 do tick(0.1) end
@@ -1240,28 +1245,28 @@ do
     ok(not P.modelFaded and P.model:IsShown() and P.model.alpha == 0.5, "fading back in brings the head back, faded to match")
     ns.UnitFrameFade(P, 1)
   end
-  -- stealth: a shroud of smoke, the head dims, a puff on the way in and out
+  -- stealth: the frame fades into the shadows, ribbons of smoke wrap the ring
   do
     local oldStealth = IsStealthed
     local stealthed = false
     IsStealthed = function() return stealthed end
     P.model:Show()
-    P.fx.live = {}
+    ns.fadeContext.playerAlpha = 1
     for _ = 1, 5 do tick(0.1) end
-    local before = #P.fx.live
+    ok((P.alpha or 1) > 0.95 and P.ribbons[1].body.alpha == 0, "out of stealth: frame solid, no ribbons")
     stealthed = true
-    tick(0.05)
-    local puff = #P.fx.live
-    for _ = 1, 20 do tick(0.1) end
-    ok(puff >= before + 10, ("slipping into stealth puffs smoke (%d -> %d particles)"):format(before, puff))
-    ok(P.st > 0.9 and P.inner.alpha > 0.6, "in stealth the portrait's edge darkens")
-    local smoke = 0
-    for _, p in ipairs(P.fx.live) do if p.orbit and p.tex == "wisp" then smoke = smoke + 1 end end
-    ok(smoke >= 8, "a shroud of smoke circles the ring in stealth (" .. smoke .. " wisps)")
-    ok(P.modelAlpha and P.modelAlpha < 0.7, "the 3D head dims in stealth")
+    for _ = 1, 30 do tick(0.1) end
+    ok(P.st > 0.9 and P.alpha < 0.65 and P.alpha > 0.45, ("in stealth the frame fades half see-through (%.2f)"):format(P.alpha))
+    ok(P.ribbons[1].body.alpha > 0.6 and P.ribbons[2].edge.alpha > 0.2, "two ribbons of smoke wrap the ring")
+    local a1 = P.ribbons[1].ang; tick(0.5)
+    ok(P.ribbons[1].ang ~= a1, "and turn slowly")
+    local hc = P.health.statusColor or P.health.col
+    ok(P.modelAlpha and P.modelAlpha < 0.6, "the 3D head fades with it")
+    ok(P.name.textColor and math.abs(P.name.textColor[1] - P.name.textColor[3]) < 0.2, "colours turn cold grey")
     stealthed = false
-    for _ = 1, 20 do tick(0.1) end
-    ok(P.st < 0.1 and P.modelAlpha > 0.9, "stepping out of stealth brings everything back")
+    for _ = 1, 30 do tick(0.1) end
+    ok(P.st < 0.1 and P.alpha > 0.9 and P.modelAlpha > 0.9 and P.ribbons[1].body.alpha < 0.02, "stepping out brings everything back")
+    ok(P.name.textColor[1] > 0.9 and P.name.textColor[3] < 0.6, "name back in your class colour")
     IsStealthed = oldStealth
   end
   -- combo point gems (secret-safe: each gem is a status bar)

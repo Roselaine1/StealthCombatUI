@@ -37,9 +37,8 @@ run = lua.eval('''function(ns, effect, glow, seconds, extra)
   local e = ns.UF_EFFECTS[effect]
   local t, acc2 = 0, 0
   while t < seconds do
-    fx.acc = fx.acc + (1/60) * e.rate * (extra == "shroud" and 0.3 or 1)
+    fx.acc = fx.acc + (1/60) * e.rate * (extra == "stealth" and 0.3 or 1)
     while fx.acc >= 1 do e.emit(fx); fx.acc = fx.acc - 1 end
-    if extra == "shroud" then acc2 = acc2 + (1/60) * 22; while acc2 >= 1 do ns.UF_SHROUD(fx); acc2 = acc2 - 1 end end
     ns.FX.Step(fx, 1/60); t = t + 1/60
   end
   local out = {}
@@ -51,7 +50,7 @@ run = lua.eval('''function(ns, effect, glow, seconds, extra)
   return out
 end''')
 THEMES = {  # mirrors UnitFrames.lua
-    "ROGUE": ("smoke", (0.42, 0.38, 0.50), (0.55, 0.30, 0.90), (1, 0.96, 0.41), "Rose"),
+    "ROGUE": ("blade", (0.42, 0.38, 0.50), (0.55, 0.30, 0.90), (1, 0.96, 0.41), "Rose"),
     "MAGE": ("arcane", (0.45, 0.60, 0.95), (0.80, 0.45, 1.00), (0.25, 0.78, 0.92), "Mage"),
     "WARLOCK": ("demonic", (0.48, 0.30, 0.58), (0.45, 1.00, 0.25), (0.53, 0.53, 0.93), "Warlock"),
     "PRIEST": ("holy", (0.85, 0.85, 0.80), (1.00, 0.92, 0.60), (1, 1, 1), "Priest"),
@@ -158,22 +157,36 @@ def frame(cls, state="calm", mirrored=False, elite=False, label=None, name=None,
             blit(base, "uf2_pip_bg", px_, py_, 14, 14, (1, 1, 1), 1.0, 0, "BLEND")
             if i < (3 if state != "calm" else 0): blit(base, "uf2_pip", px_, py_, 10, 10, (1, 0.42, 0.22), 1.0, 0, "BLEND")
     if effect:
-        parts = run(ns, effect, lua.table(*g), 2.2, "shroud" if st else None)
+        parts = run(ns, effect, lua.table(*g), 6.0 if effect == "blade" else 2.2, "stealth" if st else None)
         for p in parts.values():
             blit(base, p["tex"], rcx + p["x"] * D / 70, rcy - p["y"] * D / 70, p["w"] * D / 70, p["h"] * D / 70,
                  (p["r"], p["g"], p["b"]), p["a"] * (heat if not st else 1), p["rot"], p["blend"])
+    if st:   # fade into the shadows: cold grey and half see-through, with a shimmer
+        bgc = np.array([0.11, 0.10, 0.09])
+        gray = base.mean(axis=2, keepdims=True)
+        base = base * 0.35 + gray * np.array([0.85, 0.86, 1.0]) * 0.65
+        base = base * 0.55 + bgc * 0.45
+        yy, xx = np.mgrid[0:PH * S, 0:PW * S].astype(np.float32)
+        band = np.exp(-(((xx - yy * 0.6) - 170 * S) / (16 * S)) ** 2)[..., None]
+        mask = ((np.abs(base - bgc).sum(axis=2) > 0.03))[..., None]
+        base = np.clip(base + np.array([0.6, 0.58, 0.9]) * band * mask * 0.3, 0, 1)
+        for size, ang in ((1.36, 0.4), (1.50, 3.6)):   # the ribbons stay clear of the fade
+            blit(base, "uf2_ribbon", rcx, rcy, D * size, D * size, (0.09, 0.06, 0.15), 0.8, ang, "BLEND")
+            blit(base, "uf2_ribbon_edge", rcx, rcy, D * size, D * size, (0.70, 0.52, 1), 0.9, ang)
     img = Image.fromarray((base * 255).astype("uint8"))
     d = ImageDraw.Draw(img)
     fb = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
     f1, f2, f3 = ImageFont.truetype(fb, 13 * S), ImageFont.truetype(fb, 10 * S), ImageFont.truetype(fb, 11 * S)
     c255 = tuple(int(c * 255) for c in (ncol or ccol))
+    if st: c255 = tuple(int((0.3 * c + 0.7 * g2) * 255) for c, g2 in zip(ncol or ccol, (0.7, 0.7, 0.78)))
+    tw = (150, 150, 158) if st else (255, 255, 255)
     nx = (ox + FW - D - 8) if mirrored else (ox + D + 8)
     d.text((nx * S, (oy + 11) * S), name or cname, fill=c255, anchor="rm" if mirrored else "lm", font=f1, stroke_width=S, stroke_fill=(0, 0, 0))
     if elite:
         d.text(((ox + 14) * S, (oy + 11) * S), "Elite", fill=(255, 205, 77), anchor="lm", font=f2, stroke_width=S, stroke_fill=(0, 0, 0))
     d.text((bx * S, by * S), "60", fill=(255, 210, 0), anchor="mm", font=f2)
-    d.text(((cx0 + cw / 2) * S, (oy + HT + 14) * S), "4,423 / 4,423", fill=(255, 255, 255), anchor="mm", font=f2, stroke_width=1, stroke_fill=(0, 0, 0))
-    d.text(((cx0 + cw / 2) * S, (oy + HT + 32) * S), "110 / 110", fill=(255, 255, 255), anchor="mm", font=f2, stroke_width=1, stroke_fill=(0, 0, 0))
+    d.text(((cx0 + cw / 2) * S, (oy + HT + 14) * S), "4,423 / 4,423", fill=tw, anchor="mm", font=f2, stroke_width=1, stroke_fill=(0, 0, 0))
+    d.text(((cx0 + cw / 2) * S, (oy + HT + 32) * S), "110 / 110", fill=tw, anchor="mm", font=f2, stroke_width=1, stroke_fill=(0, 0, 0))
     if label:
         d.text((12 * S, 8 * S), label, fill=(210, 210, 220), anchor="lt", font=f3)
     return img
