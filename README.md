@@ -34,6 +34,20 @@ Copy the `StealthCombatUI` folder into:
 World of Warcraft\_forever_\Interface\AddOns\
 ```
 
+## Automatic updates (Windows)
+
+Instead of copying the folder, you can have the game load the addon straight from a clone of this repository, which updates itself:
+
+1. Install [Git for Windows](https://git-scm.com/download/win).
+2. Download `tools/windows/Setup-AutoUpdate.ps1` and run it:
+   ```
+   powershell -ExecutionPolicy Bypass -File Setup-AutoUpdate.ps1
+   ```
+   If your game isn't in `C:\Program Files (x86)\World of Warcraft\_forever_`, add `-WowPath "<your _forever_ folder>"`.
+3. The first time, Git opens a browser window to sign in to GitHub (the repository is private).
+
+After that, a scheduled task pulls the newest version when you log in to Windows and every hour. `tools/windows/Update-Now.bat` updates right away. Type `/reload` in game to load an update.
+
 ## Repository layout
 
 | Path | What it is |
@@ -42,6 +56,7 @@ World of Warcraft\_forever_\Interface\AddOns\
 | `tests/` | Offline tests: the addon runs against mocked game APIs |
 | `tools/make_textures.py` | Draws the spell-effect particle textures |
 | `tools/preview_spell_fx.py` | Runs the real spell-effect code offline and renders a preview image |
+| `tools/windows/` | Automatic-update setup for Windows |
 
 ## Running the tests
 
