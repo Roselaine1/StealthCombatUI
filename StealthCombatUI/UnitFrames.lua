@@ -1,18 +1,21 @@
 -- StealthCombatUI — Unit frames
--- Player, target and target-of-target frames in a modern card layout (rounded portrait, level
--- pill, name, health and power with numbers), beside the middle of the screen like retail, with:
---   * a 3D portrait (a flat one when the unit is too far away to draw)
---   * a class theme: border colour and a living effect around the portrait. Rogues trail
---     shadow smoke, mages a turning arcane rune, warlocks fel flames, priests holy rays,
---     paladins golden radiance, druids leaves, shamans crackling lightning, hunters drifting
---     wilds, warriors embers. Effects stay subtle out of combat and flare up in it.
+-- Player, target and target-of-target frames in retail's shape, beside the middle of the screen:
+-- a round 3D portrait in a metal ring at the outer end, with the name, health and power running
+-- out from it in a slim housing, and the level on a medallion under the ring.
+--   * a class theme: rogues trail shadow smoke, mages a turning arcane rune, warlocks fel flames,
+--     priests holy rays, paladins golden radiance, druids leaves, shamans crackling lightning,
+--     hunters drifting wilds, warriors embers. A light circles the ring.
+--   * the portrait reacts: a shroud of smoke in stealth (a puff as you slip in and out), a
+--     brighter ring and red glow in combat, light spiralling in while you cast, a red heartbeat
+--     at low health
+--   * combo points as gems under your bars (rogues, and druids in cat form)
 --   * targets wear their own class's theme when they're players; NPCs are red / yellow / green
---     by how they feel about you, gold for elites, silver for rares, burning for bosses
+--     by how they feel about you; elites get gold dragon wings, rares silver ones
 --   * a cast bar under the target (gold when you can interrupt it, grey when you can't)
 --
--- Click a frame to target, right-click for the usual menu. They fade in and out with the rest
--- of the interface. Hold Alt and drag to move, Ctrl+scroll to resize. /stealthui frames preview
--- shows every class theme on the target frame.
+-- Click a frame to target, right-click for the usual menu. They fade with the rest of the
+-- interface. To move them: open Edit Mode, or /stealthui frames move (or hold Alt and drag).
+-- Ctrl+scroll resizes. /stealthui frames preview shows every class theme on the target frame.
 --
 -- In combat this client may hide exact health and power from addons. The bars always work
 -- (status bars accept hidden values); the numbers show whenever the game lets them.
@@ -45,10 +48,10 @@ local CREATURE_THEMES = {
     friendly = { border = { 0.22, 0.52, 0.26 }, glow = { 0.30, 1.00, 0.40 } },
 }
 local CLASSIFICATION = {
-    elite     = { fx = "gold",   border = { 1.00, 0.80, 0.30 }, label = "Elite" },
-    rareelite = { fx = "silver", border = { 1.00, 0.80, 0.30 }, label = "Rare Elite" },
-    rare      = { fx = "silver", border = { 0.80, 0.82, 0.88 }, label = "Rare" },
-    worldboss = { fx = "embers", border = { 1.00, 0.45, 0.20 }, label = "Boss" },
+    elite     = { fx = "gold",   border = { 1.00, 0.80, 0.30 }, label = "Elite",      wings = { 1.00, 0.80, 0.38 } },
+    rareelite = { fx = "silver", border = { 1.00, 0.80, 0.30 }, label = "Rare Elite", wings = { 0.88, 0.90, 0.98 } },
+    rare      = { fx = "silver", border = { 0.80, 0.82, 0.88 }, label = "Rare",       wings = { 0.88, 0.90, 0.98 } },
+    worldboss = { fx = "embers", border = { 1.00, 0.45, 0.20 }, label = "Boss",       wings = { 1.00, 0.70, 0.30 } },
 }
 
 local function ClassColor(class)
@@ -62,7 +65,15 @@ end
 -- little particle engine as the spell glows. rate = particles per second in combat.
 
 local function E(fx, p) ns.FX.Emit(fx, p) end
-local function Edge(fx, where) return ns.FX.EdgePoint(fx, where) end
+-- A point just outside the round portrait: "top", "sides", "bottom" or anywhere.
+local function Edge(fx, where)
+    local a
+    if where == "top" then a = rand(0.15, 0.85) * math.pi
+    elseif where == "bottom" then a = -rand(0.15, 0.85) * math.pi
+    elseif where == "sides" then a = (math.random() < 0.5 and 0 or math.pi) + rand(-0.7, 0.7)
+    else a = rand(0, PI2) end
+    return math.cos(a) * fx.W * 0.6, math.sin(a) * fx.W * 0.6
+end
 
 local EFFECTS = {
     smoke = { rate = 16, emit = function(fx)
@@ -155,13 +166,16 @@ local EFFECTS = {
 ns.UF_EFFECTS = EFFECTS
 
 -- === BUILDING A FRAME =========================================================
--- A modern card: a dark rounded panel with the 3D portrait in a rounded square at one end,
--- name and a level pill on top, health and power bars below. Around it, in your class
--- colour: a softly pulsing edge, a light that travels around the card, and a sheen that
--- sweeps across it now and then. The portrait has the class effect (smoke, runes...).
+-- Retail's shape: the 3D portrait sits in a round metal ring at the outer end, and the name,
+-- health and power run out from it in a slim housing. Around the ring, in your class colour:
+-- a glow that breathes, a spark that circles the ring, and the class effect (smoke, runes...).
+-- Elite targets get gold dragon wings behind the ring, rares silver ones.
 
-local CW, CH = 300, 84
-local PAD = 7
+local D = 84                      -- the ring's diameter
+local FW, FH = 300, 88            -- the whole frame
+local HOUSING_TOP, HOUSING_H = 22, 46
+local MODEL = math.floor(D * 0.68 + 0.5) -- the 3D view: a square that fits inside the ring
+local PIPS = 5
 
 local function Bar(parent, height, r, g, b)
     local bar = CreateFrame("StatusBar", nil, parent)
@@ -193,12 +207,12 @@ local function Tex(parent, layer, name, sub)
     return t
 end
 
-local RefreshModel, RefreshModelSoon, FadeFrame -- defined further down
+local RefreshModel, RefreshModelSoon, FadeFrame, UpdatePips, HookEditMode, UpdateInfo -- defined further down
 
 local function Build(key, unit, mirrored)
     local f = CreateFrame("Button", "SCUI_" .. key .. "Frame", UIParent, "SecureUnitButtonTemplate")
     f.key, f.unit, f.mirrored = key, unit, mirrored
-    f:SetSize(CW, CH)
+    f:SetSize(FW, FH)
     f:SetFrameStrata("LOW")
     f:SetAttribute("unit", unit)
     f:SetAttribute("*type1", "target")
@@ -209,158 +223,204 @@ local function Build(key, unit, mirrored)
     f:SetMovable(true)
     f:SetClampedToScreen(true)
     f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", function(self) if IsAltKeyDown() and not InCombatLockdown() then self:StartMoving() end end)
+    f:SetScript("OnDragStart", function(self)
+        if (self.unlocked or IsAltKeyDown()) and not InCombatLockdown() then self:StartMoving() end
+    end)
     f:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
         local point, _, _, x, y = self:GetPoint()
         ns.db.unitFrames[key:lower()] = { point, x, y }
     end)
+    local sx = mirrored and -1 or 1            -- +1: the ring is on the left
+    local ringX = mirrored and (FW - D / 2) or D / 2
 
-    -- the card
-    f.card = Tex(f, "BACKGROUND", "uf_card")
-    f.card:SetAllPoints()
-    f.card:SetVertexColor(0.07, 0.07, 0.09)
-    f.card:SetAlpha(0.93)
-    f.tint = Tex(f, "BACKGROUND", "uf_card", 1) -- a whisper of class colour
-    f.tint:SetAllPoints()
-    f.tint:SetBlendMode("ADD")
-    f.tint:SetAlpha(0.10)
+    -- the housing for the name and bars, tucked behind the ring
+    local housing = CreateFrame("Frame", nil, f)
+    housing:SetPoint("TOPLEFT", mirrored and 0 or D - 16, -HOUSING_TOP)
+    housing:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", mirrored and -(D - 16) or 0, -(HOUSING_TOP + HOUSING_H))
+    housing:SetFrameLevel(f:GetFrameLevel() + 1)
+    f.housing = housing
+    f.hglow = Tex(housing, "BACKGROUND", "uf2_housing_glow")
+    f.hglow:SetPoint("TOPLEFT", -10, 10) -- the glow texture has a matching margin round the housing
+    f.hglow:SetPoint("BOTTOMRIGHT", 10, -10)
+    f.hglow:SetBlendMode("ADD")
+    f.hbody = Tex(housing, "BORDER", "uf2_housing")
+    f.hbody:SetAllPoints()
+    f.hbody:SetVertexColor(0.85, 0.82, 0.78)
+    if mirrored then f.hbody:SetTexCoord(1, 0, 0, 1) end
 
-    -- light along the edge, and the sheen (clipped to the card)
-    local deco = CreateFrame("Frame", nil, f)
-    deco:SetAllPoints()
-    deco:SetFrameLevel(f:GetFrameLevel() + 1)
-    f.glowOut = Tex(f, "BACKGROUND", "uf_card_glow", -1) -- soft light spilling past the edge
-    f.glowOut:SetPoint("TOPLEFT", -14, 14)
-    f.glowOut:SetPoint("BOTTOMRIGHT", 14, -14)
-    f.glowOut:SetBlendMode("ADD")
-    f.edge = Tex(deco, "ARTWORK", "uf_card_edge")
-    f.edge:SetAllPoints()
-    f.edge:SetBlendMode("ADD")
-    f.comet = Tex(deco, "OVERLAY", "glow")
-    f.comet:SetSize(34, 34)
-    f.comet:SetBlendMode("ADD")
-    f.comet2 = Tex(deco, "OVERLAY", "glow")
-    f.comet2:SetSize(14, 14)
-    f.comet2:SetBlendMode("ADD")
-    local clip = CreateFrame("Frame", nil, f)
-    clip:SetPoint("TOPLEFT", 4, -4)
-    clip:SetPoint("BOTTOMRIGHT", -4, 4)
-    clip:SetFrameLevel(f:GetFrameLevel() + 1)
-    if clip.SetClipsChildren then clip:SetClipsChildren(true) end
-    f.sheen = Tex(clip, "ARTWORK", "uf_sheen")
-    f.sheen:SetSize(CH * 1.6, CH * 1.6)
-    f.sheen:SetBlendMode("ADD")
-    f.sheen:SetAlpha(0)
-    f.clip = clip
+    -- the ring and everything in and around it
+    local ring = CreateFrame("Frame", nil, f)
+    ring:SetSize(D, D)
+    ring:SetPoint("CENTER", f, "TOPLEFT", ringX, -FH / 2)
+    ring:SetFrameLevel(f:GetFrameLevel() + 3)
+    f.pbox = ring
 
-    -- portrait box
-    local pb = CreateFrame("Frame", nil, f)
-    pb:SetSize(PORTRAIT, PORTRAIT)
-    pb:SetPoint(mirrored and "RIGHT" or "LEFT", mirrored and -PAD or PAD, 0)
-    pb:SetFrameLevel(f:GetFrameLevel() + 2)
-    f.pbox = pb
-    f.pbg = Tex(pb, "BACKGROUND")
-    f.pbg:SetAllPoints()
-    f.pbg:SetColorTexture(1, 1, 1, 1)
+    f.wings = Tex(f, "BACKGROUND", "uf2_wings", -2) -- elites: dragon wings behind the ring
+    local WS = D * 256 / 112 * 0.78
+    f.wings:SetSize(WS, WS)
+    f.wings:SetPoint("CENTER", ring, "CENTER", -sx * WS * 64 / 256, 0)
+    if not mirrored then f.wings:SetTexCoord(1, 0, 0, 1) end
+    f.wings:Hide()
 
-    -- behind the portrait: halo, arcane rune, holy rays
-    f.back = CreateFrame("Frame", nil, pb)
-    f.back:SetAllPoints()
-    f.back:SetFrameLevel(pb:GetFrameLevel() + 1)
-    f.halo = Tex(f.back, "BACKGROUND", "glow")
-    f.halo:SetPoint("CENTER")
-    f.halo:SetSize(PORTRAIT * 1.9, PORTRAIT * 1.9)
+    f.halo = Tex(f, "BACKGROUND", "glow", -1) -- a soft light behind the ring
+    f.halo:SetPoint("CENTER", ring, "CENTER")
+    f.halo:SetSize(D * 1.9, D * 1.9)
     f.halo:SetBlendMode("ADD")
     f.halo:SetAlpha(0)
+
+    f.back = CreateFrame("Frame", nil, ring) -- behind the head: disc, arcane rune, holy rays
+    f.back:SetAllPoints()
+    f.back:SetFrameLevel(ring:GetFrameLevel() + 1)
+    f.disc = Tex(f.back, "BACKGROUND", "uf2_disc")
+    f.disc:SetAllPoints()
     f.aura = Tex(f.back, "ARTWORK")
     f.aura:SetPoint("CENTER")
-    f.aura:SetSize(PORTRAIT * 1.5, PORTRAIT * 1.5)
+    f.aura:SetSize(D * 0.95, D * 0.95)
     f.aura:SetBlendMode("ADD")
     f.aura:SetAlpha(0)
     f.rays = {}
     for i = 1, 6 do
         local r = Tex(f.back, "ARTWORK", "ray")
         r:SetBlendMode("ADD")
-        r:SetSize(PORTRAIT * 0.3, PORTRAIT * 0.95)
+        r:SetSize(D * 0.22, D * 0.62)
         r:SetAlpha(0)
         f.rays[i] = r
     end
 
-    -- the 3D portrait, with a flat one for units too far away to draw
-    f.model = CreateFrame("PlayerModel", nil, pb)
+    -- the 3D head, in a square that fits inside the ring (models can't be cut round), and a
+    -- flat portrait for units too far away to draw
+    local hold = CreateFrame("Frame", nil, ring)
+    hold:SetSize(MODEL, MODEL)
+    hold:SetPoint("CENTER")
+    hold:SetFrameLevel(ring:GetFrameLevel() + 2)
+    f.model = CreateFrame("PlayerModel", nil, hold)
     f.model:SetAllPoints()
-    f.model:SetFrameLevel(pb:GetFrameLevel() + 2)
     f.model:SetScript("OnShow", function() RefreshModelSoon(f) end) -- models forget what they show when hidden
-    f.flat = Tex(pb, "ARTWORK")
-    f.flat:SetAllPoints()
-    f.flat:SetTexCoord(0.12, 0.88, 0.12, 0.88)
+    f.flat = Tex(f.back, "ARTWORK", nil, 2)
+    f.flat:SetPoint("CENTER")
+    f.flat:SetSize(D * 0.80, D * 0.80)
     f.flat:Hide()
 
-    -- rounded corners (painted card colour), rim, combat glow, dead shade
-    local top = CreateFrame("Frame", nil, pb)
+    -- over the head: shading at the edge, stealth / combat light, the metal ring, dead shade
+    local top = CreateFrame("Frame", nil, ring)
     top:SetAllPoints()
-    top:SetFrameLevel(pb:GetFrameLevel() + 4)
-    f.shade = Tex(top, "BACKGROUND")
+    top:SetFrameLevel(ring:GetFrameLevel() + 4)
+    f.vignette = Tex(top, "BACKGROUND", "uf2_vignette")
+    f.vignette:SetAllPoints()
+    f.shade = Tex(top, "BORDER", "uf2_disc")
     f.shade:SetAllPoints()
-    f.shade:SetColorTexture(0, 0, 0, 0.6)
+    f.shade:SetVertexColor(0, 0, 0)
+    f.shade:SetAlpha(0.65)
     f.shade:Hide()
-    f.corners = Tex(top, "BORDER", "uf_corner")
-    f.corners:SetAllPoints()
-    f.corners:SetVertexColor(0.07, 0.07, 0.09)
-    f.border = Tex(top, "ARTWORK", "uf_rim")
+    f.inner = Tex(top, "BORDER", "uf2_inner", 1) -- darkens the edge of the portrait in stealth
+    f.inner:SetAllPoints()
+    f.inner:SetVertexColor(0, 0, 0)
+    f.inner:SetAlpha(0)
+    f.innerLight = Tex(top, "ARTWORK", "uf2_inner") -- red in combat, a heartbeat at low health
+    f.innerLight:SetAllPoints()
+    f.innerLight:SetBlendMode("ADD")
+    f.innerLight:SetAlpha(0)
+    f.ringGlow = Tex(top, "ARTWORK", "uf2_ringglow", 1)
+    f.ringGlow:SetPoint("CENTER")
+    f.ringGlow:SetSize(D * 1.3, D * 1.3)
+    f.ringGlow:SetBlendMode("ADD")
+    f.border = Tex(top, "OVERLAY", "uf2_ring")
     f.border:SetAllPoints()
-    f.border:SetBlendMode("ADD")
-    f.combat = Tex(top, "OVERLAY", "frame")
-    f.combat:SetPoint("CENTER")
-    f.combat:SetSize(PORTRAIT * 1.5, PORTRAIT * 1.5)
-    f.combat:SetBlendMode("ADD")
-    f.combat:SetVertexColor(1, 0.2, 0.15)
-    f.combat:SetAlpha(0)
+    f.spark = Tex(top, "OVERLAY", "glow", 1) -- a light circling the ring
+    f.spark:SetSize(26, 26)
+    f.spark:SetBlendMode("ADD")
+    f.spark2 = Tex(top, "OVERLAY", "glow", 2)
+    f.spark2:SetSize(10, 10)
+    f.spark2:SetBlendMode("ADD")
 
-    -- particles around the portrait
+    -- level medallion under the ring
+    local badge = CreateFrame("Frame", nil, ring)
+    badge:SetSize(26, 26)
+    badge:SetPoint("CENTER", ring, "BOTTOM", sx * 22, 8)
+    badge:SetFrameLevel(ring:GetFrameLevel() + 6)
+    f.badgeTex = Tex(badge, "ARTWORK", "uf_badge")
+    f.badgeTex:SetAllPoints()
+    f.level = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.level:SetPoint("CENTER", 0, 0)
+
+    -- particles around the ring
     local fx = CreateFrame("Frame", nil, f)
-    fx:SetPoint("CENTER", pb, "CENTER")
+    fx:SetPoint("CENTER", ring, "CENTER")
     fx:SetSize(PORTRAIT, PORTRAIT)
-    fx:SetFrameLevel(pb:GetFrameLevel() + 6)
-    fx.live, fx.pool, fx.W, fx.acc, fx.t = {}, {}, PORTRAIT, 0, 0
+    fx:SetFrameLevel(ring:GetFrameLevel() + 8)
+    fx.live, fx.pool, fx.W, fx.acc, fx.t, fx.max = {}, {}, PORTRAIT, 0, 0, 120
     fx.style = { color = { 1, 1, 1 } }
     f.fx = fx
 
-    -- text and bars
+    -- name above the housing, bars inside it
     local content = CreateFrame("Frame", nil, f)
-    content:SetPoint("TOPLEFT", mirrored and PAD + 4 or PAD + PORTRAIT + 10, -8)
-    content:SetPoint("BOTTOMRIGHT", mirrored and -(PAD + PORTRAIT + 10) or -(PAD + 4), 8)
-    content:SetFrameLevel(f:GetFrameLevel() + 3)
+    content:SetPoint("TOPLEFT", mirrored and 10 or D + 4, -2)
+    content:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", mirrored and -(D + 4) or -10, -(HOUSING_TOP + HOUSING_H - 7))
+    content:SetFrameLevel(f:GetFrameLevel() + 2)
     f.panel = content
-
-    local pill = CreateFrame("Frame", nil, content)
-    pill:SetSize(34, 17)
-    pill:SetPoint(mirrored and "TOPLEFT" or "TOPRIGHT", 0, 0)
-    f.badgeTex = Tex(pill, "ARTWORK", "uf_pill")
-    f.badgeTex:SetAllPoints()
-    f.level = pill:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    f.level:SetPoint("CENTER", 0, 0)
-
     f.name = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.name:SetPoint(mirrored and "TOPRIGHT" or "TOPLEFT", 0, -1)
-    f.name:SetPoint(mirrored and "LEFT" or "RIGHT", pill, mirrored and "RIGHT" or "LEFT", mirrored and 6 or -6, 0)
+    f.name:SetPoint(mirrored and "TOPRIGHT" or "TOPLEFT", mirrored and -4 or 4, -3)
     f.name:SetJustifyH(mirrored and "RIGHT" or "LEFT")
     f.name:SetWordWrap(false)
     f.tag = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    f.tag:SetPoint(mirrored and "TOPLEFT" or "TOPRIGHT", pill, mirrored and "BOTTOMLEFT" or "BOTTOMRIGHT", 0, -1)
+    f.tag:SetPoint(mirrored and "TOPLEFT" or "TOPRIGHT", mirrored and 4 or -4, -4)
     f.tag:SetJustifyH(mirrored and "LEFT" or "RIGHT")
+    f.name:SetPoint(mirrored and "LEFT" or "RIGHT", f.tag, mirrored and "RIGHT" or "LEFT", mirrored and 6 or -6, 0)
 
-    f.health = Bar(content, 20, 0.18, 0.78, 0.30)
-    f.health:SetPoint("TOPLEFT", 0, -22)
-    f.health:SetPoint("TOPRIGHT", 0, -22)
-    f.power = Bar(content, 11, 1, 0.85, 0.2)
+    f.health = Bar(content, 18, 0.18, 0.78, 0.30)
+    f.health:SetPoint("TOPLEFT", 0, -(HOUSING_TOP + 5))
+    f.health:SetPoint("TOPRIGHT", 0, -(HOUSING_TOP + 5))
+    f.power = Bar(content, 10, 1, 0.85, 0.2)
     f.power:SetPoint("TOPLEFT", f.health, "BOTTOMLEFT", 0, -4)
     f.power:SetPoint("TOPRIGHT", f.health, "BOTTOMRIGHT", 0, -4)
     f.power.text:SetFontObject("GameFontHighlightSmall")
 
+    -- shown while you move the frames (Edit Mode or /stealthui frames move)
+    local box = CreateFrame("Frame", nil, f)
+    box:SetPoint("TOPLEFT", -4, 4)
+    box:SetPoint("BOTTOMRIGHT", 4, -4)
+    box:SetFrameLevel(f:GetFrameLevel() + 20)
+    local boxBg = box:CreateTexture(nil, "BACKGROUND")
+    boxBg:SetAllPoints()
+    boxBg:SetColorTexture(0.25, 0.55, 1, 0.18)
+    local boxEdge = Tex(box, "BORDER", "uf_card_edge")
+    boxEdge:SetAllPoints()
+    boxEdge:SetVertexColor(0.4, 0.75, 1)
+    box.label = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    box.label:SetPoint("BOTTOM", box, "TOP", 0, 2)
+    box.label:SetText((mirrored and "Target" or "Player") .. " frame: drag to move, Ctrl+scroll to resize")
+    box:Hide()
+    f.moveBox = box
+
     frames[key] = f
     return f
+end
+
+-- Combo points as gems under the player's bars. Each gem is a tiny status bar that fills
+-- between n-1 and n points, so it works even when the game hides the number in combat.
+local function BuildPips(f)
+    local row = CreateFrame("Frame", nil, f)
+    row:SetSize(PIPS * 16, 14)
+    row:SetPoint("TOPLEFT", f, "TOPLEFT", D + 8, -(HOUSING_TOP + HOUSING_H + 4))
+    row:SetFrameLevel(f:GetFrameLevel() + 3)
+    row.gems = {}
+    for i = 1, PIPS do
+        local bg = Tex(row, "BACKGROUND", "uf2_pip_bg")
+        bg:SetSize(14, 14)
+        bg:SetPoint("LEFT", (i - 1) * 16, 0)
+        local gem = CreateFrame("StatusBar", nil, row)
+        gem:SetSize(10, 10)
+        gem:SetPoint("CENTER", bg, "CENTER")
+        gem:SetStatusBarTexture(TEX .. "uf2_pip")
+        gem:SetMinMaxValues(i - 1, i)
+        gem:SetValue(0)
+        if gem.SetOrientation then gem:SetOrientation("VERTICAL") end
+        row.gems[i] = gem
+    end
+    row:Hide()
+    f.pips = row
+    return row
 end
 
 local function BuildSmall(key, unit, parent)
@@ -424,7 +484,7 @@ local function Theme(unit)
     local cls = UnitClassification and UnitClassification(unit)
     local c = not ns.IsSecret(cls) and CLASSIFICATION[cls or ""]
     if c then
-        return { fx = c.fx, border = c.border, glow = base.glow, label = c.label }, nameColor
+        return { fx = c.fx, border = c.border, glow = base.glow, label = c.label, wings = c.wings }, nameColor
     end
     return base, nameColor
 end
@@ -432,21 +492,26 @@ end
 local function ApplyTheme(f, theme, nameColor)
     f.theme = theme
     local b, g = theme.border, theme.glow
-    f.border:SetVertexColor(b[1], b[2], b[3])
-    f.badgeTex:SetVertexColor(b[1], b[2], b[3])
-    f.edge:SetVertexColor(b[1], b[2], b[3])
-    f.glowOut:SetVertexColor(g[1], g[2], g[3])
-    f.tint:SetVertexColor(g[1], g[2], g[3])
-    f.comet:SetVertexColor(g[1], g[2], g[3])
-    f.comet2:SetVertexColor(1, 1, 1)
-    f.sheen:SetVertexColor(g[1] * 0.6 + 0.4, g[2] * 0.6 + 0.4, g[3] * 0.6 + 0.4)
-    f.pbg:SetGradient("VERTICAL", CreateColor(g[1] * 0.08, g[2] * 0.08, g[3] * 0.08, 1),
-        CreateColor(g[1] * 0.3, g[2] * 0.3, g[3] * 0.3, 1))
+    -- the metal keeps its own colour, with a hint of the theme
+    f.border:SetVertexColor(0.70 + 0.30 * b[1], 0.68 + 0.30 * b[2], 0.66 + 0.30 * b[3])
+    f.badgeTex:SetVertexColor(0.70 + 0.30 * b[1], 0.68 + 0.30 * b[2], 0.66 + 0.30 * b[3])
+    f.hglow:SetVertexColor(g[1], g[2], g[3])
+    f.ringGlow:SetVertexColor(g[1], g[2], g[3])
+    f.spark:SetVertexColor(g[1], g[2], g[3])
+    f.spark2:SetVertexColor(1, 1, 1)
+    f.disc:SetVertexColor(g[1] * 0.35, g[2] * 0.35, g[3] * 0.35)
     f.name:SetTextColor(nameColor[1], nameColor[2], nameColor[3])
     f.tag:SetText(theme.label or "")
     f.tag:SetTextColor(b[1], b[2], b[3])
     f.fx.style = { color = g }
     f.halo:SetVertexColor(g[1], g[2], g[3])
+    local wings = theme.wings
+    if wings then
+        f.wings:SetVertexColor(wings[1], wings[2], wings[3])
+        f.wings:Show()
+    else
+        f.wings:Hide()
+    end
     local effect = theme.fx and EFFECTS[theme.fx]
     f.effect = effect
     if effect and effect.aura then
@@ -515,7 +580,7 @@ local function UpdatePower(f)
     if c then f.power:SetStatusBarColor(c.r, c.g, c.b) end
 end
 
-local function UpdateInfo(f)
+function UpdateInfo(f)
     local unit = f.unit
     if not UnitExists(unit) then return end
     local name = UnitName(unit)
@@ -543,29 +608,83 @@ end
 ns.UpdateUnitFrame = UpdateInfo
 
 -- === EFFECTS LOOP =============================================================
+-- On top of the class effect, the portrait reacts to what you're doing:
+--   stealth  a shroud of smoke wraps the ring, the portrait dims, the glow turns deep violet;
+--            a puff of smoke when you slip in and when you step out
+--   combat   the ring burns brighter and the inside glows red, the effect flares up
+--   casting  light spirals into the portrait while you cast or channel
+--   low life a red heartbeat inside the ring (when the game lets addons read your health)
 
--- A point on the card's rounded edge, `s` from 0 to 1 around it (clockwise from top left).
-local function EdgePath(s)
-    local hw, hh, r = CW / 2 - 3, CH / 2 - 3, 13
-    local sx, sy = 2 * (hw - r), 2 * (hh - r)
-    local arc = math.pi * r / 2
-    local total = 2 * sx + 2 * sy + 4 * arc
-    local d = (s % 1) * total
-    local segs = {
-        { sx, function(t) return -hw + r + t, hh end },
-        { arc, function(t) local a = math.pi / 2 - t / r return hw - r + math.cos(a) * r, hh - r + math.sin(a) * r end },
-        { sy, function(t) return hw, hh - r - t end },
-        { arc, function(t) local a = -t / r return hw - r + math.cos(a) * r, -hh + r + math.sin(a) * r end },
-        { sx, function(t) return hw - r - t, -hh end },
-        { arc, function(t) local a = -math.pi / 2 - t / r return -hw + r + math.cos(a) * r, -hh + r + math.sin(a) * r end },
-        { sy, function(t) return -hw, -hh + r + t end },
-        { arc, function(t) local a = math.pi - t / r return -hw + r + math.cos(a) * r, hh - r + math.sin(a) * r end },
-    }
-    for _, seg in ipairs(segs) do
-        if d <= seg[1] then return seg[2](d) end
-        d = d - seg[1]
+local STEALTH_GLOW = { 0.45, 0.20, 0.85 }
+
+-- A point on the ring, `where` = "top", "sides", "bottom" or anywhere.
+local function RingPoint(fx, where, rScale)
+    local a
+    if where == "top" then a = rand(0.2, 0.8) * math.pi
+    elseif where == "bottom" then a = -rand(0.2, 0.8) * math.pi
+    elseif where == "sides" then a = (math.random() < 0.5 and 0 or math.pi) + rand(-0.6, 0.6)
+    else a = rand(0, PI2) end
+    local r = fx.W * 0.62 * (rScale or 1)
+    return math.cos(a) * r, math.sin(a) * r, a
+end
+
+local function SmokePuff(fx, n, speed)
+    local W = fx.W
+    for i = 1, n do
+        local a = (i / n) * PI2 + rand(-0.25, 0.25)
+        local v = rand(speed * 0.7, speed * 1.2) * W
+        E(fx, { tex = "wisp", blend = "BLEND", x = math.cos(a) * W * 0.5, y = math.sin(a) * W * 0.5,
+            vx = math.cos(a) * v, vy = math.sin(a) * v, drag = 2.5, life = rand(0.8, 1.3), s0 = 0.35 * W, s1 = 0.95 * W,
+            rot = rand(0, PI2), vrot = rand(-1.5, 1.5), col = { 0.04, 0.02, 0.07 }, a = 0.75, fadeIn = 0.08 })
+        if i % 2 == 0 then
+            E(fx, { tex = "wisp", x = math.cos(a) * W * 0.5, y = math.sin(a) * W * 0.5,
+                vx = math.cos(a) * v * 0.8, vy = math.sin(a) * v * 0.8, drag = 2.5, life = rand(0.6, 1.0),
+                s0 = 0.3 * W, s1 = 0.8 * W, rot = rand(0, PI2), vrot = rand(-1, 1), col = STEALTH_GLOW, a = 0.55, fadeIn = 0.08 })
+        end
     end
-    return -hw + r, hh
+end
+
+-- The stealth shroud: dark smoke and violet wisps circling the ring.
+local function Shroud(fx)
+    local W = fx.W
+    local dir = math.random() < 0.7 and 1 or -1
+    E(fx, { tex = "wisp", blend = "BLEND", orbit = { r = rand(0.52, 0.72) * W, ang = rand(0, PI2), w = rand(0.6, 1.3) * dir, rise = rand(0.02, 0.12) * W },
+        life = rand(1.6, 2.6), s0 = rand(0.35, 0.5) * W, s1 = rand(0.7, 1.0) * W, rot = rand(0, PI2), vrot = rand(-0.8, 0.8),
+        col = { 0.03, 0.02, 0.05 }, a = 0.7, fadeIn = 0.35 })
+    if math.random() < 0.55 then
+        E(fx, { tex = "wisp", orbit = { r = rand(0.55, 0.75) * W, ang = rand(0, PI2), w = rand(0.8, 1.6) * dir, rise = rand(0.05, 0.15) * W },
+            life = rand(1.2, 2.0), s0 = rand(0.25, 0.4) * W, s1 = rand(0.6, 0.85) * W, rot = rand(0, PI2), vrot = rand(-1, 1),
+            col = STEALTH_GLOW, a = 0.45, fadeIn = 0.35 })
+    end
+    if math.random() < 0.08 then -- a glint, like eyes in the dark
+        local x, y = RingPoint(fx, "top", 0.9)
+        E(fx, { tex = "spark", x = x, y = y, life = 0.5, s0 = 0.12 * W, s1 = 0.02 * W, col = { 0.8, 0.6, 1 }, flicker = true })
+    end
+end
+
+-- Casting: light drawn in from the ring to the portrait.
+local function Gather(fx, col)
+    local W = fx.W
+    local a = rand(0, PI2)
+    local r = W * rand(0.7, 0.85)
+    E(fx, { tex = "spark", orbit = { r = r, ang = a, w = rand(2.5, 4) * (math.random() < 0.5 and -1 or 1), dr = -r * 1.4 },
+        life = 0.6, s0 = rand(0.12, 0.2) * W, s1 = 0.04 * W, col = col, flicker = true, fadeIn = 0.2 })
+end
+
+local function Lerp(a, b, k) return { a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k } end
+local function Approach(cur, target, dt, speed) return cur + (target - cur) * math.min(1, dt * speed) end
+
+-- Your health as 0..1 when the game lets addons read it (nil in combat on this client).
+local function HealthFraction(unit)
+    local hp, max = UnitHealth(unit), UnitHealthMax(unit)
+    if ns.IsSecret(hp) or ns.IsSecret(max) or type(hp) ~= "number" or type(max) ~= "number" or max <= 0 then return nil end
+    return hp / max
+end
+
+local function IsCasting(unit)
+    local c = UnitCastingInfo(unit)
+    if c == nil then c = UnitChannelInfo(unit) end
+    return c ~= nil
 end
 
 local function Effects(f, dt)
@@ -576,60 +695,104 @@ local function Effects(f, dt)
     local on = db.effects and f:GetEffectiveAlpha() > 0.05 and UnitExists(f.unit)
     local inCombat = on and UnitAffectingCombat(f.unit)
     if ns.IsSecret(inCombat) then inCombat = false end
-    local intensity = on and (inCombat and 1 or 0.5) or 0
-    fx.heat = (fx.heat or 0) + ((intensity - (fx.heat or 0)) * math.min(1, dt * 2))
-    local heat = fx.heat * strength
-    local e = f.effect
+    inCombat = inCombat and true or false
+    local isPlayer = UnitIsUnit and UnitIsUnit(f.unit, "player")
+    if ns.IsSecret(isPlayer) then isPlayer = false end
 
-    -- the card: pulsing edge, a travelling light, a sheen now and then
-    local pulse = 0.8 + 0.2 * math.sin(fx.t * 2.2)
-    f.edge:SetAlpha(on and math.min(1, 0.45 + 0.35 * heat) * pulse or 0.4)
-    f.glowOut:SetAlpha(on and math.min(0.9, 0.15 + 0.35 * heat) * pulse or 0)
+    -- states, eased so they fade in and out
+    local stealthed = on and isPlayer and IsStealthed and IsStealthed()
+    if ns.IsSecret(stealthed) then stealthed = false end
+    stealthed = stealthed and true or false
+    if stealthed ~= (f.wasStealthed or false) then
+        if on then SmokePuff(fx, stealthed and 14 or 10, stealthed and 0.9 or 1.4) end
+        f.wasStealthed = stealthed
+    end
+    f.st = Approach(f.st or 0, stealthed and 1 or 0, dt, 2.5)
+    f.cb = Approach(f.cb or 0, inCombat and 1 or 0, dt, 3)
+    local casting = on and isPlayer and IsCasting(f.unit)
+    f.cs = Approach(f.cs or 0, casting and 1 or 0, dt, 5)
+    local hpf = on and HealthFraction(f.unit)
+    local low = hpf and hpf > 0 and hpf < 0.35
+    f.lo = Approach(f.lo or 0, low and 1 or 0, dt, 3)
+
+    local intensity = on and (inCombat and 1 or 0.5) or 0
+    fx.heat = Approach(fx.heat or 0, intensity, dt, 2)
+    local heat = fx.heat * strength
+    local st, cb = f.st, f.cb
+    local e = f.effect
+    local g = f.theme and f.theme.glow or { 1, 1, 1 }
+    local glow = Lerp(Lerp(g, { 1, 0.25, 0.15 }, cb * 0.35), STEALTH_GLOW, st * 0.8)
+
+    -- the ring: a breathing glow and a light that circles it
+    local pulse = 0.8 + 0.2 * math.sin(fx.t * (2.2 + 1.8 * cb))
+    f.ringGlow:SetVertexColor(glow[1], glow[2], glow[3])
+    f.ringGlow:SetAlpha(on and math.min(1, (0.22 + 0.4 * heat + 0.25 * st)) * pulse or 0)
+    f.hglow:SetAlpha(on and math.min(0.8, 0.12 + 0.25 * heat) * pulse * (1 - 0.6 * st) or 0)
+    f.halo:SetVertexColor(glow[1], glow[2], glow[3])
+    f.halo:SetAlpha(e and on and math.min(0.7, (0.06 + 0.22 * heat + 0.15 * st)) * (0.85 + 0.15 * math.sin(fx.t * 2)) or 0)
     if on then
-        f.cometS = (f.cometS or 0) + dt * (0.08 + 0.10 * fx.heat) * (f.mirrored and -1 or 1)
-        local x, y = EdgePath(f.cometS)
-        f.comet:ClearAllPoints(); f.comet:SetPoint("CENTER", f, "CENTER", x, y)
-        f.comet2:ClearAllPoints(); f.comet2:SetPoint("CENTER", f, "CENTER", x, y)
-        f.comet:SetAlpha(math.min(1, 0.4 + 0.6 * heat))
-        f.comet2:SetAlpha(math.min(1, 0.3 + 0.5 * heat))
-        local cycle = (fx.t + (f.mirrored and 3 or 0)) % 7
-        if cycle < 1.4 then
-            local k = cycle / 1.4
-            f.sheen:ClearAllPoints()
-            f.sheen:SetPoint("CENTER", f.clip, "CENTER", (k - 0.5) * (CW + CH * 1.6), 0)
-            f.sheen:SetAlpha(math.sin(k * math.pi) * math.min(0.5, 0.25 + 0.25 * heat))
-        else
-            f.sheen:SetAlpha(0)
-        end
+        f.sparkA = (f.sparkA or 0) + dt * (1.1 + 1.6 * cb - 0.5 * st) * (f.mirrored and -1 or 1)
+        local r = D * 0.45
+        local x, y = math.cos(f.sparkA) * r, math.sin(f.sparkA) * r
+        f.spark:ClearAllPoints(); f.spark:SetPoint("CENTER", f.pbox, "CENTER", x, y)
+        f.spark2:ClearAllPoints(); f.spark2:SetPoint("CENTER", f.pbox, "CENTER", x, y)
+        f.spark:SetVertexColor(glow[1], glow[2], glow[3])
+        f.spark:SetAlpha(math.min(1, 0.45 + 0.55 * heat))
+        f.spark2:SetAlpha(math.min(1, 0.35 + 0.5 * heat))
     else
-        f.comet:SetAlpha(0); f.comet2:SetAlpha(0); f.sheen:SetAlpha(0)
+        f.spark:SetAlpha(0); f.spark2:SetAlpha(0)
     end
 
-    -- the portrait's class effect
-    f.halo:SetAlpha(e and on and math.min(0.8, (0.18 + 0.3 * heat)) * (0.85 + 0.15 * math.sin(fx.t * 2)) or 0)
+    -- inside the ring: stealth darkens the edge; combat glows red; low health beats
+    f.inner:SetAlpha(on and st * 0.85 or 0)
+    local beat = f.lo > 0.01 and (math.max(0, math.sin(fx.t * 7)) ^ 4) * f.lo or 0
+    local red = math.max(cb * (0.25 + 0.15 * math.sin(fx.t * 4)), beat * 0.9)
+    f.innerLight:SetVertexColor(1, 0.15 + 0.1 * (1 - beat), 0.1)
+    f.innerLight:SetAlpha(on and red * (1 - 0.6 * st) or 0)
+    f.disc:SetVertexColor(glow[1] * (0.35 - 0.2 * st), glow[2] * (0.35 - 0.2 * st), glow[3] * (0.35 - 0.2 * st))
+
+    -- the 3D head: dims in stealth (models don't follow fading, so it's done by hand)
+    local m = f.model
+    if m:IsShown() then
+        local a = (f.fadeAlpha or 1) * (1 - 0.45 * st)
+        if math.abs(a - (f.modelAlpha or -1)) > 0.01 then
+            f.modelAlpha = a
+            if m.SetModelAlpha then pcall(m.SetModelAlpha, m, a) end
+            m:SetAlpha(a)
+        end
+    end
+
+    -- particles: the class effect (quieter in stealth), the shroud, cast light
     if on and e then
-        fx.acc = fx.acc + dt * e.rate * heat
+        fx.acc = fx.acc + dt * e.rate * heat * (1 - 0.7 * st)
         while fx.acc >= 1 do e.emit(fx); fx.acc = fx.acc - 1 end
         if e.aura then
-            f.aura:SetAlpha(math.min(1, 0.25 + 0.45 * heat))
+            f.aura:SetAlpha(math.min(1, 0.25 + 0.45 * heat) * (1 - 0.5 * st))
             if f.aura.SetRotation then f.aura:SetRotation(fx.t * e.auraSpin) end
         end
         if e.rays then
             for i, r in ipairs(f.rays) do
                 local a = fx.t * e.raySpin + (i - 1) / #f.rays * PI2
-                local len = PORTRAIT * 0.95
+                local len = D * 0.62
                 r:ClearAllPoints()
                 r:SetPoint("CENTER", f.back, "CENTER", math.cos(a) * len * 0.5, math.sin(a) * len * 0.5)
                 if r.SetRotation then r:SetRotation(a - math.pi / 2) end
-                r:SetAlpha(math.min(1, (0.2 + 0.35 * heat)) * (0.75 + 0.25 * math.sin(fx.t * 3 + i)))
+                r:SetAlpha(math.min(1, (0.2 + 0.35 * heat)) * (0.75 + 0.25 * math.sin(fx.t * 3 + i)) * (1 - 0.6 * st))
             end
         end
     end
+    if on and st > 0.05 then
+        f.shroudAcc = (f.shroudAcc or 0) + dt * 22 * st * strength
+        while f.shroudAcc >= 1 do Shroud(fx); f.shroudAcc = f.shroudAcc - 1 end
+    end
+    if on and f.cs > 0.05 then
+        f.castAcc = (f.castAcc or 0) + dt * 18 * f.cs * strength
+        while f.castAcc >= 1 do Gather(fx, Lerp(g, { 1, 1, 1 }, 0.3)); f.castAcc = f.castAcc - 1 end
+    end
     ns.FX.Step(fx, dt)
-    -- combat: the portrait's edge glows red
-    f.combat:SetAlpha(inCombat and (0.35 + 0.25 * math.sin(fx.t * 4)) or 0)
 end
-ns.UnitFrameEdgePath = EdgePath
+ns.UnitFrameRingPoint = RingPoint
+ns.UF_SHROUD, ns.UF_GATHER = Shroud, Gather -- for tools/preview_unit_frames.py
 
 -- === CAST BAR (target) ========================================================
 
@@ -637,8 +800,8 @@ local function BuildCastBar(f)
     local c = CreateFrame("StatusBar", nil, f)
     c:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
     c:SetHeight(11)
-    c:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 24, -6)
-    c:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", -8, -6)
+    c:SetPoint("TOPLEFT", f.housing, "BOTTOMLEFT", 26, -6)
+    c:SetPoint("TOPRIGHT", f.housing, "BOTTOMRIGHT", -14, -6)
     local bg = c:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0, 0, 0, 0.7)
@@ -692,6 +855,87 @@ end
 
 function ns.UnitFramesActive() return ns.db and ns.db.unitFrames.enabled and frames.Player ~= nil end
 
+-- === COMBO POINT GEMS =========================================================
+
+local COMBO_POWER = (Enum and Enum.PowerType and Enum.PowerType.ComboPoints) or 4
+local ENERGY = (Enum and Enum.PowerType and Enum.PowerType.Energy) or 3
+
+function UpdatePips(f)
+    local row = f.pips
+    if not row then return end
+    local show = ns.IsClass("ROGUE")
+    if not show then -- druids: only in cat form (energy)
+        local ok, pt = pcall(UnitPowerType, "player")
+        show = ok and not ns.IsSecret(pt) and pt == ENERGY
+    end
+    if row:IsShown() ~= show then row:SetShown(show) end
+    if not show then return end
+    local ok, cp = pcall(UnitPower, "player", COMBO_POWER)
+    if not ok then return end
+    local g = ns.IsClass("ROGUE") and { 1, 0.42, 0.22 } or { 1, 0.62, 0.2 }
+    for _, gem in ipairs(row.gems) do
+        pcall(gem.SetValue, gem, cp)
+        gem:SetStatusBarColor(g[1], g[2], g[3])
+    end
+end
+
+-- === MOVING THE FRAMES ========================================================
+-- Edit Mode unlocks them (and locks them again when you leave it); so does
+-- /stealthui frames move. While unlocked they're outlined in blue, stay fully visible, and
+-- drag without Alt. The target frame shows you as a stand-in when nothing is targeted.
+
+local function SetUnlocked(on, quiet)
+    if InCombatLockdown() then
+        if not quiet then ns.Print("You can't move the frames in combat.") end
+        return false
+    end
+    for _, key in ipairs({ "Player", "Target" }) do
+        local f = frames[key]
+        if f then
+            f.unlocked = on or nil
+            f.moveBox:SetShown(on and true or false)
+            FadeFrame(f, ns.fadeContext and ns.fadeContext[key == "Player" and "playerAlpha" or "targetAlpha"] or 1)
+        end
+    end
+    local t = frames.Target
+    if t then
+        if on then
+            if UnregisterUnitWatch then UnregisterUnitWatch(t) end
+            if not UnitExists("target") and not t.previewClass then
+                t.placeholder = true
+                t.unit = "player"
+                t:SetAttribute("unit", "player")
+                UpdateInfo(t)
+            end
+            t:Show()
+        else
+            if t.placeholder then
+                t.placeholder = nil
+                t.unit = "target"
+                t:SetAttribute("unit", "target")
+            end
+            if RegisterUnitWatch then RegisterUnitWatch(t) end
+            if UnitExists("target") then UpdateInfo(t) end
+        end
+    end
+    return true
+end
+ns.SetUnitFramesUnlocked = SetUnlocked
+
+local editHooked = false
+function HookEditMode()
+    if editHooked then return end
+    if EventRegistry and EventRegistry.RegisterCallback then
+        EventRegistry:RegisterCallback("EditMode.Enter", function() SetUnlocked(true, true) end, frames)
+        EventRegistry:RegisterCallback("EditMode.Exit", function() SetUnlocked(false, true) end, frames)
+        editHooked = true
+    elseif EditModeManagerFrame and EditModeManagerFrame.HookScript then
+        EditModeManagerFrame:HookScript("OnShow", function() SetUnlocked(true, true) end)
+        EditModeManagerFrame:HookScript("OnHide", function() SetUnlocked(false, true) end)
+        editHooked = true
+    end
+end
+
 -- === SET UP ===================================================================
 
 local function Place(f, key)
@@ -713,7 +957,8 @@ local function Setup()
     local target = Build("Target", "target", true)
     BuildCastBar(target)
     local tot = BuildSmall("TargetTarget", "targettarget", target)
-    tot:SetPoint("TOPRIGHT", target, "BOTTOMRIGHT", -6, -22)
+    tot:SetPoint("TOPRIGHT", target.housing, "BOTTOMRIGHT", -2, -24)
+    if ns.IsClass("ROGUE") or ns.IsClass("DRUID") then BuildPips(player) end
     Place(player, "player")
     Place(target, "target")
     ns.Scalable(player, "playerframe", function(point, x, y) ns.db.unitFrames.player = { point, x, y } end)
@@ -722,6 +967,7 @@ local function Setup()
     ns.SEGMENTS.targetframe.after = function() RefreshModelSoon(target) end
     if RegisterUnitWatch then RegisterUnitWatch(target); RegisterUnitWatch(tot) end
     ns.ufPlayer, ns.ufTarget = player, target
+    HookEditMode()
     if ns.db.unitFrames.hideBlizzard then HideBlizzard() end
     UpdateInfo(player)
     if UnitExists("target") then UpdateInfo(target) end
@@ -732,6 +978,7 @@ local function Setup()
         dt = math.min(dt, 0.1)
         Effects(player, dt)
         Effects(target, dt)
+        UpdatePips(player)
         tick = tick + dt
         if tick >= 0.2 then
             tick = 0
@@ -742,15 +989,19 @@ end
 
 -- 3D models don't follow their frame's fading, so fade (and at the bottom, hide) them by hand.
 function FadeFrame(f, alpha)
+    if f.unlocked then alpha = 1 end -- always visible while you move it
     f:SetAlpha(alpha)
+    f.fadeAlpha = alpha
     local m = f.model
     if alpha < 0.05 then
         if not f.modelFaded then f.modelFaded = true; m:Hide() end
         return
     end
     if f.modelFaded then f.modelFaded = nil; UpdatePortrait(f) end
-    if m.SetModelAlpha then pcall(m.SetModelAlpha, m, alpha) end
-    m:SetAlpha(alpha)
+    local a = alpha * (1 - 0.45 * (f.st or 0)) -- the head also dims in stealth
+    f.modelAlpha = a
+    if m.SetModelAlpha then pcall(m.SetModelAlpha, m, a) end
+    m:SetAlpha(a)
 end
 
 ns.UnitFrameFade = function(f, a) FadeFrame(f, a) end
@@ -857,6 +1108,14 @@ ns.Command("frames", function(rest)
         db.numbers = not db.numbers
         ns.Print("Health and power numbers: " .. ns.OnOff(db.numbers) .. ".")
         for _, f in pairs(frames) do UpdateInfo(f) end
+    elseif arg == "move" or arg == "unlock" or arg == "lock" then
+        local f = frames.Player
+        if not f then ns.Print("Unit frames are off (/stealthui frames on).") return end
+        local on = arg ~= "lock" and not f.unlocked
+        if SetUnlocked(on) then
+            ns.Print(on and "Frames unlocked: drag them where you like (Ctrl+scroll to resize). Type /stealthui frames move again to lock them."
+                or "Frames locked.")
+        end
     elseif arg == "reset" then
         db.player, db.target = { "CENTER", -270, -190 }, { "CENTER", 270, -190 }
         if not InCombatLockdown() then
@@ -869,6 +1128,7 @@ ns.Command("frames", function(rest)
         print("  |cffffd100/stealthui frames preview|r — see every class theme")
         print("  |cffffd100/stealthui frames effects||numbers|r — effects / health numbers on or off")
         print("  |cffffd100/stealthui frames strength 50-200|r — how strong the effects are")
-        print("  |cffffd100/stealthui frames on||off|r (then /reload) · |cffffd100frames reset|r · hold Alt and drag to move")
+        print("  |cffffd100/stealthui frames move|r — unlock to drag and resize them (Edit Mode does this too)")
+        print("  |cffffd100/stealthui frames on||off|r (then /reload) · |cffffd100frames reset|r")
     end
-end, "player / target frames (preview, effects, numbers, on/off, reset)", 6)
+end, "player / target frames (move, preview, effects, numbers, on/off, reset)", 6)

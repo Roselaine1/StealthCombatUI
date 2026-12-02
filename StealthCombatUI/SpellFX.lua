@@ -109,7 +109,7 @@ local function Size() return (ns.db and ns.db.spellFX.size) or 1 end
 -- Adds one particle. p: tex, x, y, vx, vy, ax, ay, drag, life, s0, s1, rot, vrot, a, col,
 -- blend, fadeIn, orbit = { r, ang, w, rise }, flicker
 local function Emit(fx, p)
-    if #fx.live >= 70 then return end
+    if #fx.live >= (fx.max or 70) then return end
     local t = table.remove(fx.pool)
     if not t then t = fx:CreateTexture(nil, "OVERLAY") end
     t:SetTexture(TEX .. p.tex)

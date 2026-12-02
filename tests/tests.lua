@@ -1158,15 +1158,14 @@ do
   ok(unitWatched[T] and unitWatched[TT], "target frames show and hide with the target (secure unit watch)")
   ok(ns.UnitFramesActive(), "unit frames active")
   ok(db.unitFrames.player[1] == "CENTER" and db.unitFrames.player[2] < 0 and db.unitFrames.target[2] > 0, "frames sit either side of the middle")
-  local px, py = ns.UnitFrameEdgePath(0)
-  local smooth, inside = true, true
-  for i = 1, 400 do
-    local x, y = ns.UnitFrameEdgePath(i / 400)
-    if math.abs(x - px) + math.abs(y - py) > 4 then smooth = false end
-    if math.abs(x) > 150 or math.abs(y) > 42 then inside = false end
-    px, py = x, y
+  local round = true
+  for i = 1, 200 do
+    local x, y = ns.UnitFrameRingPoint(P.fx)
+    local r = math.sqrt(x * x + y * y)
+    if math.abs(r - P.fx.W * 0.62) > 0.01 then round = false end
   end
-  ok(smooth and inside, "the edge light travels smoothly around the card")
+  ok(round, "effects start on the round portrait's ring")
+  ok(P.wings and not P.wings:IsShown(), "no wings on your own frame")
   -- player: rogue theme, smoke, numbers
   ok(P.effect == ns.UF_EFFECTS.smoke, "rogue portrait: shadow smoke")
   ok(P.health.text.text == "50 / 100", "health numbers: " .. tostring(P.health.text.text))
@@ -1185,7 +1184,7 @@ do
   for _ = 1, 40 do tick(0.1) end
   local busy = #P.fx.live
   ok(calm > 0 and busy > calm, ("effects: %d particles out of combat, %d in combat"):format(calm, busy))
-  ok(P.combat.alpha and P.combat.alpha > 0, "the portrait glows red in combat")
+  ok(P.innerLight.alpha and P.innerLight.alpha > 0, "the portrait glows red in combat")
   UnitAffectingCombat = oldCombat
   for _ = 1, 40 do tick(0.1) end
   -- target: a hostile elite NPC, then a mage
@@ -1196,6 +1195,7 @@ do
   UnitClassification = function(u) if u == "target" then return "elite" end return "normal" end
   fire("PLAYER_TARGET_CHANGED")
   ok(T.tag.text == "Elite" and T.effect == ns.UF_EFFECTS.gold, "hostile elite: gold border, Elite tag, gold motes")
+  ok(T.wings:IsShown() and T.wings.col and T.wings.col[3] < 0.5, "elites get gold dragon wings")
   local r, g = T.name.textColor and T.name.textColor[1], T.name.textColor and T.name.textColor[2]
   UnitClassification = function() return "normal" end
   fire("PLAYER_TARGET_CHANGED")
@@ -1234,6 +1234,52 @@ do
     ns.UnitFrameFade(P, 0.5)
     ok(not P.modelFaded and P.model:IsShown() and P.model.alpha == 0.5, "fading back in brings the head back, faded to match")
     ns.UnitFrameFade(P, 1)
+  end
+  -- stealth: a shroud of smoke, the head dims, a puff on the way in and out
+  do
+    local oldStealth = IsStealthed
+    local stealthed = false
+    IsStealthed = function() return stealthed end
+    P.model:Show()
+    P.fx.live = {}
+    for _ = 1, 5 do tick(0.1) end
+    local before = #P.fx.live
+    stealthed = true
+    tick(0.05)
+    local puff = #P.fx.live
+    for _ = 1, 20 do tick(0.1) end
+    ok(puff >= before + 10, ("slipping into stealth puffs smoke (%d -> %d particles)"):format(before, puff))
+    ok(P.st > 0.9 and P.inner.alpha > 0.6, "in stealth the portrait's edge darkens")
+    local smoke = 0
+    for _, p in ipairs(P.fx.live) do if p.orbit and p.tex == "wisp" then smoke = smoke + 1 end end
+    ok(smoke >= 8, "a shroud of smoke circles the ring in stealth (" .. smoke .. " wisps)")
+    ok(P.modelAlpha and P.modelAlpha < 0.7, "the 3D head dims in stealth")
+    stealthed = false
+    for _ = 1, 20 do tick(0.1) end
+    ok(P.st < 0.1 and P.modelAlpha > 0.9, "stepping out of stealth brings everything back")
+    IsStealthed = oldStealth
+  end
+  -- combo point gems (secret-safe: each gem is a status bar)
+  do
+    ok(P.pips and #P.pips.gems == 5, "five combo point gems on a rogue")
+    local oldPower = UnitPower
+    UnitPower = function(u, kind) if kind == 4 then return SECRET end return oldPower(u, kind) end
+    tick(0.05)
+    ok(P.pips:IsShown() and rawequal(P.pips.gems[3].value, SECRET), "hidden combo points still fill the gems")
+    UnitPower = oldPower
+    tick(0.05)
+  end
+  -- moving: /stealthui frames move, and Edit Mode
+  do
+    SlashCmdList.STEALTHUI("frames move")
+    ok(P.unlocked and P.moveBox:IsShown() and T.moveBox:IsShown(), "frames move: both frames unlocked and outlined")
+    ok(T:IsShown() and not unitWatched[T], "the target frame stays up to be placed, even with no target")
+    SlashCmdList.STEALTHUI("frames move")
+    ok(not P.unlocked and not P.moveBox:IsShown() and unitWatched[T] and T.unit == "target", "and locked again")
+    EventRegistry:TriggerEvent("EditMode.Enter")
+    ok(P.unlocked and T.moveBox:IsShown(), "opening Edit Mode unlocks the frames")
+    EventRegistry:TriggerEvent("EditMode.Exit")
+    ok(not P.unlocked and not T.moveBox:IsShown(), "leaving Edit Mode locks them")
   end
   -- preview cycles class themes on the target frame
   SlashCmdList.STEALTHUI("frames preview")

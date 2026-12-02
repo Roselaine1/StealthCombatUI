@@ -20,6 +20,7 @@ function Frame(kind)
   f.GetScript = function(self, n) return scripts[self] and scripts[self][n] end
   f.GetAlpha = function(self) return self.alpha end
   f.SetAlpha = function(self, a) self.alpha = a end
+  f.SetVertexColor = function(self, r, g, b) self.col = { r, g, b } end
   f.IsShown = function(self) return self.shown end
   f.IsVisible = function(self) return self.shown end
   f.Show = function(self) self.shown = true end
@@ -315,6 +316,10 @@ BreakUpLargeNumbers = BreakUpLargeNumbers or function(n)
 UnitCastingInfo = UnitCastingInfo or function() return nil end
 UnitChannelInfo = UnitChannelInfo or function() return nil end
 RegisterUnitWatch = RegisterUnitWatch or function(f) unitWatched = unitWatched or {}; unitWatched[f] = true end
+UnregisterUnitWatch = function(f) if unitWatched then unitWatched[f] = nil end end
+EventRegistry = { callbacks = {} }
+function EventRegistry:RegisterCallback(name, fn, owner) self.callbacks[name] = self.callbacks[name] or {}; table.insert(self.callbacks[name], fn) end
+function EventRegistry:TriggerEvent(name, ...) for _, fn in ipairs(self.callbacks[name] or {}) do fn(...) end end
 GameTooltip_SetDefaultAnchor = GameTooltip_SetDefaultAnchor or function() end
 RAID_CLASS_COLORS = RAID_CLASS_COLORS or { ROGUE = { r = 1, g = 0.96, b = 0.41 }, MAGE = { r = 0.25, g = 0.78, b = 0.92 } }
 UnitPowerMax = UnitPowerMax or function() return 100 end
