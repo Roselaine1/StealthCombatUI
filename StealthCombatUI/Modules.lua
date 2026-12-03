@@ -1,20 +1,27 @@
--- StealthCombatUI — Modules window
--- A Leatrix-style panel with a switch for every module, by category, so any part of the addon
--- can be turned off on its own to test it. Changes apply after a reload (a switched-off module
--- doesn't load at all), and the Reload UI button lights up when one is waiting.
+-- StealthCombatUI — Settings window
+-- One window for everything, Leatrix-style:
+--   * left: Overview and the categories
+--   * middle: the modules in that category, each with its on/off switch and what it's doing
+--   * right: the selected module — what it does, all its settings (checkboxes, sliders), the
+--     size of its window, and buttons for its own windows
+-- Switching a module on or off applies after a reload (a module that's off doesn't load at
+-- all); the Reload UI button glows when a change is waiting. Settings apply straight away.
 --
--- Open it with /stealthui modules, or Ctrl-click the minimap button.
--- To track a problem down: Disable all, Reload UI, then switch modules back on a few at a time.
+-- Open it with /stealthui options (or /stealthui modules), right-click or Ctrl-click the
+-- minimap button, or from Blizzard's settings (Esc > Options > AddOns > StealthCombatUI).
 
 local _, ns = ...
 
-local W, H = 720, 500
-local SIDE = 170
-local ROW = 46
+local W, H = 920, 560
+local SIDE, LIST = 170, 300
+local ROW = 38
+local PANE_W = W - (SIDE + LIST + 26) - 18 -- the settings pane's width (text wraps to it)
 
-local win, pages, sideButtons, rows = nil, {}, {}, {}
+local win, sideButtons = nil, {}
+local rows = {}
 ns.ModuleRows = rows
-local current = "overview"
+local current, selected = "overview", nil
+local pane, paneWidgets = nil, {}
 
 local function Label(key)
     local m = ns.moduleInfoByKey[key]
@@ -30,12 +37,12 @@ local function ClassList(classes)
     return table.concat(names, " and ")
 end
 
--- What a module is doing right now, and what it will do after a reload.
+-- What a module is doing now, and what it will do after a reload.
 local function Status(key)
     local wanted, loaded = ns.ModuleWanted(key), ns.moduleLoaded[key] and true or false
     local blocked, req = ns.ModuleBlocked(key)
     local willLoad = wanted and not blocked
-    if blocked == "class" and wanted then
+    if blocked == "class" then
         return "|cff888888" .. ClassList(ns.moduleInfoByKey[key].classes) .. " only|r", false
     end
     if willLoad ~= loaded then
@@ -70,7 +77,25 @@ local function SetWanted(key, on)
     Refresh()
 end
 
--- === BUILDING =================================================================
+-- Buttons for a module's own windows and tests.
+local ACTIONS = {
+    Wardrobe = { { "Open the Wardrobe", function() if ns.ToggleWardrobe then ns.ToggleWardrobe() end end } },
+    Ledger = { { "Open the Shadow Ledger", function() if ns.ToggleLedger then ns.ToggleLedger() end end } },
+    Restock = { { "Edit the restock list", "restock" } },
+    FarmTracker = { { "Open the farming tracker", "farm" } },
+    SpellFX = { { "Show every effect", "fx test" } },
+    ClassKit = { { "Show the tools bar", "kit" } },
+    Cooldowns = { { "Move it back", "cooldowns reset" } },
+    UIScale = { { "Sharpest size for my screen", "scale pixel" } },
+}
+local function Run(action)
+    local what = action[2]
+    if type(what) == "function" then what() return end
+    local cmd, rest = what:match("^(%S+)%s*(.-)$")
+    if ns.commands[cmd] then ns.commands[cmd].fn(rest) else ns.Print(Label(selected) .. " isn't running right now.") end
+end
+
+-- === WIDGETS ==================================================================
 
 local function Button(parent, text, w)
     local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
@@ -79,28 +104,174 @@ local function Button(parent, text, w)
     return b
 end
 
-local function BuildRow(page, m, y)
-    local row = CreateFrame("Frame", nil, page)
+local function Line(parent, a, b, horizontal)
+    local t = parent:CreateTexture(nil, "ARTWORK")
+    t:SetColorTexture(1, 1, 1, 0.08)
+    if horizontal then t:SetHeight(1) else t:SetWidth(1) end
+    t:SetPoint(a[1], a[2], a[3]); t:SetPoint(b[1], b[2], b[3])
+    return t
+end
+
+local function Percent(v) return ("%d%%"):format(math.floor(v * 100 + 0.5)) end
+
+-- A setting with a tick box.
+local function CheckSetting(parent, opt, y)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetPoint("TOPLEFT", 0, y)
+    f:SetPoint("RIGHT", parent, "RIGHT", 0, 0)
+    local check = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+    check:SetSize(24, 24)
+    check:SetPoint("TOPLEFT", 0, 0)
+    check:SetChecked(ns.GetOption(opt[1]) and true or false)
+    check:SetScript("OnClick", function(self) ns.SetOption(opt, self:GetChecked() and true or false) end)
+    local name = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    name:SetPoint("TOPLEFT", check, "TOPRIGHT", 4, -4)
+    name:SetWidth(PANE_W - 30) -- a set width, so wrapped text measures right straight away
+    name:SetJustifyH("LEFT")
+    name:SetText(opt[2])
+    local tip = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    tip:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -2)
+    tip:SetWidth(PANE_W - 30)
+    tip:SetJustifyH("LEFT")
+    tip:SetTextColor(0.65, 0.65, 0.7)
+    tip:SetText(opt[3] or "")
+    local tipH = tonumber(tip.GetStringHeight and tip:GetStringHeight()) or 12
+    local nameH = tonumber(name.GetStringHeight and name:GetStringHeight()) or 14
+    local height = 10 + math.max(14, nameH) + math.max(12, tipH)
+    f:SetHeight(height)
+    f.check, f.path = check, opt[1]
+    return f, height + 8
+end
+
+-- A setting with a slider.
+local function SliderSetting(parent, opt, y)
+    local range = opt[5]
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetPoint("TOPLEFT", 0, y)
+    f:SetPoint("RIGHT", parent, "RIGHT", 0, 0)
+    f:SetHeight(46)
+    local name = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    name:SetPoint("TOPLEFT", 4, 0)
+    name:SetText(opt[2])
+    local value = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    value:SetPoint("TOPRIGHT", -4, 0)
+    local slider = CreateFrame("Slider", nil, f, "BackdropTemplate")
+    slider:SetOrientation("HORIZONTAL")
+    slider:SetPoint("TOPLEFT", 4, -20)
+    slider:SetPoint("RIGHT", f, "RIGHT", -4, 0)
+    slider:SetHeight(16)
+    if slider.SetBackdrop then
+        slider:SetBackdrop({ bgFile = "Interface\\Buttons\\UI-SliderBar-Background",
+            edgeFile = "Interface\\Buttons\\UI-SliderBar-Border", edgeSize = 8, tile = true, tileSize = 8,
+            insets = { left = 3, right = 3, top = 6, bottom = 6 } })
+    end
+    slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+    slider:SetMinMaxValues(range[1], range[2])
+    slider:SetValueStep(range[3])
+    if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+    local v = tonumber(ns.GetOption(opt[1])) or range[1]
+    f.setting = true
+    slider:SetValue(v)
+    value:SetText(Percent(v))
+    f.setting = false
+    slider:SetScript("OnValueChanged", function(_, val)
+        if f.setting then return end
+        val = math.floor(val / range[3] + 0.5) * range[3]
+        value:SetText(Percent(val))
+        ns.SetOption(opt, val)
+    end)
+    if opt[3] then
+        f:EnableMouse(true)
+        f:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(opt[2], 1, 0.82, 0)
+            GameTooltip:AddLine(opt[3], 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    f.slider, f.value, f.path = slider, value, opt[1]
+    return f, 52
+end
+
+-- === THE RIGHT-HAND PANE ======================================================
+
+local function ClearPane()
+    for _, w in ipairs(paneWidgets) do w:Hide(); w:ClearAllPoints() end
+    wipe(paneWidgets)
+end
+
+local function ShowModule(key)
+    selected = key
+    ClearPane()
+    for _, row in ipairs(rows) do row.sel:SetShown(row.key == key) end
+    if not key then pane:Hide() return end
+    pane:Show()
+    local m = ns.moduleInfoByKey[key]
+    pane.title:SetText(m.label)
+    pane.desc:SetText(m.desc)
+    local needs = ""
+    if m.requires then
+        local list = {}
+        for _, r in ipairs(m.requires) do table.insert(list, Label(r)) end
+        needs = "   ·   needs " .. table.concat(list, ", ")
+    end
+    pane.needs = needs
+    pane.status:SetText(Status(key) .. "|cff888888" .. needs .. "|r")
+    local y = 0
+    local opts = ns.ModuleOptions(key)
+    if #opts == 0 then
+        local none = pane.body:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+        none:SetPoint("TOPLEFT", 4, y)
+        none:SetText("Nothing to set: it's either on or off.")
+        table.insert(paneWidgets, none)
+        y = y - 24
+    end
+    for _, opt in ipairs(opts) do
+        local w, h
+        if opt[5] then w, h = SliderSetting(pane.body, opt, y) else w, h = CheckSetting(pane.body, opt, y) end
+        table.insert(paneWidgets, w)
+        y = y - h
+    end
+    for i, action in ipairs(ACTIONS[key] or {}) do
+        local b = Button(pane.body, action[1], 190)
+        b:SetPoint("TOPLEFT", ((i - 1) % 2) * 200, y - 6 - math.floor((i - 1) / 2) * 30)
+        b:SetScript("OnClick", function() Run(action) end)
+        b:SetEnabled(ns.moduleLoaded[key] and true or false)
+        table.insert(paneWidgets, b)
+    end
+    pane.widgets = paneWidgets
+end
+ns.ShowModuleSettings = ShowModule
+
+-- === BUILDING =================================================================
+
+local function BuildRow(list, m, y)
+    local row = CreateFrame("Button", nil, list)
     row:SetPoint("TOPLEFT", 0, y)
-    row:SetPoint("RIGHT", page, "RIGHT", 0, 0)
+    row:SetPoint("RIGHT", list, "RIGHT", 0, 0)
     row:SetHeight(ROW)
+    row.sel = row:CreateTexture(nil, "BACKGROUND")
+    row.sel:SetAllPoints()
+    row.sel:SetColorTexture(0.3, 0.55, 1, 0.18)
+    row.sel:Hide()
+    local hl = row:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.05)
     local check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
-    check:SetSize(26, 26)
-    check:SetPoint("TOPLEFT", 0, -2)
+    check:SetSize(24, 24)
+    check:SetPoint("LEFT", 2, 0)
     check:SetScript("OnClick", function(self) SetWanted(m.key, self:GetChecked() and true or false) end)
     local name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    name:SetPoint("TOPLEFT", check, "TOPRIGHT", 4, -5)
+    name:SetPoint("TOPLEFT", check, "TOPRIGHT", 4, 1)
     name:SetText(m.label)
     local status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    status:SetPoint("TOPRIGHT", row, "TOPRIGHT", -6, -7)
-    status:SetJustifyH("RIGHT")
-    local desc = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    desc:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -3)
-    desc:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-    desc:SetJustifyH("LEFT")
-    desc:SetTextColor(0.72, 0.72, 0.76)
-    desc:SetText(m.desc)
-    row.check, row.name, row.status, row.desc, row.key = check, name, status, desc, m.key
+    status:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -2)
+    local arrow = row:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    arrow:SetPoint("RIGHT", -6, 0)
+    arrow:SetText(">")
+    row:SetScript("OnClick", function() ShowModule(m.key) end)
+    row.check, row.name, row.status, row.key, row.cat = check, name, status, m.key, m.cat
     table.insert(rows, row)
     return row
 end
@@ -132,26 +303,15 @@ local function Build()
     sub:SetPoint("LEFT", title, "RIGHT", 10, -1)
     local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("StealthCombatUI", "Version")
         or (GetAddOnMetadata and GetAddOnMetadata("StealthCombatUI", "Version"))
-    sub:SetText("Modules" .. (version and ("  ·  " .. version) or ""))
+    sub:SetText("Settings" .. (version and ("  ·  " .. version) or ""))
     sub:SetTextColor(0.6, 0.6, 0.65)
     local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -4, -4)
 
-    local divider = win:CreateTexture(nil, "ARTWORK")
-    divider:SetColorTexture(1, 1, 1, 0.08)
-    divider:SetPoint("TOPLEFT", SIDE, -46)
-    divider:SetPoint("BOTTOMLEFT", SIDE, 48)
-    divider:SetWidth(1)
-    local line = win:CreateTexture(nil, "ARTWORK")
-    line:SetColorTexture(1, 1, 1, 0.08)
-    line:SetPoint("TOPLEFT", 10, -44)
-    line:SetPoint("TOPRIGHT", -10, -44)
-    line:SetHeight(1)
-    local bottomLine = win:CreateTexture(nil, "ARTWORK")
-    bottomLine:SetColorTexture(1, 1, 1, 0.08)
-    bottomLine:SetPoint("BOTTOMLEFT", 10, 46)
-    bottomLine:SetPoint("BOTTOMRIGHT", -10, 46)
-    bottomLine:SetHeight(1)
+    Line(win, { "TOPLEFT", 10, -44 }, { "TOPRIGHT", -10, -44 }, true)
+    Line(win, { "BOTTOMLEFT", 10, 46 }, { "BOTTOMRIGHT", -10, 46 }, true)
+    Line(win, { "TOPLEFT", SIDE, -46 }, { "BOTTOMLEFT", SIDE, 48 })
+    Line(win, { "TOPLEFT", SIDE + LIST + 12, -46 }, { "BOTTOMLEFT", SIDE + LIST + 12, 48 })
 
     -- the menu down the left
     local menu = { { key = "overview", label = "Overview" } }
@@ -163,41 +323,67 @@ local function Build()
         b.sel = b:CreateTexture(nil, "BACKGROUND")
         b.sel:SetAllPoints()
         b.sel:SetColorTexture(0.3, 0.55, 1, 0.22)
-        b.hl = b:CreateTexture(nil, "HIGHLIGHT")
-        b.hl:SetAllPoints()
-        b.hl:SetColorTexture(1, 1, 1, 0.06)
+        local hl = b:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.06)
         b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         b.text:SetPoint("LEFT", 10, 0)
         b.text:SetText(item.label)
         b.key = item.key
-        b:SetScript("OnClick", function() current = item.key; Refresh() end)
+        b:SetScript("OnClick", function()
+            current = item.key
+            local first
+            for _, row in ipairs(rows) do if row.cat == current and not first then first = row.key end end
+            ShowModule(first)
+            Refresh()
+        end)
         sideButtons[i] = b
     end
 
-    -- one page per category
+    -- the middle: one list of modules per category, and the overview text
+    win.lists = {}
+    for _, c in ipairs(ns.MODULE_CATEGORIES) do
+        local list = CreateFrame("Frame", nil, win)
+        list:SetPoint("TOPLEFT", SIDE + 6, -52)
+        list:SetSize(LIST, H - 110)
+        local y = 0
+        for _, m in ipairs(ns.MODULE_INFO) do
+            if m.cat == c.key then BuildRow(list, m, y); y = y - ROW end
+        end
+        win.lists[c.key] = list
+    end
     local overview = CreateFrame("Frame", nil, win)
     overview:SetPoint("TOPLEFT", SIDE + 18, -56)
     overview:SetPoint("BOTTOMRIGHT", -18, 56)
-    local text = overview:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    text:SetPoint("TOPLEFT")
-    text:SetPoint("RIGHT")
-    text:SetJustifyH("LEFT")
-    text:SetSpacing(4)
-    overview.text = text
-    pages.overview = overview
-    for _, c in ipairs(ns.MODULE_CATEGORIES) do
-        local page = CreateFrame("Frame", nil, win)
-        page:SetPoint("TOPLEFT", SIDE + 18, -56)
-        page:SetPoint("BOTTOMRIGHT", -18, 56)
-        local y = 0
-        for _, m in ipairs(ns.MODULE_INFO) do
-            if m.cat == c.key then
-                BuildRow(page, m, y)
-                y = y - ROW
-            end
-        end
-        pages[c.key] = page
-    end
+    overview.text = overview:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    overview.text:SetPoint("TOPLEFT")
+    overview.text:SetPoint("RIGHT")
+    overview.text:SetJustifyH("LEFT")
+    if overview.text.SetSpacing then overview.text:SetSpacing(4) end
+    win.overview = overview
+
+    -- the right: the selected module
+    pane = CreateFrame("Frame", nil, win)
+    pane:SetPoint("TOPLEFT", SIDE + LIST + 26, -54)
+    pane:SetPoint("BOTTOMRIGHT", -18, 54)
+    pane.title = pane:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    pane.title:SetPoint("TOPLEFT", 0, 0)
+    pane.desc = pane:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    pane.desc:SetPoint("TOPLEFT", pane.title, "BOTTOMLEFT", 0, -6)
+    pane.desc:SetWidth(PANE_W)
+    pane.desc:SetJustifyH("LEFT")
+    pane.status = pane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    pane.status:SetPoint("TOPLEFT", pane.desc, "BOTTOMLEFT", 0, -6)
+    local sep = pane:CreateTexture(nil, "ARTWORK")
+    sep:SetColorTexture(1, 1, 1, 0.08)
+    sep:SetHeight(1)
+    sep:SetPoint("TOPLEFT", pane.status, "BOTTOMLEFT", 0, -10)
+    sep:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
+    pane.body = CreateFrame("Frame", nil, pane)
+    pane.body:SetPoint("TOPLEFT", sep, "BOTTOMLEFT", 0, -10)
+    pane.body:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 0, 0)
+    pane:Hide()
+    win.pane = pane
 
     -- the buttons along the bottom
     local all = Button(win, "Enable all")
@@ -221,19 +407,19 @@ local function Build()
     reload.glow:SetTexture("Interface\\Buttons\\UI-Panel-Button-Glow")
     reload.glow:SetTexCoord(0, 0.75, 0, 0.609375)
     reload.glow:SetBlendMode("ADD")
-    reload.glow:SetAlpha(0)
+    reload.glow:Hide()
+    local pulse = reload.glow.CreateAnimationGroup and reload.glow:CreateAnimationGroup()
+    if pulse then -- an animation, not per-frame code
+        local a = pulse:CreateAnimation("Alpha")
+        if a then a:SetFromAlpha(0.2); a:SetToAlpha(0.9); a:SetDuration(0.6) end
+        pulse:SetLooping("BOUNCE")
+        reload.pulse = pulse
+    end
     win.reload = reload
-    local note = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    note:SetPoint("RIGHT", reload, "LEFT", -12, 0)
-    note:SetJustifyH("RIGHT")
-    win.note = note
-
-    local t = 0
-    win:SetScript("OnUpdate", function(_, elapsed)
-        t = t + elapsed
-        reload.glow:SetAlpha(win.pending and (0.45 + 0.45 * math.sin(t * 4)) or 0)
-    end)
+    win.note = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    win.note:SetPoint("RIGHT", reload, "LEFT", -12, 0)
     win:Hide()
+    ns.Scalable(win, "settings")
 end
 
 -- === FILLING IN ===============================================================
@@ -241,36 +427,42 @@ end
 function Refresh()
     if not win then return end
     for _, b in ipairs(sideButtons) do b.sel:SetShown(b.key == current) end
-    for key, page in pairs(pages) do page:SetShown(key == current) end
+    for key, list in pairs(win.lists) do list:SetShown(key == current) end
+    win.overview:SetShown(current == "overview")
+    if current == "overview" then pane:Hide() end
     for _, row in ipairs(rows) do
-        local wanted = ns.ModuleWanted(row.key)
-        row.check:SetChecked(wanted)
-        local status = Status(row.key)
-        row.status:SetText(status)
-        local blocked = ns.ModuleBlocked(row.key)
-        local dim = blocked == "class"
+        row.check:SetChecked(ns.ModuleWanted(row.key))
+        row.status:SetText((Status(row.key)))
+        local dim = ns.ModuleBlocked(row.key) == "class"
         row.name:SetTextColor(dim and 0.5 or 1, dim and 0.5 or 0.82, dim and 0.5 or 0)
+    end
+    if selected and pane:IsShown() then
+        pane.status:SetText(Status(selected) .. "|cff888888" .. (pane.needs or "") .. "|r")
     end
     local running, total = 0, 0
     for _, m in ipairs(ns.MODULE_INFO) do
         total = total + 1
         if ns.moduleLoaded[m.key] then running = running + 1 end
     end
-    pages.overview.text:SetText(
+    win.overview.text:SetText(
         ("|cffffd100%d of %d modules are running.|r\n\n"):format(running, total) ..
-        "Every part of StealthCombatUI is a module you can switch off on its own. A module " ..
-        "that's off doesn't load at all, so it can't affect the game in any way.\n\n" ..
+        "Pick a category on the left. Each module has a switch, and clicking its name shows " ..
+        "everything you can set for it on the right. Settings apply straight away; switching a " ..
+        "module on or off applies after a reload, and a module that's off doesn't load at all.\n\n" ..
         "|cffffd100Tracking a problem down|r\n" ..
         "1.  Click |cffffffffDisable all|r, then |cffffffffReload UI|r. If the problem is gone, it's " ..
         "one of the modules.\n" ..
         "2.  Switch a few modules back on, reload, and check again.\n" ..
         "3.  When the problem comes back, it's in the last few you switched on. Turn those off " ..
         "one at a time to find which.\n\n" ..
-        "Changes apply after a reload. The |cffffffffReload UI|r button glows when a change is waiting.\n" ..
-        "Your settings for a module are kept while it's off.")
+        "Your settings for a module are kept while it's off. Hold Ctrl and scroll over this window to resize it.")
     local pending = PendingCount()
     win.pending = pending > 0
     win.note:SetText(pending > 0 and ("|cffffcc33%d change%s waiting for a reload|r"):format(pending, pending == 1 and "" or "s") or "")
+    win.reload.glow:SetShown(pending > 0)
+    if win.reload.pulse then
+        if pending > 0 then win.reload.pulse:Play() else win.reload.pulse:Stop() end
+    end
 end
 
 function ns.ToggleModules()
@@ -278,4 +470,15 @@ function ns.ToggleModules()
     if win:IsShown() then win:Hide() else win:Show(); Refresh() end
 end
 
-ns.Command("modules", function() ns.ToggleModules() end, "switch each part of the addon on or off (for testing)", 1)
+-- Opens the window, at a module's settings if one is named.
+function ns.OpenSettings(key)
+    if not win then Build() end
+    win:Show()
+    if key and ns.moduleInfoByKey[key] then
+        current = ns.moduleInfoByKey[key].cat
+        ShowModule(key)
+    end
+    Refresh()
+end
+
+ns.Command("modules", function() ns.ToggleModules() end, "the settings window: every part of the addon, its switch and its settings", 1)

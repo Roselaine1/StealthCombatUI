@@ -49,8 +49,9 @@ ok(ns.PortraitOverlays.player and ns.PortraitOverlays.player.effect == ns.PFX_EF
 for _ = 1, 30 do tick(0.1) end
 ok(ns.commands.ledger == nil and ns.commands.lockpick == nil, "no ledger or lockpick commands")
 ok(ns.commands.fx and ns.commands.wardrobe and ns.commands.hud and ns.commands.kit, "shared commands kept")
-local titles = table.concat(sectionTitles, ",")
-ok(titles:find(ns.ClassName()) and not titles:find("Rogue"), "settings section is " .. ns.ClassName() .. ": " .. titles)
+local pick = false
+for _, opt in ipairs(ns.ModuleOptions("HUD")) do if opt[1] == "hud.pickMarks" then pick = true end end
+ok(not pick and ns.ModuleBlocked("Lockpick") == "class", "no rogue-only settings or modules for a " .. ns.ClassName())
 ok(ns.WardrobeAdd("pickpocket", "|Hitem:2105::::|h[Shirt]|h") == false, "no pickpocket set")
 local fallback = ({ MAGE = "arcane", PRIEST = "holy", WARRIOR = "physical", DRUID = "nature", WARLOCK = "shadow",
   PALADIN = "holy", SHAMAN = "nature", HUNTER = "physical" })[MOCK_CLASS]

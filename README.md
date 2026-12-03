@@ -6,7 +6,7 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
 
 - **Hides the interface until you need it.** Bars, frames, chat, buffs and the tracker fade out and come back in combat, when you target an enemy, or while you hold Alt.
 - **Cursor tooltip and world sparkles.** The tooltip follows your mouse, and sparkles appear on clickable objects such as chests and quest items.
-- **Portrait effects.** Living effects around the portraits on Blizzard's own player and target frames: your class's effect (a glint of steel and poison, an arcane rune, a demonic sigil with fel fire, holy rays, radiance, leaves, lightning, wilds, embers), smoke ribbons and a half see-through frame in stealth, a red glow in combat, light spiralling in while you cast, a heartbeat at low health. Blizzard's frames themselves are never changed (`/stealthui portraits`).
+- **Portrait effects.** Living effects around the portraits on Blizzard's own player and target frames: your class's effect (a glint of steel and poison, an arcane rune, a demonic sigil with fel fire, holy rays, radiance, leaves, lightning, wilds, embers), smoke ribbons and a half see-through frame in stealth, a red glow in combat, light spiralling in while you cast, a heartbeat at low health. Your combo points show as sparks around the target's portrait, with a red ring at five. Blizzard's frames themselves are never changed (`/stealthui portraits`).
 - **HUD.** A slim health and power display under your character, with combo points for rogues and druids and darkened screen edges while stealthed.
 - **Glowing spell presses.** Action buttons light up in the spell's element (fire, frost, arcane, shadow, holy, nature, lightning or physical).
 - **Class tools bar.** One-click buttons that only appear when there's something to do:
@@ -27,7 +27,7 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
 - **Small extras.** Custom PvP kill and death sounds, loot pop-ups, and a UI scale below the game's 64% minimum.
 - **Window sizes.** Every window can be resized on its own: hold Ctrl and scroll over it, or use `/stealthui size`.
 
-- **Modules window.** Every part of the addon can be switched off on its own, Leatrix-style, to track down a problem: `/stealthui modules`, or Ctrl-click the minimap button. A module that's off doesn't load at all.
+- **Settings window.** Everything in one place, Leatrix-style: categories on the left, each module with its on/off switch in the middle, and the selected module's settings (checkboxes, sliders, its window size) on the right. `/stealthui options`, right-click the minimap button, or from Blizzard's settings. A module that's off doesn't load at all, so it's also how to track a problem down.
 
 Type `/stealthui` in game for every command.
 

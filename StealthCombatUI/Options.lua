@@ -1,12 +1,13 @@
 -- StealthCombatUI — Options
--- The settings window (Esc > Options > AddOns > StealthCombatUI), the minimap button,
--- and the /stealthui command that routes to every module's commands.
+-- Every setting (each belongs to a module; the settings window in Modules.lua shows them),
+-- the minimap button, and the /stealthui command that routes to every module's commands.
 
 local _, ns = ...
 local Print = ns.Print
 
--- === SETTINGS WINDOW ==========================================================
--- { section } or { path, label, tooltip, onChange }
+-- === SETTINGS =================================================================
+-- { section } or { path, label, tooltip, onChange, range }. Sections are only for reading
+-- this list; the window sorts settings by module.
 
 local function Refresh() if ns.RefreshAllPlates then ns.RefreshAllPlates() end end
 
@@ -91,6 +92,8 @@ for _, key in ipairs(ns.SEGMENT_ORDER) do
         only = (key == "lockpick" or key == "ledger") and "ROGUE" or nil })
 end
 
+ns.OPTION_LIST = OPTIONS
+
 local function Resolve(path)
     local tbl, key = ns.db, path
     local parent, child = path:match("^(%w+)%.(%w+)$")
@@ -104,57 +107,90 @@ local function Lookup(tbl, key, path)
     return ns.DEFAULTS[key]
 end
 
-local category
+-- === SETTINGS, BY MODULE ======================================================
+-- Every setting above belongs to a module; the settings window (Modules.lua) shows each one
+-- in its module's pane. Settings that are a module's own on/off switch (see the setting =
+-- field in Core.lua's MODULE_INFO) are shown as that switch instead.
 
-local function BuildSettings()
-    if not (Settings and Settings.RegisterVerticalLayoutCategory and Settings.RegisterAddOnSetting) then return end
-    local layout
-    category, layout = Settings.RegisterVerticalLayoutCategory("StealthCombatUI")
+local PATH_MODULE = {
+    alwaysShow = "Fader", showOnEnemyTarget = "Fader", showWhenRecovering = "Fader", hideWhenMounted = "Fader",
+    showMenusInTown = "Fader", chat = "Fader", cursorTooltip = "Cursor", autoDarnassian = "Language",
+    uiScale = "UIScale", portraitFX = "PortraitFX", hud = "HUD", interrupt = "Interrupt", cooldowns = "Cooldowns",
+    spellFX = "SpellFX", kit = "ClassKit", buffs = "Buffs", sparkles = "Cursor", wisp = "Wisp", pvpSounds = "PvPSounds",
+    wardrobe = "Wardrobe", bags = "Bags", toasts = "Toasts", lure = "Lure", lockpick = "Lockpick", restock = "Restock",
+    warnings = "Warnings", merchant = "Merchant", auction = "Auction",
+}
+local PATH_EXCEPTIONS = { ["hud.finisher"] = "Finisher", ["sparkles.npcs"] = "Wisp" }
+local SEGMENT_MODULE = { kit = "ClassKit", hud = "HUD", lure = "Lure", toasts = "Toasts", farm = "FarmTracker",
+    restock = "Restock", wardrobe = "Wardrobe", lockpick = "Lockpick", ledger = "Ledger", cooldowns = "Cooldowns" }
+
+function ns.OptionModule(path)
+    if PATH_EXCEPTIONS[path] then return PATH_EXCEPTIONS[path] end
+    local seg = path:match("^scales%.(%w+)$")
+    if seg then return SEGMENT_MODULE[seg] end
+    return PATH_MODULE[path:match("^(%w+)") or path]
+end
+
+-- The settings shown in a module's pane (for this class), in order.
+function ns.ModuleOptions(key)
+    local switch = ns.moduleInfoByKey[key] and ns.moduleInfoByKey[key].setting
+    local list = {}
     for _, opt in ipairs(OPTIONS) do
-        if (opt.only and opt.only ~= ns.CLASS) or (opt.classes and not opt.classes[ns.CLASS or ""]) then
-            -- another class's option: not shown
-        elseif #opt == 1 then
-            if CreateSettingsListSectionHeaderInitializer and layout then
-                local title = opt[1] == "CLASS" and ns.ClassName() or opt[1]
-                layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(title))
-            end
-        else
-            local path, label, tip, onChange, range = opt[1], opt[2], opt[3], opt[4], opt[5]
-            local tbl, key = Resolve(path)
-            local default = Lookup(tbl, key, path)
-            local setting = Settings.RegisterAddOnSetting(category, "SCUI_" .. path:gsub("%.", "_"),
-                key, tbl, type(default), label, default)
-            if range then
-                -- A slider; skipped quietly if this client's settings panel works differently.
-                pcall(function()
-                    local options = Settings.CreateSliderOptions(range[1], range[2], range[3])
-                    if options.SetLabelFormatter and MinimalSliderWithSteppersMixin then
-                        options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,
-                            function(v) return ("%d%%"):format(math.floor(v * 100 + 0.5)) end)
-                    end
-                    Settings.CreateSlider(category, setting, options, tip)
-                end)
-            else
-                Settings.CreateCheckbox(category, setting, tip)
-            end
-            if onChange and setting.SetValueChangedCallback then
-                setting:SetValueChangedCallback(function(_, value) onChange(value) end)
-            end
+        if #opt > 1 and ns.OptionModule(opt[1]) == key and opt[1] ~= switch
+            and not (opt.only and opt.only ~= ns.CLASS) and not (opt.classes and not opt.classes[ns.CLASS or ""]) then
+            table.insert(list, opt)
         end
     end
+    return list
+end
+
+function ns.GetOption(path)
+    local tbl, key = Resolve(path)
+    if type(tbl) ~= "table" then return nil end
+    local v = tbl[key]
+    if v == nil then v = Lookup(tbl, key, path) end
+    return v
+end
+
+function ns.SetOption(opt, value)
+    local tbl, key = Resolve(opt[1])
+    if type(tbl) ~= "table" then return end
+    tbl[key] = value
+    if opt[4] then pcall(opt[4], value) end
+end
+
+-- Blizzard's settings list (Esc > Options > AddOns) gets one page with a button to the
+-- addon's own settings window.
+local function BuildBlizzardPage()
+    if not (Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory) then return end
+    local page = CreateFrame("Frame")
+    local title = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 16, -16)
+    title:SetText("StealthCombatUI")
+    local text = page:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    text:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -10)
+    text:SetWidth(520)
+    text:SetJustifyH("LEFT")
+    text:SetText("All of StealthCombatUI's settings are in its own window, sorted by module: switch any part " ..
+        "on or off and change its settings in one place. Also: /stealthui options, or right-click the minimap button.")
+    local open = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    open:SetSize(220, 26)
+    open:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -14)
+    open:SetText("Open StealthCombatUI settings")
+    open:SetScript("OnClick", function()
+        if HideUIPanel and SettingsPanel then pcall(HideUIPanel, SettingsPanel) end
+        if ns.OpenSettings then ns.OpenSettings() end
+    end)
+    local category = Settings.RegisterCanvasLayoutCategory(page, "StealthCombatUI")
     Settings.RegisterAddOnCategory(category)
 end
 
 local function OpenSettings()
-    if category and Settings.OpenToCategory then
-        Settings.OpenToCategory(category:GetID())
-    else
-        Print("Settings window unavailable; type /stealthui help for commands.")
-    end
+    if ns.OpenSettings then ns.OpenSettings() end
 end
 
 ns.OnLoad(function()
-    local ok, err = pcall(BuildSettings)
+    local ok, err = pcall(BuildBlizzardPage)
     if not ok then geterrorhandler()(err) end
 end)
 

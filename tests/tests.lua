@@ -11,7 +11,16 @@ ok(db.cursorTooltip == false and db.wisp.model == 12432 and db.wisp.contacts.mir
 ok(db.hud.enabled == true and db.hud.point[1] == "CENTER" and db.hud.point[3] == -150, "new nested defaults")
 ok(db.auction.prices and next(db.auction.prices) == nil, "empty data table created")
 ok(ns.charDB.ledger.pick.picks == 0, "per-character ledger defaults")
-ok(settingsCount >= 20, "settings window built (" .. settingsCount .. " options)")
+do
+  local orphans, n = {}, 0
+  for _, opt in ipairs(ns.OPTION_LIST) do
+    if #opt > 1 then
+      n = n + 1
+      if not (ns.OptionModule(opt[1]) and ns.moduleInfoByKey[ns.OptionModule(opt[1])]) then table.insert(orphans, opt[1]) end
+    end
+  end
+  ok(n >= 20 and #orphans == 0, ("every setting (%d) belongs to a module %s"):format(n, table.concat(orphans, " ")))
+end
 ok(#errors == 0, "no load errors " .. table.concat(errors, " | "))
 
 fire("PLAYER_ENTERING_WORLD", true, false)
@@ -192,7 +201,9 @@ local help = table.concat(printed, "\n")
 for _, c in ipairs({ "toggle", "peek", "chat", "tooltip", "sparkle", "wisp", "hud", "ledger", "ah", "toasts", "vendor", "darnassian" }) do
   ok(help:find("/stealthui " .. c, 1, true), "help lists " .. c)
 end
-SlashCmdList.STEALTHUI("options"); ok(openedSettings == 7, "options opens settings")
+SlashCmdList.STEALTHUI("options"); ok(SCUI_ModulesWindow and SCUI_ModulesWindow:IsShown(), "options opens the settings window")
+ok(blizzardPage ~= nil, "Blizzard's settings list has a page that opens it")
+SCUI_ModulesWindow:Hide()
 SlashCmdList.STEALTHUI("wisp model forest"); ok(db.wisp.model == 12432, "wisp model command")
 SlashCmdList.STEALTHUI("hud vignette"); ok(db.hud.vignette == false, "hud vignette toggle")
 SlashCmdList.STEALTHUI("vendor junk"); ok(db.merchant.sellJunk == false, "vendor junk toggle")
@@ -341,6 +352,7 @@ bags = {}
 fire("BAG_UPDATE_DELAYED"); runTimers()
 ok(not win.shown, "window hides when no boxes are left")
 SlashCmdList.STEALTHUI("lockpick"); ok(db.lockpick.enabled == false, "lockpick toggle")
+SlashCmdList.STEALTHUI("lockpick"); ok(db.lockpick.enabled == true, "and back on")
 -- === Wardrobe ===
 local L = function(id, ench) return "|cffffffff|Hitem:" .. id .. ":" .. (ench or "") .. "::|h[x" .. id .. "]|h|r" end
 local combatGloves, rideGloves, skinGloves = L(7001, 930), L(7002, 930 + 1), L(7003, 865)
@@ -860,7 +872,11 @@ end
 do
   ok(ns.db.uiScale and ns.db.uiScale.enabled == false, "ui scale is off by default")
   ok(UIParent.scale == 1, "scale untouched while off")
-  ok(sliderMade and sliderMade.fmt and sliderMade.fmt(0.45) == "45%", "settings slider shows a percent")
+  ns.OpenSettings("UIScale")
+  local sizeSlider
+  for _, w in ipairs(SCUI_ModulesWindow.pane.widgets) do if w.path == "uiScale.value" then sizeSlider = w end end
+  ok(sizeSlider and sizeSlider.value.text:match("^%d+%%$"), "the UI size slider shows a percent: " .. tostring(sizeSlider and sizeSlider.value.text))
+  SCUI_ModulesWindow:Hide()
   ok(math.abs(ns.PixelPerfectScale() - 768 / 2160) < 0.001, "pixel perfect on 4K is about 36%")
   SlashCmdList.STEALTHUI("scale 45")
   ok(math.abs(UIParent.scale - 0.45) < 0.001 and ns.db.uiScale.enabled, "/stealthui scale 45 sets 45%")
@@ -897,7 +913,9 @@ do
     ["Earth Shock"] = "nature", ["Serpent Sting"] = "nature", ["Stealth"] = "shadow", ["Shred"] = "physical",
     ["Remove Lesser Curse"] = "arcane", ["Immolate"] = "fire", ["Power Word: Shield"] = "holy" }
   for name, school in pairs(expect) do ok(S(name) == school, name .. " -> " .. school .. " (got " .. tostring(S(name)) .. ")") end
-  ok(sliderSettings and sliderSettings >= 2, "effect size slider in settings")
+  local fxSize = false
+  for _, opt in ipairs(ns.ModuleOptions("SpellFX")) do if opt[1] == "spellFX.size" and opt[5] then fxSize = true end end
+  ok(fxSize, "effect size slider in the Spell effects settings")
   -- a Fireball on button 1
   local b1 = CreateFrame("CheckButton", "ActionButton1"); b1.action = 1
   local b2 = CreateFrame("CheckButton", "ActionButton2"); b2.action = 2
@@ -971,7 +989,9 @@ do
   db.spellFX.enabled, db.spellFX.size = true, 1
   -- rogue extras are there
   ok(ns.commands.ledger and ns.commands.lockpick, "rogue keeps ledger and lockpick")
-  ok(table.concat(sectionTitles, ","):find("Rogue"), "settings section named after the class")
+  local pick = false
+  for _, opt in ipairs(ns.ModuleOptions("HUD")) do if opt[1] == "hud.pickMarks" then pick = true end end
+  ok(pick, "rogue-only settings shown for a rogue (coins over unpicked humanoids)")
 end
 -- Rogue poisons on the class tools bar
 do
@@ -1421,33 +1441,60 @@ printed = {}
 SlashCmdList.STEALTHUI("bars")
 ok(table.concat(printed, " "):find("bonus bar") and table.concat(printed, " "):find("MainActionBar"), "/stealthui bars shows the page and what was blocked")
 ok(table.concat(printed, " "):find("OtherAddon: Foo"), "/stealthui bars also lists blocks blamed on other addons")
--- the modules window
+-- the settings window
 do
   local n = 0
   for _ in pairs(ns.moduleLoaded) do n = n + 1 end
   ok(n == #ns.MODULE_INFO, ("every module running by default (%d of %d)"):format(n, #ns.MODULE_INFO))
-  SlashCmdList.STEALTHUI("modules")
+  SlashCmdList.STEALTHUI("options")
   local win = SCUI_ModulesWindow
   local listed = false
   for _, name in ipairs(UISpecialFrames) do if name == "SCUI_ModulesWindow" then listed = true end end
-  ok(win and win:IsShown() and listed, "/stealthui modules opens the window (Esc closes it)")
+  ok(win and win:IsShown() and listed, "/stealthui options opens the settings window (Esc closes it)")
   ok(#ns.ModuleRows == #ns.MODULE_INFO, "a switch for every module")
   local row
   for _, r in ipairs(ns.ModuleRows) do if r.key == "Wisp" then row = r end end
   ok(row.check:GetChecked() and row.status.text:find("running"), "Wisps: ticked, running")
   row.check:SetChecked(false); row.check:GetScript("OnClick")(row.check)
-  ok(db.modules.Wisp == false and row.status.text:find("off after reload"), "unticking it: off after the next reload")
+  ok(db.wisp.enabled == false and row.status.text:find("off after reload"), "unticking it: off (its own setting) after the next reload")
+  ok(win.reload.glow:IsShown() and win.reload.pulse.playing, "the Reload UI button glows")
   row.check:SetChecked(true); row.check:GetScript("OnClick")(row.check)
-  ok(db.modules.Wisp == nil and row.status.text:find("running"), "ticking it again: nothing waiting")
+  ok(db.wisp.enabled == true and row.status.text:find("running") and not win.reload.glow:IsShown(), "ticking it again: nothing waiting")
+  -- a module's settings in the pane
+  row:GetScript("OnClick")(row)
+  local pane = win.pane
+  ok(pane:IsShown() and pane.title.text == "Wisps", "clicking a module shows its settings")
+  local quiet
+  for _, w in ipairs(pane.widgets) do if w.path == "wisp.quietPlates" then quiet = w end end
+  ok(quiet and quiet.check, "its settings are there (Hide other friendly nameplates)")
+  local was = db.wisp.quietPlates
+  quiet.check:SetChecked(not was); quiet.check:GetScript("OnClick")(quiet.check)
+  ok(db.wisp.quietPlates == not was, "ticking a setting changes it straight away")
+  quiet.check:SetChecked(was); quiet.check:GetScript("OnClick")(quiet.check)
+  local enabledShown = false
+  for _, w in ipairs(pane.widgets) do if w.path == "wisp.enabled" then enabledShown = true end end
+  ok(not enabledShown, "the module's own switch isn't repeated in its settings")
+  -- sliders, and the module's window size
+  ns.OpenSettings("PortraitFX")
+  local strength
+  for _, w in ipairs(pane.widgets) do if w.path == "portraitFX.strength" then strength = w end end
+  ok(strength and strength.slider, "a slider for effect strength")
+  scripts[strength.slider].OnValueChanged(strength.slider, 1.5)
+  ok(db.portraitFX.strength == 1.5 and strength.value.text == "150%", "moving it changes the setting")
+  ns.OpenSettings("Wardrobe")
+  local size
+  for _, w in ipairs(pane.widgets) do if w.path == "scales.wardrobe" then size = w end end
+  ok(size and size.slider, "the Wardrobe's window size is in its settings")
+  -- dependencies, classes
   ns.SetModuleWanted("SpellFX", false)
-  ok(db.modules.SpellFX == false and not ns.ModuleWanted("SpellFX"), "a module can be switched off")
+  ok(db.spellFX.enabled == false and not ns.ModuleWanted("SpellFX"), "a module can be switched off")
   ok(ns.ModuleBlocked("Finisher") == "needs", "modules that need it won't load without it")
   ok(ns.moduleLoaded.SpellFX, "it keeps running until a reload")
   ns.SetModuleWanted("SpellFX", true)
-  ok(db.modules.SpellFX == nil, "and back on")
+  ok(db.spellFX.enabled == true, "and back on")
   ok(ns.ModuleBlocked("Ledger") == nil and ns.ModuleBlocked("Lockpick") == nil, "rogue-only modules allowed for a rogue")
   SlashCmdList.STEALTHUI("modules")
-  ok(not win:IsShown(), "and the same command closes it")
+  ok(not win:IsShown(), "/stealthui modules closes it")
 end
 ok(#errors == 0, "no errors anywhere " .. table.concat(errors, " | "))
 return table.concat(results, "\n") .. "\n\nLEDGER WINDOW:\n" .. ledgerText

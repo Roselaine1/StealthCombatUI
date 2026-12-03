@@ -100,7 +100,7 @@ ns.DEFAULTS = {
     },
     modules = {},                 -- [key] = false for a module switched off in the modules window
     scales = {                    -- size of each window (0.5 - 2.0)
-        kit = 1, hud = 1, lure = 1, toasts = 1, wardrobe = 1, lockpick = 1, ledger = 1, farm = 1, restock = 1, cooldowns = 1,
+        kit = 1, hud = 1, lure = 1, toasts = 1, wardrobe = 1, lockpick = 1, ledger = 1, farm = 1, restock = 1, cooldowns = 1, settings = 1,
     },
     restock = {
         enabled = true,           -- buy the missing amount of your restock list when a vendor opens
@@ -313,7 +313,7 @@ ns.SEGMENTS = {}
 ns.SEGMENT_LABELS = {
     kit = "Class tools bar", hud = "Health / power HUD", lure = "Lure button", toasts = "Loot pop-ups",
     wardrobe = "Wardrobe window", lockpick = "Lockpicking window", ledger = "Shadow Ledger",
-    farm = "Farming tracker", restock = "Restock list", cooldowns = "Cooldown strip",
+    farm = "Farming tracker", restock = "Restock list", cooldowns = "Cooldown strip", settings = "Settings window",
 }
 ns.SEGMENT_ORDER = { "cooldowns", "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger" }
 local MIN_SIZE, MAX_SIZE = 0.5, 2.0
@@ -392,29 +392,29 @@ ns.MODULE_CATEGORIES = {
 ns.MODULE_INFO = {
     { key = "UIScale",     cat = "interface", label = "UI scale",            desc = "Shrink the whole interface below the game's 64% minimum, and keep your choice." },
     { key = "Fader",       cat = "interface", label = "Fader",               desc = "Hides the default UI while you explore; each part comes back in combat, on hover, or while you hold Alt." },
-    { key = "HUD",         cat = "interface", label = "HUD",                 desc = "Slim health, energy and combo bars under your character, with Slice and Dice and poison timers.", requires = { "Fader" } },
+    { key = "HUD",         cat = "interface", label = "HUD",                 desc = "Slim health, energy and combo bars under your character, with Slice and Dice and poison timers.", requires = { "Fader" }, setting = "hud.enabled" },
     { key = "PortraitFX",  cat = "interface", label = "Portrait effects",    desc = "Your class's effect around the portraits on Blizzard's player and target frames; smoke ribbons in stealth, a red glow in combat.", requires = { "SpellFX" } },
     { key = "Cursor",      cat = "interface", label = "Cursor",              desc = "Tooltips follow the mouse, and things you can click in the world sparkle under it." },
-    { key = "Toasts",      cat = "interface", label = "Loot pop-ups",        desc = "Loot and coins pop up beside your character instead of piling up in chat." },
+    { key = "Toasts",      cat = "interface", label = "Loot pop-ups",        desc = "Loot and coins pop up beside your character instead of piling up in chat.", setting = "toasts.enabled" },
     { key = "Warnings",    cat = "interface", label = "Warnings",            desc = "A heads-up when your gear is about to break or your bags are nearly full.", requires = { "Toasts" } },
-    { key = "SpellFX",     cat = "combat",    label = "Spell effects",       desc = "Pressing an action button lights it up in the spell's element: fire, frost, shadow, and so on." },
-    { key = "Cooldowns",   cat = "combat",    label = "Cooldown strip",      desc = "Your big cooldowns in a row under your character: a dark sweep while they recharge, a flash when they're ready." },
-    { key = "Interrupt",   cat = "combat",    label = "Interrupt cue",       desc = "Your interrupt (Kick, Pummel, Counterspell...) glows blue while the target casts something you can stop.", requires = { "SpellFX" } },
-    { key = "Finisher",    cat = "combat",    label = "Finisher glow",       desc = "Your finishers glow gold on your bars at full combo points.", requires = { "SpellFX" }, classes = { ROGUE = true, DRUID = true } },
-    { key = "PvPSounds",   cat = "combat",    label = "PvP sounds",          desc = "Your own sounds on an honorable kill, a PvP death, and duels." },
-    { key = "ClassKit",    cat = "class",     label = "Class tools bar",     desc = "A small row of one-click buttons for your class's chores. Only shows a button when there's something to do." },
+    { key = "SpellFX",     cat = "combat",    label = "Spell effects",       desc = "Pressing an action button lights it up in the spell's element: fire, frost, shadow, and so on.", setting = "spellFX.enabled" },
+    { key = "Cooldowns",   cat = "combat",    label = "Cooldown strip",      desc = "Your big cooldowns in a row under your character: a dark sweep while they recharge, a flash when they're ready.", setting = "cooldowns.enabled" },
+    { key = "Interrupt",   cat = "combat",    label = "Interrupt cue",       desc = "Your interrupt (Kick, Pummel, Counterspell...) glows blue while the target casts something you can stop.", requires = { "SpellFX" }, setting = "interrupt.enabled" },
+    { key = "Finisher",    cat = "combat",    label = "Finisher glow",       desc = "Your finishers glow gold on your bars at full combo points.", requires = { "SpellFX" }, classes = { ROGUE = true, DRUID = true }, setting = "hud.finisher" },
+    { key = "PvPSounds",   cat = "combat",    label = "PvP sounds",          desc = "Your own sounds on an honorable kill, a PvP death, and duels.", setting = "pvpSounds.enabled" },
+    { key = "ClassKit",    cat = "class",     label = "Class tools bar",     desc = "A small row of one-click buttons for your class's chores. Only shows a button when there's something to do.", setting = "kit.enabled" },
     { key = "ClassTools",  cat = "class",     label = "Class tools buttons", desc = "The buttons on that bar: poisons, food and water, healthstones, scrolls and the rest.", requires = { "ClassKit" } },
-    { key = "Buffs",       cat = "class",     label = "Buff helper",         desc = "One button that buffs whoever is missing your buff, at the best rank for their level.", requires = { "ClassKit" } },
+    { key = "Buffs",       cat = "class",     label = "Buff helper",         desc = "One button that buffs whoever is missing your buff, at the best rank for their level.", requires = { "ClassKit" }, setting = "buffs.enabled" },
     { key = "Ledger",      cat = "class",     label = "Shadow Ledger",       desc = "Counts what pickpocketing and lockboxes earn you, with gold per hour.", classes = { ROGUE = true } },
-    { key = "Lockpick",    cat = "class",     label = "Lockpicking",         desc = "One-click lockpicking: a button that picks the lock, then opens the box.", requires = { "Ledger" }, classes = { ROGUE = true } },
+    { key = "Lockpick",    cat = "class",     label = "Lockpicking",         desc = "One-click lockpicking: a button that picks the lock, then opens the box.", requires = { "Ledger" }, classes = { ROGUE = true }, setting = "lockpick.enabled" },
     { key = "Wardrobe",    cat = "gear",      label = "Wardrobe",            desc = "Automatic gear swapping for each situation: gathering, fishing, swimming, running, stealth." },
     { key = "Bags",        cat = "gear",      label = "Bags",                desc = "Keeps your bags in a fixed order, and B opens the reagent bag too." },
     { key = "Merchant",    cat = "gear",      label = "Merchant",            desc = "Sells gray items and repairs your gear at vendors." },
-    { key = "Lure",        cat = "gear",      label = "Lure button",         desc = "One click puts your best lure on your fishing pole." },
+    { key = "Lure",        cat = "gear",      label = "Lure button",         desc = "One click puts your best lure on your fishing pole.", setting = "lure.enabled" },
     { key = "Auction",     cat = "economy",   label = "Auction prices",      desc = "Auction house prices in tooltips (Artisan Ledger's prices when it's installed)." },
     { key = "Restock",     cat = "economy",   label = "Restock",             desc = "Keeps reagents, poisons and the like topped up at vendors." },
     { key = "FarmTracker", cat = "economy",   label = "Farming tracker",     desc = "Times your farming and shows items, reputation, gold and XP per hour." },
-    { key = "Wisp",        cat = "social",    label = "Wisps",               desc = "A floating wisp over people you often play with, and glints over friendly NPCs." },
+    { key = "Wisp",        cat = "social",    label = "Wisps",               desc = "A floating wisp over people you often play with, and glints over friendly NPCs.", setting = "wisp.enabled" },
     { key = "Language",    cat = "social",    label = "Darnassian",          desc = "Night Elf characters speak Darnassian when they log in." },
 }
 local moduleInfo = {}
@@ -449,11 +449,13 @@ end
 function ns.SetModuleWanted(key, on)
     local m = moduleInfo[key]
     if m and m.setting then
-        local t, last = ns.db, nil
+        local t = ns.db
         local parts = {}
         for part in m.setting:gmatch("[^.]+") do table.insert(parts, part) end
         for i = 1, #parts - 1 do t[parts[i]] = t[parts[i]] or {}; t = t[parts[i]] end
         t[parts[#parts]] = on and true or false
+        ns.db.modules[key] = nil -- the setting is the switch
+        return
     end
     if on then ns.db.modules[key] = nil else ns.db.modules[key] = false end
 end
@@ -470,6 +472,13 @@ function ns.ModuleBlocked(key)
 end
 
 local function RunModules()
+    -- A module switched off in the window before its switch became its own setting: carry it over.
+    for _, m in ipairs(ns.MODULE_INFO) do
+        if m.setting and ns.db.modules[m.key] == false then
+            ns.SetModuleWanted(m.key, false)
+            ns.db.modules[m.key] = nil
+        end
+    end
     for _, key in ipairs(definedOrder) do
         if ns.ModuleWanted(key) and not ns.ModuleBlocked(key) then
             local ok, err = pcall(defined[key])

@@ -257,6 +257,7 @@ Settings = {
   CreateSliderOptions = function(lo, hi, step) return { lo = lo, hi = hi, step = step,
     SetLabelFormatter = function(self, _, fn) self.fmt = fn end } end,
   CreateSlider = function(_, _, options) sliderMade = options end,
+  RegisterCanvasLayoutCategory = function(frame, name) blizzardPage = frame; return { GetID = function() return 7 end } end,
   RegisterAddOnCategory = function() end,
   OpenToCategory = function(id) openedSettings = id end,
 }
