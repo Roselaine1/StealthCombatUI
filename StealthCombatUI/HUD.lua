@@ -6,7 +6,6 @@
 --   * darkened screen edges while you're stealthed
 --   * (rogues) gold coin glints over humanoids you haven't picked yet, while stealthed
 --   * (rogues, shamans) timer bars for the poison / imbue on each weapon
---     (Slice and Dice has its own tracker: SliceDice.lua)
 --
 -- Health and power can be secret in combat on the modern client. Status bars are allowed
 -- to take secret values directly, so the bars are fed the raw numbers and never do maths.

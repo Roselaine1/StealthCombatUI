@@ -23,7 +23,6 @@ Lure.lua
 Wardrobe.lua
 Bags.lua
 HUD.lua
-SliceDice.lua
 Cooldowns.lua
 SpellFX.lua
 Finisher.lua

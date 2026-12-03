@@ -61,7 +61,7 @@ def run(off, all_off=False):
     fn = lua.eval("function(code, ...) return assert(load(code, 'smoke'))(...) end")
     return fn(SCRIPT, lua.table(*files), lua.table_from(srcs), off, all_off)
 
-keys = ["UIScale", "Fader", "HUD", "PortraitFX", "Cursor", "Toasts", "Warnings", "SpellFX", "SliceDice", "Cooldowns", "Interrupt", "Finisher", "PvPSounds",
+keys = ["UIScale", "Fader", "HUD", "PortraitFX", "Cursor", "Toasts", "Warnings", "SpellFX", "Cooldowns", "Interrupt", "Finisher", "PvPSounds",
         "ClassKit", "ClassTools", "Buffs", "Ledger", "Lockpick", "Wardrobe", "Bags", "Merchant", "Lure", "Auction",
         "Restock", "FarmTracker", "Wisp", "Language"]
 bad = 0

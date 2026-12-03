@@ -55,11 +55,6 @@ ns.DEFAULTS = {
     },
     interrupt = { enabled = true }, -- your interrupt glows while the target casts something you can stop
     cooldowns = { enabled = true }, -- your big cooldowns in a row under your character
-    snd = {                       -- the Slice and Dice tracker (rogues)
-        enabled = true,
-        warn    = true,           -- flash "Slice and Dice!" when it's down in a fight
-        sound   = false,          -- and play a warning sound when it drops
-    },
     portraitFX = {                -- effects around Blizzard's player and target portraits
         effects = true,           -- your class's effect (smoke, runes, flames...)
         stealth = true,           -- smoke ribbons and a half see-through frame in stealth
@@ -104,7 +99,7 @@ ns.DEFAULTS = {
     },
     modules = {},                 -- [key] = false for a module switched off in the modules window
     scales = {                    -- size of each window (0.5 - 2.0)
-        kit = 1, hud = 1, lure = 1, toasts = 1, wardrobe = 1, lockpick = 1, ledger = 1, farm = 1, restock = 1, snd = 1, cooldowns = 1,
+        kit = 1, hud = 1, lure = 1, toasts = 1, wardrobe = 1, lockpick = 1, ledger = 1, farm = 1, restock = 1, cooldowns = 1,
     },
     restock = {
         enabled = true,           -- buy the missing amount of your restock list when a vendor opens
@@ -317,9 +312,9 @@ ns.SEGMENTS = {}
 ns.SEGMENT_LABELS = {
     kit = "Class tools bar", hud = "Health / power HUD", lure = "Lure button", toasts = "Loot pop-ups",
     wardrobe = "Wardrobe window", lockpick = "Lockpicking window", ledger = "Shadow Ledger",
-    farm = "Farming tracker", restock = "Restock list", snd = "Slice and Dice tracker", cooldowns = "Cooldown strip",
+    farm = "Farming tracker", restock = "Restock list", cooldowns = "Cooldown strip",
 }
-ns.SEGMENT_ORDER = { "snd", "cooldowns", "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger" }
+ns.SEGMENT_ORDER = { "cooldowns", "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger" }
 local MIN_SIZE, MAX_SIZE = 0.5, 2.0
 
 local function SegmentScale(key) return (ns.db and ns.db.scales[key]) or 1 end
@@ -402,7 +397,6 @@ ns.MODULE_INFO = {
     { key = "Toasts",      cat = "interface", label = "Loot pop-ups",        desc = "Loot and coins pop up beside your character instead of piling up in chat." },
     { key = "Warnings",    cat = "interface", label = "Warnings",            desc = "A heads-up when your gear is about to break or your bags are nearly full.", requires = { "Toasts" } },
     { key = "SpellFX",     cat = "combat",    label = "Spell effects",       desc = "Pressing an action button lights it up in the spell's element: fire, frost, shadow, and so on." },
-    { key = "SliceDice",   cat = "combat",    label = "Slice and Dice tracker", desc = "A timer bar that turns yellow, then red, as Slice and Dice runs low, and flashes when it drops in a fight.", classes = { ROGUE = true } },
     { key = "Cooldowns",   cat = "combat",    label = "Cooldown strip",      desc = "Your big cooldowns in a row under your character: a dark sweep while they recharge, a flash when they're ready." },
     { key = "Interrupt",   cat = "combat",    label = "Interrupt cue",       desc = "Your interrupt (Kick, Pummel, Counterspell...) glows blue while the target casts something you can stop.", requires = { "SpellFX" } },
     { key = "Finisher",    cat = "combat",    label = "Finisher glow",       desc = "Your finishers glow gold on your bars at full combo points.", requires = { "SpellFX" }, classes = { ROGUE = true, DRUID = true } },

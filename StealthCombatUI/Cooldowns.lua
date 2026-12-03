@@ -1,5 +1,5 @@
 -- StealthCombatUI — Cooldown strip
--- A slim row of your big cooldowns under the Slice and Dice tracker (or the HUD): Vanish,
+-- A slim row of your big cooldowns under the HUD: Vanish,
 -- Evasion, Sprint, Blind, Kick, Kidney Shot, Adrenaline Rush... Each icon sweeps dark while
 -- its cooldown runs and flashes when it's ready again. Only spells you know are shown, and the
 -- strip shows in combat, or out of it while something is still cooling down.
@@ -182,8 +182,6 @@ local function Place()
     strip:ClearAllPoints()
     if p then
         strip:SetPoint(p[1], UIParent, p[1], p[2], p[3])
-    elseif _G.SCUI_SliceDice and ns.IsClass("ROGUE") then
-        strip:SetPoint("TOP", _G.SCUI_SliceDice, "BOTTOM", 0, -6)
     elseif _G.SCUI_HUD then
         strip:SetPoint("TOP", _G.SCUI_HUD, "BOTTOM", 0, -8)
     else

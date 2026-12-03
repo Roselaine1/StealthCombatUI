@@ -35,11 +35,6 @@ local OPTIONS = {
 
     { "CLASS" }, -- shows as your class name
     { "hud.enabled", "Health / power HUD", "A slim health and mana, rage or energy display under your character (with combo points for rogues and druids). Hold your peek key (Alt) and drag it to move it." },
-    { "snd.enabled", "Slice and Dice tracker", "A timer bar that turns yellow, then red, as Slice and Dice runs low, with a sweep of light when you refresh it.",
-        function() if ns.UpdateSndTracker then ns.UpdateSndTracker() end end, nil, classes = { ROGUE = true } },
-    { "snd.warn", "Warn when Slice and Dice drops", "In a fight without Slice and Dice, the tracker flashes red and says so until you put it back up.",
-        function() if ns.UpdateSndTracker then ns.UpdateSndTracker() end end, nil, classes = { ROGUE = true } },
-    { "snd.sound", "Warning sound", "Also play a warning sound when Slice and Dice drops in a fight.", nil, nil, classes = { ROGUE = true } },
     { "interrupt.enabled", "Interrupt cue", "Your interrupt glows blue on your bars while the target casts something you can stop.",
         function() if ns.RebuildInterruptGlow then ns.RebuildInterruptGlow(); ns.CheckInterrupt() end end },
     { "cooldowns.enabled", "Cooldown strip", "Your big cooldowns in a row under your character, with a flash when each is ready.",
