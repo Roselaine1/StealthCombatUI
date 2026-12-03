@@ -1359,6 +1359,23 @@ do
   fire("PLAYER_TARGET_CHANGED")
   ok(T.effect == ns.PFX_EFFECTS.gold, "an elite target: gold motes (Blizzard's frame has the dragon)")
   for _ = 1, 5 do tick(0.1) end
+  -- combo points around the target's portrait
+  do
+    local oldPower, oldCanAttack = UnitPower, UnitCanAttack
+    UnitCanAttack = function(_, u) return u == "target" end
+    local cp = 3
+    UnitPower = function(u, kind) if kind == 4 then return cp end return oldPower(u, kind) end
+    tick(0.1)
+    ok(T.combo and T.combo:IsShown() and T.combo.sparks[3].value == 3 and T.combo.sparks[5].value == 3,
+      "combo points: every spark is fed the count (3)")
+    ok(T.combo.ring.value == 3, "the ring at five isn't lit at 3")
+    cp = SECRET; tick(0.1)
+    ok(rawequal(T.combo.sparks[1].value, SECRET) and rawequal(T.combo.ring.value, SECRET), "hidden combo points still fill them")
+    db.portraitFX.combo = false; tick(0.1)
+    ok(not T.combo:IsShown(), "can be switched off")
+    db.portraitFX.combo = true
+    UnitPower, UnitCanAttack = oldPower, oldCanAttack
+  end
   ok(T.over:IsShown(), "effects on the target's portrait")
   UnitIsPlayer = function() return true end
   UnitClass = function(u) if u == "target" then return "Mage", "MAGE" end return oldClass(u) end

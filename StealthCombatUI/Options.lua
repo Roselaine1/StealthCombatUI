@@ -31,6 +31,7 @@ local OPTIONS = {
     { "portraitFX.effects", "Portrait effects", "Your class's effect around the portraits on Blizzard's player and target frames. Subtle out of combat, stronger in it." },
     { "portraitFX.stealth", "Stealth effects", "In stealth, smoke ribbons wrap your portrait and your frame fades half see-through." },
     { "portraitFX.target", "Effects on the target", "The target's portrait gets its class's effect too (gold motes for elites)." },
+    { "portraitFX.combo", "Combo points on the target", "Five sparks around your target's portrait light up as you build combo points, and a red ring glows at five.", nil, nil, classes = { ROGUE = true, DRUID = true } },
     { "portraitFX.strength", "Effect strength", "How strong the portrait effects are.", nil, { 0.25, 2.00, 0.05 } },
 
     { "CLASS" }, -- shows as your class name

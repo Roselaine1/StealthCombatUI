@@ -285,6 +285,49 @@ local function Build(which, unit)
     fx.live, fx.pool, fx.W, fx.acc, fx.t, fx.max = {}, {}, PORTRAIT * 0.86, 0, 0, 100
     fx.style = { color = { 1, 1, 1 } }
     o.fx = fx
+    -- Combo points around the target's portrait (rogues; druids in cat form): five sparks on
+    -- an arc, and a red ring at five. Each is a tiny status bar that fills between n-1 and n
+    -- points, so they work even when the game hides the number in combat.
+    if which == "target" and (ns.IsClass("ROGUE") or ns.IsClass("DRUID")) then
+        local combo = CreateFrame("Frame", nil, over)
+        combo:SetAllPoints()
+        combo:SetFrameLevel(over:GetFrameLevel() + 6)
+        combo.sparks, combo.sockets = {}, {}
+        for i = 1, 5 do
+            local socket = combo:CreateTexture(nil, "BACKGROUND")
+            socket:SetTexture(TEX .. "glow")
+            socket:SetVertexColor(0, 0, 0)
+            socket:SetAlpha(0.55)
+            combo.sockets[i] = socket
+            local bar = CreateFrame("StatusBar", nil, combo)
+            bar:SetStatusBarTexture(TEX .. "spark")
+            local c = i == 5 and { 1, 0.3, 0.15 } or { 1, 0.75 - i * 0.08, 0.2 }
+            bar:SetStatusBarColor(c[1], c[2], c[3])
+            bar:SetMinMaxValues(i - 1, i)
+            bar:SetValue(0)
+            local core = bar:CreateTexture(nil, "OVERLAY")
+            core:SetTexture(TEX .. "glow")
+            core:SetBlendMode("ADD")
+            core:SetVertexColor(c[1], c[2], c[3])
+            core:SetAlpha(0)
+            combo.sparks[i] = bar
+        end
+        local ring = CreateFrame("StatusBar", nil, combo)
+        ring:SetPoint("CENTER")
+        ring:SetStatusBarTexture(TEX .. "uf2_ringglow")
+        ring:SetStatusBarColor(1, 0.25, 0.1)
+        ring:SetMinMaxValues(4.999, 5)
+        ring:SetValue(0)
+        local pulse = ring.CreateAnimationGroup and ring:CreateAnimationGroup()
+        if pulse then -- always pulsing: only seen while the ring is lit
+            local a = pulse:CreateAnimation("Alpha")
+            if a then a:SetFromAlpha(1); a:SetToAlpha(0.45); a:SetDuration(0.4) end
+            pulse:SetLooping("BOUNCE")
+            pulse:Play()
+        end
+        combo.ring = ring
+        o.combo = combo
+    end
     o.size = PORTRAIT
     overlays[which] = o
     return o
@@ -316,6 +359,17 @@ local function Follow(o)
         o.spark:SetSize(D * 0.3, D * 0.3); o.spark2:SetSize(D * 0.12, D * 0.12)
         o.fx:SetSize(P, P)
         o.fx.W = D * 70 / 84
+        if o.combo then -- the sparks follow the portrait's outer edge, top right round to bottom right
+            local r, size = D * 0.66, math.max(10, D * 0.24)
+            for i = 1, 5 do
+                local a = math.rad(55 - (i - 1) * 27.5)
+                local x, y = math.cos(a) * r, math.sin(a) * r
+                local bar, socket = o.combo.sparks[i], o.combo.sockets[i]
+                bar:ClearAllPoints(); bar:SetPoint("CENTER", o.over, "CENTER", x, y); bar:SetSize(size, size)
+                socket:ClearAllPoints(); socket:SetPoint("CENTER", o.over, "CENTER", x, y); socket:SetSize(size * 0.8, size * 0.8)
+            end
+            o.combo.ring:SetSize(D * 1.3, D * 1.3)
+        end
     end
     local a = frame:GetEffectiveAlpha() or 1
     o.under:SetAlpha(a); o.over:SetAlpha(a)
@@ -338,6 +392,25 @@ local function ApplyTheme(o)
     end
     for _, r in ipairs(o.rays) do r:SetVertexColor(g[1], g[2], g[3]); r:SetAlpha(0) end
 end
+
+local COMBO_POWER = (Enum and Enum.PowerType and Enum.PowerType.ComboPoints) or 4
+local ENERGY = (Enum and Enum.PowerType and Enum.PowerType.Energy) or 3
+local function FeedCombo(o)
+    local combo = o.combo
+    if not combo then return end
+    local show = ns.db.portraitFX.combo and Plain(UnitCanAttack("player", "target")) and true or false
+    if show and ns.IsClass("DRUID") then -- druids: only in cat form (energy)
+        local ok, pt = pcall(UnitPowerType, "player")
+        show = ok and Plain(pt) == ENERGY
+    end
+    if combo:IsShown() ~= show then combo:SetShown(show) end
+    if not show then return end
+    local ok, cp = pcall(UnitPower, "player", COMBO_POWER)
+    if not ok then return end
+    for _, bar in ipairs(combo.sparks) do pcall(bar.SetValue, bar, cp) end
+    pcall(combo.ring.SetValue, combo.ring, cp)
+end
+ns.FeedTargetCombo = function() if overlays.target then FeedCombo(overlays.target) end end
 
 local function Quiet(o)
     o.under:Hide(); o.over:Hide()
@@ -432,6 +505,7 @@ local function Step(o, dt)
         o.castAcc = (o.castAcc or 0) + dt * 18 * o.cs * strength
         while o.castAcc >= 1 do Gather(fx, Lerp(g, { 1, 1, 1 }, 0.3)); o.castAcc = o.castAcc - 1 end
     end
+    FeedCombo(o)
     ns.FX.Step(fx, dt)
 end
 
