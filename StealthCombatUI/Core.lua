@@ -60,6 +60,7 @@ ns.DEFAULTS = {
         stealth = true,           -- smoke ribbons and a half see-through frame in stealth
         target = true,            -- effects on the target's portrait too
         combo = true,             -- combo points as sparks around the target's portrait
+        party = true,             -- a quiet class-colour ring on party portraits
         strength = 1,             -- 0.25 - 2
     },
     warnings = {

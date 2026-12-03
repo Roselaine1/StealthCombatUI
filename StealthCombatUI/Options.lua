@@ -33,6 +33,7 @@ local OPTIONS = {
     { "portraitFX.stealth", "Stealth effects", "In stealth, smoke ribbons wrap your portrait and your frame fades half see-through." },
     { "portraitFX.target", "Effects on the target", "The target's portrait gets its class's effect too (gold motes for elites)." },
     { "portraitFX.combo", "Combo points on the target", "Five sparks around your target's portrait light up as you build combo points, and a red ring glows at five.", nil, nil, classes = { ROGUE = true, DRUID = true } },
+    { "portraitFX.party", "Party portraits", "A thin ring in each party member's class colour, brighter while they're fighting, with a slow red heartbeat when they drop under a third of their health.", function() if ns.RefreshPartyGlows then ns.RefreshPartyGlows() end end },
     { "portraitFX.strength", "Effect strength", "How strong the portrait effects are.", nil, { 0.25, 2.00, 0.05 } },
 
     { "CLASS" }, -- shows as your class name

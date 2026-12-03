@@ -75,6 +75,7 @@ end
 modelCount, lastDisplay = 0, nil
 CreateFrame = function(kind, name, parent, template)
   local f = Frame(kind)
+  f.parent = parent
   if kind == "PlayerModel" then
     modelCount = modelCount + 1
     f.SetDisplayInfo = function(self, id) lastDisplay = id end
@@ -131,6 +132,7 @@ UnitExists = function(u) return u == "player" end
 UnitIsUnit = function(a, b) return a == b end
 UnitIsDead = function() return false end
 UnitIsDeadOrGhost = function() return false end
+UnitIsConnected = function() return true end
 UnitCanAttack = function() return false end
 UnitIsPlayer = function(u) return u == "player" end
 UnitIsFriend = function() return true end

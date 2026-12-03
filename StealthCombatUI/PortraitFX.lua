@@ -546,11 +546,117 @@ for _, ev in ipairs({ "UNIT_FACTION", "UNIT_CLASSIFICATION_CHANGED" }) do
     end)
 end
 
+-- === PARTY PORTRAITS ==========================================================
+-- Kept quiet on purpose: a thin ring in each member's class colour, a little brighter while
+-- they're in combat, and a slow red heartbeat when they drop under a third of their health.
+-- No particles and no per-frame code: everything updates on the game's health and combat
+-- events, and the heartbeat is an animation. The ring is our own frame, a child of Blizzard's
+-- party frame so it shows, hides, fades and scales with it; Blizzard's frame isn't changed.
+
+local LOW = 0.35 -- the heartbeat starts under this much health
+local partyGlows = {}
+ns.PartyGlows = partyGlows
+
+local function PartyPortrait(i)
+    local frame = Field(Field(_G, "PartyFrame"), "MemberFrame" .. i) or Field(_G, "PartyMemberFrame" .. i)
+    local portrait = Field(frame, "Portrait") or Field(_G, "PartyMemberFrame" .. i .. "Portrait")
+    return frame, portrait
+end
+
+local function BuildPartyGlow(i)
+    local frame, portrait = PartyPortrait(i)
+    if not (frame and portrait) then return nil end
+    local g = CreateFrame("Frame", nil, frame)
+    g:SetPoint("CENTER", portrait, "CENTER")
+    g:SetFrameLevel((frame:GetFrameLevel() or 1) + 5)
+    g.unit, g.portrait = "party" .. i, portrait
+    g.ring = Tex(g, "ARTWORK", "uf2_ringglow")
+    g.ring:SetAllPoints(); g.ring:SetBlendMode("ADD")
+    g.fight = Tex(g, "ARTWORK", "uf2_ringglow", 1) -- the extra brightness in combat
+    g.fight:SetAllPoints(); g.fight:SetBlendMode("ADD"); g.fight:SetAlpha(0)
+    -- the heartbeat: a bar that's either full or empty, so a hidden health value can drive it
+    local low = CreateFrame("StatusBar", nil, g)
+    low:SetAllPoints()
+    low:SetStatusBarTexture(TEX .. "uf2_ringglow")
+    low:SetStatusBarColor(1, 0.12, 0.08)
+    low:SetMinMaxValues(0, 1)
+    low:SetValue(0)
+    local beat = low.CreateAnimationGroup and low:CreateAnimationGroup()
+    if beat then -- always beating: only seen while the bar is lit
+        local a = beat:CreateAnimation("Alpha")
+        if a then a:SetFromAlpha(1); a:SetToAlpha(0.25); a:SetDuration(0.55) end
+        beat:SetLooping("BOUNCE")
+        beat:Play()
+    end
+    g.low, g.beat = low, beat
+    partyGlows[i] = g
+    return g
+end
+
+local function UpdatePartyGlow(g)
+    local db = ns.db.portraitFX
+    local unit = g.unit
+    if not (db.party and UnitExists(unit)) or Plain(UnitIsConnected(unit)) == false then g:Hide() return end
+    g:Show()
+    local w = (g.portrait:GetWidth() or 37)
+    if w < 8 then w = 37 end
+    if g.w ~= w then g.w = w; g:SetSize(w * 1.35, w * 1.35) end
+    local _, class = UnitClass(unit)
+    local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[Plain(class) or ""] or { r = 0.8, g = 0.8, b = 0.8 }
+    local dead = Plain(UnitIsDeadOrGhost(unit)) == true
+    g.ring:SetVertexColor(c.r, c.g, c.b)
+    g.fight:SetVertexColor(c.r, c.g, c.b)
+    g.ring:SetAlpha(dead and 0.1 or 0.35)
+    -- brighter in combat (handed straight to the game if it's hidden from addons)
+    local fighting = UnitAffectingCombat(unit)
+    if ns.IsSecret(fighting) then
+        if g.fight.SetAlphaFromBoolean then pcall(g.fight.SetAlphaFromBoolean, g.fight, fighting, 0.45, 0) end
+    else
+        g.fight:SetAlpha((fighting and not dead) and 0.45 or 0)
+    end
+    -- low health
+    if dead then g.low:SetMinMaxValues(0, 1); g.low:SetValue(0) return end
+    local frac = HealthFraction(unit)
+    if frac then
+        g.low:SetMinMaxValues(1 - LOW - 0.0001, 1 - LOW) -- full when more than 65% is missing
+        g.low:SetValue(1 - frac)
+        return
+    end
+    local max = Plain(UnitHealthMax(unit))
+    if UnitHealthMissing and type(max) == "number" and max > 0 then
+        local edge = max * (1 - LOW)
+        g.low:SetMinMaxValues(edge - 0.01, edge)
+        pcall(g.low.SetValue, g.low, UnitHealthMissing(unit))
+    else -- nothing to go on: no heartbeat rather than a wrong one
+        g.low:SetMinMaxValues(0, 1); g.low:SetValue(0)
+    end
+end
+
+local function UpdateParty()
+    for i = 1, 4 do
+        local g = partyGlows[i] or BuildPartyGlow(i)
+        if g then UpdatePartyGlow(g) end
+    end
+end
+ns.RefreshPartyGlows = UpdateParty
+
+ns.On("PLAYER_LOGIN", UpdateParty)
+for _, ev in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+    ns.On(ev, UpdateParty)
+end
+for _, ev in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_FLAGS", "UNIT_CONNECTION", "UNIT_NAME_UPDATE" }) do
+    ns.On(ev, function(_, unit)
+        local i = type(unit) == "string" and tonumber(unit:match("^party(%d)$"))
+        if i and partyGlows[i] then UpdatePartyGlow(partyGlows[i]) end
+    end)
+end
+
 ns.Command("portraits", function(rest)
     local db = ns.db.portraitFX
     local arg = string.lower(rest or "")
     if arg == "target" then db.target = not db.target; ns.Print("Effects on the target's portrait: " .. ns.OnOff(db.target) .. ".")
     elseif arg == "stealth" then db.stealth = not db.stealth; ns.Print("Stealth effects: " .. ns.OnOff(db.stealth) .. ".")
+    elseif arg == "party" then db.party = not db.party; UpdateParty(); ns.Print("Party portrait glows: " .. ns.OnOff(db.party) .. ".")
     elseif arg == "effects" then db.effects = not db.effects; ns.Print("Class effects: " .. ns.OnOff(db.effects) .. ".")
     elseif arg:match("^strength") then
         local n = tonumber(arg:match("(%d+)"))
@@ -558,11 +664,11 @@ ns.Command("portraits", function(rest)
         ns.Print(("Effect strength: %d%%."):format(math.floor((db.strength or 1) * 100 + 0.5)))
     else
         ns.Print("Portrait effects: class effects " .. ns.OnOff(db.effects) .. ", stealth " .. ns.OnOff(db.stealth)
-            .. ", on the target " .. ns.OnOff(db.target) .. ".")
-        print("  |cffffd100/stealthui portraits effects||stealth||target|r — switch each on or off")
+            .. ", on the target " .. ns.OnOff(db.target) .. ", party " .. ns.OnOff(db.party) .. ".")
+        print("  |cffffd100/stealthui portraits effects||stealth||target||party|r — switch each on or off")
         print("  |cffffd100/stealthui portraits strength 50-200|r — how strong the effects are")
         print("  To turn them all off, use the modules window (/stealthui modules).")
     end
-end, "effects around Blizzard's portraits (effects, stealth, target, strength)", 6)
+end, "effects around Blizzard's portraits (effects, stealth, target, party, strength)", 6)
 
 end)

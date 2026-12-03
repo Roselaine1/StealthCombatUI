@@ -1397,6 +1397,50 @@ do
     UnitPower, UnitCanAttack = oldPower, oldCanAttack
   end
   ok(T.over:IsShown(), "effects on the target's portrait")
+  -- party portraits: a quiet ring
+  do
+    local members = {}
+    PartyFrame = Frame()
+    for i = 1, 4 do
+      local m = CreateFrame("Frame", nil, UIParent); m.Portrait = m:CreateTexture()
+      m.Portrait.GetWidth = function() return 40 end
+      PartyFrame["MemberFrame" .. i] = m; members[i] = m
+    end
+    local oldExists, oldHP, oldMax, oldCombat, oldClass2 = UnitExists, UnitHealth, UnitHealthMax, UnitAffectingCombat, UnitClass
+    UnitExists = function(u) return u == "player" or u == "party1" or u == "party2" or oldExists(u) end
+    UnitClass = function(u) if u == "party1" then return "Mage", "MAGE" end return oldClass2(u) end
+    UnitHealth = function(u) if u == "party1" then return 90 end if u == "party2" then return 20 end return 50 end
+    UnitHealthMax = function() return 100 end
+    fire("GROUP_ROSTER_UPDATE")
+    local g1, g2, g3 = ns.PartyGlows[1], ns.PartyGlows[2], ns.PartyGlows[3]
+    ok(g1 and g1:IsShown() and g1.parent == members[1], "party 1 gets a ring, inside Blizzard's party frame")
+    ok(g1.ring.col and math.abs(g1.ring.col[3] - RAID_CLASS_COLORS.MAGE.b) < 0.01, "in their class colour")
+    ok(g3 and not g3:IsShown(), "nobody in slot 3: no ring")
+    ok(g1.low.value < g1.low.maxV, "90% health: no heartbeat")
+    ok(g2.low.value >= g2.low.maxV and g2.beat.playing, "20% health: the red heartbeat")
+    ok(g1.fight.alpha == 0, "not fighting: no extra glow")
+    UnitAffectingCombat = function(u) return u == "party1" end
+    fire("UNIT_FLAGS", "party1")
+    ok(g1.fight.alpha > 0, "fighting: brighter")
+    -- health hidden in combat
+    UnitHealth = function() return SECRET end
+    UnitHealthMissing = function() return SECRET end
+    fire("UNIT_HEALTH", "party2")
+    ok(rawequal(g2.low.value, SECRET) and math.abs(g2.low.maxV - 65) < 0.001, "hidden health still drives the heartbeat (the game compares)")
+    UnitHealthMissing = nil
+    fire("UNIT_HEALTH", "party2")
+    ok(g2.low.value == 0, "no way to tell: no heartbeat rather than a wrong one")
+    db.portraitFX.party = false; ns.RefreshPartyGlows()
+    ok(not g1:IsShown() and not g2:IsShown(), "can be switched off")
+    db.portraitFX.party = true; ns.RefreshPartyGlows()
+    ok(g1:IsShown(), "and back on")
+    local listed = false
+    for _, opt in ipairs(ns.ModuleOptions("PortraitFX")) do if opt[1] == "portraitFX.party" then listed = true end end
+    ok(listed, "a Party portraits switch in the settings window")
+    UnitExists, UnitHealth, UnitHealthMax, UnitAffectingCombat, UnitClass = oldExists, oldHP, oldMax, oldCombat, oldClass2
+    fire("GROUP_ROSTER_UPDATE")
+    ok(not g1:IsShown(), "party gone: rings gone")
+  end
   UnitIsPlayer = function() return true end
   UnitClass = function(u) if u == "target" then return "Mage", "MAGE" end return oldClass(u) end
   fire("PLAYER_TARGET_CHANGED")
