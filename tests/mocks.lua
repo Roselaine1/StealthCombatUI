@@ -196,7 +196,8 @@ C_Item = {
   GetItemInfoInstant = function(id) local loc = ({ [11122] = "INVTYPE_TRINKET", [7001] = "INVTYPE_HAND", [7002] = "INVTYPE_HAND",
     [7003] = "INVTYPE_HAND", [7004] = "INVTYPE_FEET", [7005] = "INVTYPE_FEET", [7006] = "INVTYPE_TRINKET", [2589] = "",
     [6256] = "INVTYPE_2HWEAPON", [7010] = "INVTYPE_WEAPON", [7011] = "INVTYPE_WEAPON",
-    [7020] = "INVTYPE_TRINKET", [7021] = "INVTYPE_TRINKET", [7022] = "INVTYPE_TRINKET", [12846] = "INVTYPE_TRINKET" })[id]
+    [7020] = "INVTYPE_TRINKET", [7021] = "INVTYPE_TRINKET", [7022] = "INVTYPE_TRINKET", [12846] = "INVTYPE_TRINKET",
+    [7030] = "INVTYPE_FEET", [7031] = "INVTYPE_FEET", [7032] = "INVTYPE_HAND", [7033] = "INVTYPE_HAND" })[id]
     if id == 6256 then return id, "Weapon", "Fishing Poles", loc, 1, 2, 20 end
     return id, "Armor", "Misc", loc, 1, 4, 0 end,
   GetItemCount = function(id) return itemCounts[id] or 0 end,

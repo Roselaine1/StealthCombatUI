@@ -8,6 +8,7 @@
 --   Fishing     while you fish
 --   Swimming    while you swim
 --   Pickpocket  stealthed and out of combat
+--   Stealth     stealthed (Stealth or Prowl)
 --   Travel      mounted                                           (lowest priority)
 --
 -- A set only needs the pieces that change (say, gloves and a trinket); every other slot is
@@ -39,6 +40,9 @@ local SETS = {
     { key = "pickpocket", name = "Pickpocket", icon = "Interface\\Icons\\INV_Misc_Bag_11", class = "ROGUE",
       hint = "Stealthed, out of combat",
       tip = "If you open on a mob from stealth you'll fight in this set: armor can't change in combat." },
+    { key = "stealth",    name = "Stealth",    icon = "Interface\\Icons\\Ability_Stealth", classes = { ROGUE = true, DRUID = true },
+      hint = "While stealthed (Stealth or Prowl)",
+      tip = "Put your stealth gear here. When Pickpocket lists the same slot, Pickpocket wins. If you open on a mob from stealth you'll fight in this set: armor can't change in combat, but weapons can, so yours go straight back." },
     { key = "running",    name = "Running",    icon = "Interface\\Icons\\Ability_Rogue_Sprint",
       hint = "On foot and moving, no enemies around",
       tip = "Stays off while hostile enemies are on screen (with enemy nameplates on) and for 10 seconds after a fight, and comes off when you stop or target an enemy, so you fight in your own gear. Armor can't change mid-fight; weapons can, so yours go straight back." },
@@ -51,11 +55,12 @@ local SETS = {
 local SET_BY_KEY = {}
 for i, s in ipairs(SETS) do s.priority = i; SET_BY_KEY[s.key] = s end
 
--- Sets that belong to one class (Pickpocket) only exist for that class.
+-- Sets that belong to some classes (Pickpocket, Stealth) only exist for those classes.
 local function DropOtherClassSets()
     for i = #SETS, 1, -1 do
         local s = SETS[i]
-        if s.class and ns.CLASS and s.class ~= ns.CLASS then
+        local only = s.classes or (s.class and { [s.class] = true })
+        if only and ns.CLASS and not only[ns.CLASS] then
             SET_BY_KEY[s.key] = nil
             table.remove(SETS, i)
         end
@@ -226,6 +231,7 @@ local function IsActive(set)
             and GetTime() - lastFightEnded > AFTER_FIGHT and clear and not EnemyTargeted() and Moving()
     end
     if set.key == "pickpocket" then return Stealthed() and not UnitAffectingCombat("player") end
+    if set.key == "stealth" then return Stealthed() end
     if set.key == "argent" then return inScourgeLands end
     -- gathering and fishing sets come off in a fight (a pole or a skinning knife isn't for
     -- fighting; weapons can change mid-fight, so your own go straight back on)

@@ -16,7 +16,7 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
   - Healers: resurrecting
   - Also pets, armors, auras, aspects and imbues
 - **Buff helper.** Buffs whoever is missing your buff, at the highest rank their level allows.
-- **Wardrobe.** Swaps gear sets automatically (skinning, herbalism, mining, fishing, swimming, pickpocket, travel) and protects set pieces from being sold.
+- **Wardrobe.** Swaps gear sets automatically (skinning, herbalism, mining, fishing, swimming, pickpocket, stealth, running, travel, Argent Dawn) and protects set pieces from being sold.
 - **Bags.** Sorts your bags, and B opens the reagent bag too.
 - **Auction house.** Scans prices, shows them in tooltips, and sells junk and repairs at vendors. With [Artisan Ledger](https://github.com/Roselaine1/ArtisanLedger) installed, Artisan Ledger is the only scanner and StealthCombatUI uses its prices (no double scanning).
 - **Restock.** A per-character list of anything to keep in your bags; vendors top it up when you open them, and whatever vendors don't sell goes on Artisan Ledger's shopping list (`/stealthui restock`).

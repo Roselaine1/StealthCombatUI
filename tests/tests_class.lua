@@ -53,6 +53,11 @@ local pick = false
 for _, opt in ipairs(ns.ModuleOptions("HUD")) do if opt[1] == "hud.pickMarks" then pick = true end end
 ok(not pick and ns.ModuleBlocked("Lockpick") == "class", "no rogue-only settings or modules for a " .. ns.ClassName())
 ok(ns.WardrobeAdd("pickpocket", "|Hitem:2105::::|h[Shirt]|h") == false, "no pickpocket set")
+if MOCK_CLASS == "DRUID" then
+  ok(ns.WardrobeAdd("stealth", "|Hitem:7030::::|h[Boots]|h") ~= false, "druids have a Stealth set (Prowl)")
+else
+  ok(ns.WardrobeAdd("stealth", "|Hitem:7030::::|h[Boots]|h") == false, "no Stealth set for a " .. ns.ClassName())
+end
 local fallback = ({ MAGE = "arcane", PRIEST = "holy", WARRIOR = "physical", DRUID = "nature", WARLOCK = "shadow",
   PALADIN = "holy", SHAMAN = "nature", HUNTER = "physical" })[MOCK_CLASS]
 ok(ns.SpellSchool("Some Unknown Spell") == fallback, "unknown spells get the class element: " .. fallback)

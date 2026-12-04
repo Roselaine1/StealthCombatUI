@@ -608,6 +608,23 @@ ok(equipped[16] == ohDagger and equipped[17] == mhDagger, "weapon in the wrong h
 stealthNow = false
 for i = 1, 4 do clock = 60400 + i; tick(0.3) end
 ok(equipped[16] == mhDagger and equipped[17] == ohDagger, "and switched back afterwards")
+-- === Stealth set ===
+for _, def in pairs(S) do def.items = {} end
+ns.charDB.wardrobe.originals = {}
+local myBoots, sneakBoots, sneakGloves, pickGloves = L(7030), L(7031), L(7032), L(7033)
+equipped = { [8] = myBoots, [16] = mhDagger, [17] = ohDagger }
+bagLinks = { [1] = sneakBoots, [2] = sneakGloves, [3] = pickGloves }
+ok(ns.WardrobeAdd("stealth", sneakBoots) ~= false and S.stealth.items[8] == sneakBoots, "a rogue has a Stealth set")
+ns.WardrobeAdd("stealth", sneakGloves); ns.WardrobeAdd("pickpocket", pickGloves)
+stealthNow = true
+for i = 1, 6 do clock = 60450 + i; tick(0.3) end
+ok(equipped[8] == sneakBoots, "stealthed: stealth boots on")
+ok(equipped[10] == pickGloves, "Pickpocket wins a slot both sets list")
+stealthNow = false
+for i = 1, 6 do clock = 60470 + i; tick(0.3) end
+ok(equipped[8] == myBoots and equipped[10] == nil, "out of stealth: your own gear back")
+for _, def in pairs(S) do def.items = {} end
+ns.charDB.wardrobe.originals = {}
 -- === Swimming set ===
 for _, def in pairs(S) do def.items = {} end
 ns.charDB.wardrobe.originals = {}
