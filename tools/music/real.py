@@ -98,11 +98,8 @@ def phrase(bar, notes, vel=92, harmony=False, glock=False):
         s.note("flute", b, n, d, vel)
         if harmony: s.note("clar", b, n - (4 if n in (69, 64, 76) else 3), d, vel - 18)
         if glock: s.note("glock", b, n + 12, 0.5, 60)
-phrase(8, CALL, 62); phrase(12, CALL, 72)
-phrase(16, CALL); phrase(18, ANSWER)
-phrase(20, FALL, 80)
-phrase(24, CALL, 98, True, True); phrase(26, ANSWER, 98, True, True)
-phrase(28, CLIMB, 92, True); phrase(30, CALL, 78)
+# (the flute hook and its clarinet and glockenspiel harmony were taken out at Rose's request;
+#  the phrases are kept above in case a melody comes back on another instrument)
 x = s.render("stealth_real")
 N = int(round(BARS * 4 * 60 / 112 * SR))
 # --- electronic layers, mixed in with the real instruments -------------------------------
