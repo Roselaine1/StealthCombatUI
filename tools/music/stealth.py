@@ -27,9 +27,16 @@ pad_ch = [(57, 60, 64, 71), (57, 60, 64, 69), (53, 57, 60, 64), (52, 56, 59, 62)
 def kick():
     m = int(sr * 0.25); t = np.arange(m) / sr
     return np.tanh(np.sin(2 * np.pi * (52 * t + 80 * (1 - np.exp(-t * 50)) / 50)) * np.exp(-t * 16) * 1.5)
-def rim():
-    m = int(sr * 0.07); t = np.arange(m) / sr
-    return (np.sin(2 * np.pi * 1650 * t) * 0.5 + bp(rng.normal(0, 1, m), 1800, 5000)) * np.exp(-t * 70)
+def rim(vel=1.0):
+    # a played snare: stick transient, a resonant drum body (two modes, pitch settling), and
+    # snare wires rattling with a natural decay; each hit slightly different
+    m = int(sr * 0.35); t = np.arange(m) / sr
+    body = (np.sin(2 * np.pi * 182 * t * (1 + 0.08 * np.exp(-t * 60))) * np.exp(-t * 22)
+            + 0.55 * np.sin(2 * np.pi * 331 * t * (1 + 0.05 * np.exp(-t * 60))) * np.exp(-t * 30))
+    wires = bp(rng.normal(0, 1, m), 2200, 7500) * (np.exp(-t * (13 + 4 * rng.uniform())) * 0.9 + np.exp(-t * 60) * 0.6)
+    stick = hp(rng.normal(0, 1, m), 3000) * np.exp(-t * 400) * 0.8
+    x = body * 0.55 + wires * (0.55 + 0.25 * vel) + stick * vel
+    return lp(x, 6000 + 4000 * vel) * vel
 def hat(open_=False):
     m = int(sr * (0.12 if open_ else 0.03)); t = np.arange(m) / sr
     return hp(rng.normal(0, 1, m), 8000) * np.exp(-t * (30 if open_ else 140))
@@ -43,9 +50,12 @@ for bar in range(BARS):
     for i in range(16):
         at = bar * BAR + i * S16
         if full and K[i] == "x": add(kick(), at, gain=0.5)
-        if full and R[i] == "x": add(rim(), at, pan=-0.15, gain=0.22)
+        human = rng.normal(0, 0.004)                         # a drummer, not a grid
+        if full and R[i] == "x": add(rim(rng.uniform(0.85, 1.0)), at + human, pan=-0.12, gain=0.2)
+        if full and bar >= 8 and i in (7, 14) and rng.uniform() < 0.55:   # quiet ghost notes
+            add(rim(rng.uniform(0.25, 0.4)), at + human, pan=-0.12, gain=0.2)
         hg = 0.09 if i % 4 == 2 else (0.05 if i % 2 == 0 else 0.035)
-        add(hat(open_=(i == 10 and bar % 4 == 3)), at + (0.012 if i % 2 else 0), pan=0.3, gain=hg)
+        add(hat(open_=(i == 10 and bar % 4 == 3)), at + (0.012 if i % 2 else 0) + rng.normal(0, 0.003), pan=0.3, gain=hg * rng.uniform(0.75, 1.1))
         if bar >= 8 and i % 2 == 1: add(shaker(), at, pan=-0.45, gain=0.04)
 
 # 2. Bass: round, filtered square/saw, a syncopated figure that walks under the chords
