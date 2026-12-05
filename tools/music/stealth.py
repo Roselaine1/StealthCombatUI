@@ -1,134 +1,117 @@
-# Original cinematic sneaking loop, in the style of early-2000s stealth-action scores:
-# spiccato low-string ostinato, a filtered programmed breakbeat, deep sub bass, dark synth and
-# choir pads, metallic swells and glitches. 96 BPM, 32 bars, D minor. Loops seamlessly.
+# Original sneaking loop in the style of early-2000s stealth-game in-game music: a low, steady
+# electronic groove (tight muted kick and rim, crisp 16th hats, a rounded syncopated synth bass,
+# a gated pulsing synth), soft pads, and occasional metallic industrial hits. Tense, never loud.
+# 112 BPM, 32 bars, A minor. The reverb tail wraps to the start, so it loops cleanly.
 import numpy as np, sys
 from scipy.signal import lfilter, fftconvolve, butter
 sr = 44100
-BPM = 96; BEAT = 60 / BPM; BAR = 4 * BEAT; BARS = 32; S16 = BEAT / 4
-L = BARS * BAR; N = int(round(L * sr)); TAIL = int(sr * 6)
-out = np.zeros((N + TAIL, 2)); rng = np.random.default_rng(21)
+BPM = 112; BEAT = 60 / BPM; BAR = 4 * BEAT; BARS = 32; S16 = BEAT / 4
+L = BARS * BAR; N = int(round(L * sr)); TAIL = int(sr * 5)
+out = np.zeros((N + TAIL, 2)); rng = np.random.default_rng(33)
 def hz(n): return 440.0 * 2 ** ((n - 69) / 12)
-def saw(f, n, ph=0.0):
-    t = np.arange(n) / sr; return 2 * ((f * t + ph) % 1.0) - 1
+def saw(f, n, ph=0.0): t = np.arange(n) / sr; return 2 * ((f * t + ph) % 1.0) - 1
+def sq(f, n, ph=0.0): t = np.arange(n) / sr; return np.sign(np.sin(2 * np.pi * (f * t + ph)))
 def lp(x, fc, o=2): b, a = butter(o, min(fc, sr * 0.45) / (sr / 2)); return lfilter(b, a, x)
 def hp(x, fc, o=2): b, a = butter(o, fc / (sr / 2), "high"); return lfilter(b, a, x)
 def bp(x, lo, hi): b, a = butter(2, [lo / (sr / 2), hi / (sr / 2)], "band"); return lfilter(b, a, x)
 def add(sig, at, pan=0.0, gain=1.0):
-    s = int(round(at * sr)) % N; e = s + len(sig)
+    s = int(round(at * sr)); e = min(len(out), s + len(sig))
+    if e <= s: return
     l = np.cos((pan + 1) * np.pi / 4); r = np.sin((pan + 1) * np.pi / 4)
-    if e <= len(out):
-        out[s:e, 0] += sig * l * gain; out[s:e, 1] += sig * r * gain
-    else:
-        k = len(out) - s
-        out[s:, 0] += sig[:k] * l * gain; out[s:, 1] += sig[:k] * r * gain
-def section(bar):  # how full the arrangement is: 0 sparse .. 3 full
-    return (0, 1, 2, 3)[min(3, bar // 8)]
+    out[s:e, 0] += sig[:e - s] * l * gain; out[s:e, 1] += sig[:e - s] * r * gain
+# harmony: Am | Am | F | E (2 bars each... here 1 bar each, 4-bar cycle) with a dark bII colour
+roots = [45, 45, 41, 40]          # A A F E
+pad_ch = [(57, 60, 64, 71), (57, 60, 64, 69), (53, 57, 60, 64), (52, 56, 59, 62)]
 
-# 1. Sub bass: long notes following the harmony (Dm | Bb | Gm | A), 2 bars each
-roots = [38, 34, 31, 33]
-for bar in range(0, BARS, 2):
-    n = roots[(bar // 2) % 4]; dur = 2 * BAR; m = int(sr * dur); t = np.arange(m) / sr
-    x = np.sin(2 * np.pi * hz(n) * t) + 0.25 * np.sin(2 * np.pi * hz(n) * 2 * t)
-    add(x * np.minimum(1, t / 0.05) * np.clip((dur - t) / 0.08, 0, 1), bar * BAR, gain=0.32)
-
-# 2. Pads: dark detuned synth + a "choir" (formant-filtered saws), slow swells
-chords = [(50, 53, 57, 62), (46, 50, 53, 57), (43, 50, 55, 58), (45, 49, 52, 57)]
-for bar in range(0, BARS, 2):
-    ch = chords[(bar // 2) % 4]; dur = 2 * BAR + 1.0; m = int(sr * dur); t = np.arange(m) / sr
-    x = np.zeros(m)
-    for n in ch:
-        for d in (-0.1, 0.0, 0.11): x += saw(hz(n) * (1 + d / 12), m, rng.uniform())
-    swell = np.minimum(1, t / 2.0) * np.clip((dur - t) / 1.2, 0, 1)
-    pad = lp(x, 650) * swell / 14
-    choir = (bp(x, 500, 900) * 0.7 + bp(x, 1000, 1400) * 0.4) * swell / 16  # an "ah" vowel
-    add(pad, bar * BAR, pan=-0.25, gain=0.55); add(pad, bar * BAR + 0.013, pan=0.25, gain=0.55)
-    if section(bar) >= 2: add(choir, bar * BAR, gain=0.35)
-
-# 3. Spiccato low strings: 16ths, accents in 3+3+2, from bar 9
-def spicc(n, accent):
-    m = int(sr * S16 * 0.85); t = np.arange(m) / sr; x = np.zeros(m)
-    for d in (-0.08, 0.0, 0.08): x += saw(hz(n) * (1 + d / 12), m, rng.uniform())
-    x += hp(rng.normal(0, 1, m), 2000) * 0.15 * np.exp(-t * 80)             # bow noise
-    x = lp(x, 1500 + 1500 * accent) * np.minimum(1, t / 0.006) * np.exp(-t * 14)
-    return x
-figs = [[50, 50, 57, 50, 50, 57, 53, 55], [46, 46, 53, 46, 46, 53, 50, 52],
-        [43, 43, 50, 43, 43, 50, 46, 48], [45, 45, 52, 45, 45, 52, 49, 52]]
-acc = [1, 0, 0, 1, 0, 0, 1, 0]
-for bar in range(8, BARS):
-    fig = figs[(bar // 2) % 4]
-    for i in range(16):
-        n = fig[i % 8]
-        add(spicc(n, acc[i % 8]), bar * BAR + i * S16, pan=-0.35, gain=0.065 * (1.4 if acc[i % 8] else 1))
-        add(spicc(n - 12, acc[i % 8]), bar * BAR + i * S16, pan=0.35, gain=0.05 * (1.4 if acc[i % 8] else 1))
-
-# 4. Breakbeat, programmed and low-passed (sits under everything), from bar 17
+# 1. Drums: tight, dry, steady
 def kick():
-    m = int(sr * 0.35); t = np.arange(m) / sr
-    return np.sin(2 * np.pi * (46 * t + 90 * (1 - np.exp(-t * 40)) / 40)) * np.exp(-t * 10)
-def snare(ghost=False):
-    m = int(sr * 0.22); t = np.arange(m) / sr
-    x = np.sin(2 * np.pi * 190 * t) * np.exp(-t * 30) * 0.6 + bp(rng.normal(0, 1, m), 1500, 7000) * np.exp(-t * (28 if not ghost else 45))
-    return x * (0.35 if ghost else 1)
-def hat(o=False):
-    m = int(sr * (0.15 if o else 0.035)); t = np.arange(m) / sr
-    return hp(rng.normal(0, 1, m), 7500) * np.exp(-t * (25 if o else 110))
-#        1 e + a 2 e + a 3 e + a 4 e + a
-K = "x.........x....."
-SN = "....g...x..g..g."
-for bar in range(16, BARS):
-    drums = np.zeros(int(sr * BAR) + sr)
-    def put(sig, at, g):
-        s = int(at * sr); drums[s:s + len(sig)] += sig[:len(drums) - s] * g
-    for i in range(16):
-        if K[i] == "x" or (bar % 4 == 3 and i == 7): put(kick(), i * S16, 1.0)
-        if SN[i] == "x": put(snare(), i * S16, 0.8)
-        if SN[i] == "g": put(snare(True), i * S16, 0.8)
-        put(hat(o=(i == 14 and bar % 2)), i * S16 + (S16 * 0.12 if i % 2 else 0), 0.25 if i % 4 == 2 else 0.13)
-    fc = 2500 if section(bar) < 3 or bar % 8 < 4 else 6000                    # the filter opens in the last section
-    add(lp(drums, fc), bar * BAR, gain=0.42)
-
-# 5. Metallic swells (reversed cymbal) into every 8th bar, and glitchy sonar blips
-def swell(d=2.0):
-    m = int(sr * d); t = np.arange(m) / sr
-    x = hp(rng.normal(0, 1, m), 5000) * (t / d) ** 3
-    for f in (2350, 3410, 4720): x += np.sin(2 * np.pi * f * t) * (t / d) ** 4 * 0.2
-    return x
-for bar in range(8, BARS + 1, 8):
-    add(swell(), bar * BAR - 2.0, gain=0.12)
-def blip(f):
+    m = int(sr * 0.25); t = np.arange(m) / sr
+    return np.tanh(np.sin(2 * np.pi * (52 * t + 80 * (1 - np.exp(-t * 50)) / 50)) * np.exp(-t * 16) * 1.5)
+def rim():
+    m = int(sr * 0.07); t = np.arange(m) / sr
+    return (np.sin(2 * np.pi * 1650 * t) * 0.5 + bp(rng.normal(0, 1, m), 1800, 5000)) * np.exp(-t * 70)
+def hat(open_=False):
+    m = int(sr * (0.12 if open_ else 0.03)); t = np.arange(m) / sr
+    return hp(rng.normal(0, 1, m), 8000) * np.exp(-t * (30 if open_ else 140))
+def shaker():
     m = int(sr * 0.06); t = np.arange(m) / sr
-    return np.sign(np.sin(2 * np.pi * f * t)) * np.exp(-t * 60) * 0.5
+    return bp(rng.normal(0, 1, m), 4000, 9000) * np.sin(np.pi * t / t[-1]) ** 2
+K   = "x......x..x....."      # a syncopated, laid-back kick
+R   = "....x.......x..."      # rim on 2 and 4
 for bar in range(BARS):
-    if bar % 2 == 1:
-        for j in range(3): add(blip(1800 + 600 * j), bar * BAR + 3.25 * BEAT + j * 0.07, pan=0.6 - 0.6 * j, gain=0.05)
+    full = bar >= 4
+    for i in range(16):
+        at = bar * BAR + i * S16
+        if full and K[i] == "x": add(kick(), at, gain=0.5)
+        if full and R[i] == "x": add(rim(), at, pan=-0.15, gain=0.22)
+        hg = 0.09 if i % 4 == 2 else (0.05 if i % 2 == 0 else 0.035)
+        add(hat(open_=(i == 10 and bar % 4 == 3)), at + (0.012 if i % 2 else 0), pan=0.3, gain=hg)
+        if bar >= 8 and i % 2 == 1: add(shaker(), at, pan=-0.45, gain=0.04)
 
-# 6. A low "taiko" hit at the top of each section
-def taiko():
-    m = int(sr * 1.2); t = np.arange(m) / sr
-    return (np.sin(2 * np.pi * (55 * t + 40 * (1 - np.exp(-t * 15)) / 15)) * np.exp(-t * 4)
-            + lp(rng.normal(0, 1, m), 400) * np.exp(-t * 18) * 0.5)
-for bar in (8, 16, 24):
-    add(taiko(), bar * BAR, gain=0.5)
+# 2. Bass: round, filtered square/saw, a syncopated figure that walks under the chords
+fig = [(0, 0, 0.75), (1.5, 0, 0.25), (2, 12, 0.25), (2.75, 0, 0.5), (3.5, 7, 0.25)]
+for bar in range(BARS):
+    r = roots[bar % 4] - 12
+    if bar < 2: continue
+    for at, iv, d in fig:
+        m = int(sr * d * BEAT); t = np.arange(m) / sr
+        x = sq(hz(r + iv), m) * 0.5 + saw(hz(r + iv), m) * 0.5 + np.sin(2 * np.pi * hz(r + iv - 12) * t) * 0.6
+        fe = np.exp(-t / 0.05)
+        x = lp(x, 260) * (1 - fe) + lp(x, 900) * fe
+        add(x * np.minimum(1, t / 0.003) * np.clip((m / sr - t) / 0.02, 0, 1), bar * BAR + at * BEAT, gain=0.28)
 
-# 7. An eerie bell motif, sparse, high, from bar 9 (every 4 bars)
-def bell(n):
-    m = int(sr * 2.5); t = np.arange(m) / sr; f = hz(n)
-    return (np.sin(2 * np.pi * f * t) + 0.5 * np.sin(2 * np.pi * f * 2.76 * t) * np.exp(-t * 3)) * np.exp(-t * 1.6) * np.minimum(1, t / 0.003)
-motif = [(0, 74), (1.5, 77), (2.5, 76), (4.0, 69)]
-for bar in range(8, BARS, 4):
-    for at, n in motif:
-        for e in range(3): add(bell(n), bar * BAR + 2 * BEAT + at * BEAT + e * 0.75 * BEAT, pan=(-0.5, 0.5, 0)[e], gain=0.05 * 0.45 ** e)
+# 3. Gated pulse synth: 8ths, chord tones, filter breathing over 8 bars, from bar 9
+for bar in range(8, BARS):
+    ch = pad_ch[bar % 4]
+    breathe = 0.5 - 0.5 * np.cos(2 * np.pi * ((bar - 8) % 8) / 8)
+    for i in range(8):
+        n = ch[(i * 3) % 4] + (12 if i in (3, 7) else 0)
+        m = int(sr * BEAT / 2 * 0.55); t = np.arange(m) / sr
+        x = saw(hz(n), m) + saw(hz(n) * 1.007, m, 0.5)
+        x = lp(x, 700 + 1600 * breathe) * np.exp(-t * 10) * np.minimum(1, t / 0.003)
+        add(x, bar * BAR + i * BEAT / 2, pan=(-0.35 if i % 2 else 0.35), gain=0.035)
 
-# Reverb, loop wrap, glue
-irn = int(sr * 2.4); ti = np.arange(irn) / sr
+# 4. Pads: soft, dark, under everything; a tense major-7 on the A chord
+for bar in range(0, BARS):
+    ch = pad_ch[bar % 4]; dur = BAR + 0.4; m = int(sr * dur); t = np.arange(m) / sr
+    x = sum(saw(hz(n) * (1 + d / 12), m, rng.uniform()) for n in ch for d in (-0.07, 0.07))
+    x = lp(x, 750) * np.minimum(1, t / 0.6) * np.clip((dur - t) / 0.5, 0, 1)
+    add(x / 14, bar * BAR, pan=-0.2, gain=0.42); add(x / 14, bar * BAR + 0.011, pan=0.2, gain=0.42)
+
+# 5. Industrial accents: a metallic clank (inharmonic) now and then, and a pipe-like tone swell
+def clank():
+    m = int(sr * 0.9); t = np.arange(m) / sr
+    x = sum(np.sin(2 * np.pi * f * t) * np.exp(-t * (6 + f / 600)) for f in (317, 643, 1129, 1777, 2531))
+    return x * 0.25 + hp(rng.normal(0, 1, m), 3000) * np.exp(-t * 50) * 0.3
+for bar, beat in ((3, 3.5), (11, 2.75), (15, 3.5), (19, 1.5), (23, 3.5), (27, 2.75), (31, 3.5)):
+    add(clank(), bar * BAR + beat * BEAT, pan=rng.uniform(-0.6, 0.6), gain=0.12)
+def swell(n, dur=3.0):
+    m = int(sr * dur); t = np.arange(m) / sr
+    x = np.sin(2 * np.pi * hz(n) * t) + 0.3 * np.sin(2 * np.pi * hz(n) * 3 * t)
+    return x * np.sin(np.pi * t / dur) ** 2
+for bar in (6, 14, 22, 30):
+    add(swell(64 if bar % 16 == 6 else 65), bar * BAR + 2 * BEAT, pan=0.5, gain=0.05)
+
+# 6. A sparse, muted lead: a few low notes, every 8 bars from bar 17 (original line)
+line = [(0, 69), (1.5, 72), (2.5, 71), (4, 67), (6, 69)]
+for bar in (16, 24):
+    for at, n in line:
+        m = int(sr * 1.2); t = np.arange(m) / sr
+        x = (sq(hz(n), m) * 0.4 + np.sin(2 * np.pi * hz(n) * t)) 
+        x = lp(x, 1400) * np.minimum(1, t / 0.01) * np.exp(-t * 2.5)
+        add(x, bar * BAR + at * BEAT, pan=-0.1, gain=0.06)
+        add(x * 0.35, bar * BAR + at * BEAT + 0.75 * BEAT, pan=0.5, gain=0.06)   # echo
+
+# room, wrap, master
+irn = int(sr * 1.6); ti = np.arange(irn) / sr
 wet = np.zeros_like(out)
 for c in range(2):
-    ir = lp(rng.normal(0, 1, irn), 4500, 1) * np.exp(-ti * 2.8); ir /= np.sqrt(np.sum(ir ** 2))
+    ir = lp(rng.normal(0, 1, irn), 5000, 1) * np.exp(-ti * 3.8); ir /= np.sqrt(np.sum(ir ** 2))
     wet[:, c] = fftconvolve(out[:, c], ir)[:len(out)]
-mix = out * 0.8 + wet * 0.4
+mix = out * 0.85 + wet * 0.3
 loop = mix[:N].copy(); loop[:TAIL] += mix[N:N + TAIL]
 loop -= loop.mean(axis=0)
-loop = np.tanh(loop / np.max(np.abs(loop)) * 1.4) / np.tanh(1.4) * 10 ** (-2 / 20)
+loop = np.tanh(loop / np.max(np.abs(loop)) * 1.3) / np.tanh(1.3) * 10 ** (-3 / 20)
 (loop * 32767).astype(np.int16).tofile(sys.argv[1])
 d = np.abs(np.diff(loop, axis=0)).max(axis=1)
 print("len %.1fs rms %.1f dBFS seam %.4f typical %.4f" % (L, 20*np.log10(np.sqrt(np.mean(loop**2))), np.abs(loop[0]-loop[-1]).max(), np.percentile(d, 99.9)))
