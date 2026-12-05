@@ -16,6 +16,7 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
   - Healers: resurrecting
   - Also pets, armors, auras, aspects and imbues
 - **Buff helper.** Buffs whoever is missing your buff, at the highest rank their level allows.
+- **Turn-ins.** Hands in reputation turn-ins for you, one after another while you have the items: wool to runecloth donations at each capital's cloth quartermaster (including the repeatable Additional Runecloth), and Motes of Unstable Magic for Archmage Celindra in Dalaran. Add any other quest with `/stealthui turnin add` while it's open. Hold Shift to do it by hand; it never picks a quest reward for you.
 - **Wardrobe.** Swaps gear sets automatically (skinning, herbalism, mining, fishing, swimming, pickpocket, stealth, running, travel, Argent Dawn) and protects set pieces from being sold.
 - **Bags.** Sorts your bags, and B opens the reagent bag too.
 - **Auction house.** Scans prices, shows them in tooltips, and sells junk and repairs at vendors. With [Artisan Ledger](https://github.com/Roselaine1/ArtisanLedger) installed, Artisan Ledger is the only scanner and StealthCombatUI uses its prices (no double scanning).

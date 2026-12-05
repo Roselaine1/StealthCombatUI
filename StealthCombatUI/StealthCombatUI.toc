@@ -32,6 +32,7 @@ Toasts.lua
 Warnings.lua
 Merchant.lua
 Restock.lua
+TurnIns.lua
 FarmTracker.lua
 PvPSounds.lua
 Options.lua

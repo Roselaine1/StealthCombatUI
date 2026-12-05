@@ -1557,5 +1557,73 @@ do
   SlashCmdList.STEALTHUI("modules")
   ok(not win:IsShown(), "/stealthui modules closes it")
 end
+-- reputation turn-ins
+do
+  -- a pretend cloth quartermaster: Additional Runecloth takes 20 runecloth each time
+  local RUNECLOTH = 14047
+  itemCounts[RUNECLOTH] = 45
+  local current, log = nil, {}
+  local quests = { ["Additional Runecloth"] = { item = RUNECLOTH, count = 20 },
+                   ["Darkmoon Gift"] = { item = RUNECLOTH, count = 1, choices = 2 } }
+  local available = { { title = "Additional Runecloth", questID = 7820 }, { title = "Some Other Quest", questID = 1 } }
+  local function Open(title) current = title; table.insert(log, "open " .. title); fire("QUEST_PROGRESS") end
+  C_GossipInfo = C_GossipInfo or {}
+  C_GossipInfo.GetActiveQuests = function() return {} end
+  C_GossipInfo.GetAvailableQuests = function() return available end
+  C_GossipInfo.SelectAvailableQuest = function(id) for _, q in ipairs(available) do if q.questID == id then Open(q.title) end end end
+  C_GossipInfo.SelectActiveQuest = function() end
+  GetTitleText = function() return current end
+  GetQuestItemLink = function() local q = quests[current]; return q and ("|Hitem:" .. q.item .. "::::|h[x]|h") end
+  GetQuestItemInfo = function() local q = quests[current]; return "x", 1, q and q.count end
+  IsQuestCompletable = function() local q = quests[current]; return (itemCounts[q.item] or 0) >= q.count end
+  CompleteQuest = function() fire("QUEST_COMPLETE") end
+  GetNumQuestChoices = function() return quests[current].choices or 0 end
+  GetQuestReward = function()
+    local q = quests[current]; itemCounts[q.item] = itemCounts[q.item] - q.count
+    table.insert(log, "reward " .. current); current = nil
+    fire("GOSSIP_SHOW") -- the NPC's list comes back
+  end
+  AcceptQuest = function() table.insert(log, "accept " .. tostring(current)) end
+  printed = {}
+  fire("GOSSIP_SHOW")
+  local all = table.concat(log, ",")
+  ok(select(2, all:gsub("reward Additional Runecloth", "")) == 2, "45 runecloth: two turn-ins (" .. all .. ")")
+  ok(itemCounts[RUNECLOTH] == 5, "5 runecloth left")
+  ok(not all:find("Some Other Quest"), "other quests left alone")
+  local said = table.concat(printed, "\n")
+  ok(said:find("Turned in Additional Runecloth %(1 more in your bags%)") and said:find("that's the last one"), "says how many are left")
+  ok(said:find("Not enough for Additional Runecloth"), "stops when you run out, and says so")
+  ok(db.turnIns.count == 2, "counts them")
+  -- Shift: by hand
+  fire("GOSSIP_CLOSED"); itemCounts[RUNECLOTH] = 40; log = {}
+  IsShiftKeyDown = function() return true end
+  fire("GOSSIP_SHOW")
+  ok(#log == 0, "holding Shift: nothing happens")
+  IsShiftKeyDown = function() return false end
+  -- switched off
+  db.turnIns.cloth = false
+  fire("GOSSIP_SHOW")
+  ok(#log == 0, "cloth turn-ins switched off: nothing happens")
+  db.turnIns.cloth = true
+  -- motes are on the list
+  ok(ns.TurnInWanted("More Unstable Magic") and ns.TurnInWanted("Unstable Magic"), "Motes of Unstable Magic turn-ins")
+  db.turnIns.motes = false
+  ok(not ns.TurnInWanted("More Unstable Magic"), "and can be switched off")
+  db.turnIns.motes = true
+  -- your own, and never picking a reward for you
+  QuestFrame = Frame(); QuestFrame.shown = true; current = "Darkmoon Gift"
+  SlashCmdList.STEALTHUI("turnin add")
+  ok(db.turnIns.extra["Darkmoon Gift"], "/stealthui turnin add adds the open quest")
+  log = {}; printed = {}
+  fire("QUEST_COMPLETE")
+  ok(#log == 0 and table.concat(printed, " "):find("pick your reward"), "a reward choice: left for you")
+  SlashCmdList.STEALTHUI("turnin remove")
+  ok(not db.turnIns.extra["Darkmoon Gift"], "and removed")
+  QuestFrame = nil; current = nil
+  fire("GOSSIP_CLOSED")
+  local listed = false
+  for _, opt in ipairs(ns.ModuleOptions("TurnIns")) do if opt[1] == "turnIns.motes" then listed = true end end
+  ok(listed, "turn-in settings in the settings window")
+end
 ok(#errors == 0, "no errors anywhere " .. table.concat(errors, " | "))
 return table.concat(results, "\n") .. "\n\nLEDGER WINDOW:\n" .. ledgerText
