@@ -177,59 +177,13 @@ for bar in range(4, BARS):
         for k, at in enumerate((3.0, 3.25, 3.5, 3.75)):
             add(rim(0.5 + 0.12 * k), bar * BAR + at * BEAT, pan=-0.12, gain=0.2)
 
-# === UNDERWATER ===============================================================
-# lush glassy pads (two-operator FM, slowly breathing), a shimmering bell arpeggio drifting
-# across the stereo field, a warm gliding bass under the groove, and bubbles; all sent to a
-# long, soft reverb
-def fm(f, n, index=1.2, ratio=2.0, decay=0.0):
-    t = np.arange(n) / sr
-    env_i = index * (np.exp(-t * decay) if decay else 1)
-    return np.sin(2 * np.pi * f * t + env_i * np.sin(2 * np.pi * f * ratio * t))
-lush_ch = [(57, 60, 64, 67, 71), (57, 60, 64, 69, 71), (53, 57, 60, 64, 67), (52, 56, 59, 62, 66)]
-for bar in range(0, BARS):
-    ch = lush_ch[bar % 4]; dur = BAR + 1.2; m = int(sr * dur); t = np.arange(m) / sr
-    breathe = 0.75 + 0.25 * np.sin(2 * np.pi * t / dur)
-    x = sum(fm(hz(n) * (1 + d / 1200), m, 0.6 + 0.3 * np.sin(bar)) for n in ch for d in (-6, 6))
-    x = lp(x, 2500) * np.minimum(1, t / 0.9) * np.clip((dur - t) / 0.9, 0, 1) * breathe
-    add(x / 10, bar * BAR, pan=-0.4, gain=0.5, bus=lush); add(x / 10, bar * BAR + 0.017, pan=0.4, gain=0.5, bus=lush)
-def glass(n, dur=0.9):
-    m = int(sr * dur); t = np.arange(m) / sr
-    return fm(hz(n), m, 1.6, 3.5, decay=6) * np.exp(-t * 3.5) * np.minimum(1, t / 0.002)
-ARP = [0, 2, 4, 3, 1, 3, 4, 2]
-for bar in range(8, BARS):
-    ch = lush_ch[bar % 4]
-    for i in range(16):
-        if bar < 16 and i % 2: continue                                     # 8ths first, 16ths later
-        n = ch[ARP[i % 8]] + 12
-        sweep = np.sin(2 * np.pi * (bar * 16 + i) / 64)
-        add(glass(n), bar * BAR + i * S16, pan=0.7 * sweep, gain=0.028, bus=lush)
-for bar in range(2, BARS):                                                 # warm gliding bass under the groove
-    r = roots[bar % 4] - 12; dur = BAR; m = int(sr * dur); t = np.arange(m) / sr
-    prev = roots[(bar - 1) % 4] - 12
-    f = hz(r) * (1 + (hz(prev) / hz(r) - 1) * np.exp(-t * 14))            # slides in from the last root
-    x = np.sin(2 * np.pi * np.cumsum(f) / sr) + 0.15 * np.sin(4 * np.pi * np.cumsum(f) / sr)
-    add(x * np.minimum(1, t / 0.02) * np.clip((dur - t) / 0.05, 0, 1) * 0.6, bar * BAR, gain=0.16)
-def bubble():
-    m = int(sr * rng.uniform(0.05, 0.12)); t = np.arange(m) / sr
-    f = rng.uniform(500, 1100) * (1 + 1.8 * t / t[-1])
-    return np.sin(2 * np.pi * np.cumsum(f) / sr) * np.sin(np.pi * t / t[-1]) ** 2
-for _ in range(70):
-    at = rng.uniform(0, L)
-    for k in range(rng.integers(1, 4)):
-        add(bubble(), at + k * rng.uniform(0.05, 0.12), pan=rng.uniform(-0.8, 0.8), gain=0.03, bus=lush)
-
 # room, wrap, master
 irn = int(sr * 1.6); ti = np.arange(irn) / sr
 wet = np.zeros_like(out)
 for c in range(2):
     ir = lp(rng.normal(0, 1, irn), 5000, 1) * np.exp(-ti * 3.8); ir /= np.sqrt(np.sum(ir ** 2))
     wet[:, c] = fftconvolve(out[:, c], ir)[:len(out)]
-lirn = int(sr * 4.5); lti = np.arange(lirn) / sr
-lwet = np.zeros_like(lush)
-for c in range(2):
-    ir = lp(rng.normal(0, 1, lirn), 3500, 1) * np.exp(-lti * 1.4); ir /= np.sqrt(np.sum(ir ** 2))
-    lwet[:, c] = fftconvolve(lush[:, c], ir)[:len(lush)]
-mix = out * 0.85 + wet * 0.3 + lush * 0.6 + lwet * 0.55
+mix = out * 0.85 + wet * 0.3
 loop = mix[:N].copy(); loop[:TAIL] += mix[N:N + TAIL]
 loop -= loop.mean(axis=0)
 loop = np.tanh(loop / np.max(np.abs(loop)) * 1.3) / np.tanh(1.3) * 10 ** (-3 / 20)

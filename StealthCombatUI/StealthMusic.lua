@@ -140,6 +140,7 @@ ns.Command("stealthmusic", function(rest)
         print("  |cffffd100/stealthui stealthmusic test|r / |cffffd100testalert|r — hear them now")
         print("  |cffffd100/stealthui stealthmusic file <name>|r — your own music from the Sounds folder")
         print("  |cffffd100/stealthui stealthmusic alert <name>||on||off|r — the sting when you're spotted")
+        print("     included: alert_blade.ogg (default), alert_orchestra.ogg, alert_impact.ogg")
         print("  |cffffd100/stealthui stealthmusic alertmusic <name>||on||off|r — the 20 seconds of alert music after it")
     end
 end, "sneaking music while stealthed, and an alert sting when you're spotted", 6)

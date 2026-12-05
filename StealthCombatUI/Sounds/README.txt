@@ -2,7 +2,9 @@ Your sounds live in this folder. Included now:
   honor.ogg - "Back to the pit" (Darkest Dungeon)
   death.ogg - "Overconfidence..." (Darkest Dungeon)
   stealth.ogg    - sneaking music while you're stealthed (original, made for this addon)
-  alert.ogg      - the sting when stealth breaks into a fight (original)
+  alert.ogg      - the sting when you're knocked out of stealth (original; same as alert_blade.ogg)
+  alert_blade.ogg / alert_orchestra.ogg / alert_impact.ogg - the three sting choices;
+                   pick one with /stealthui stealthmusic alert alert_orchestra.ogg
   alertphase.ogg - about 20 seconds of alert music after the sting (original)
 Replace any file with your own anytime (same name), then restart the game.
 
