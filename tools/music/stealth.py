@@ -102,15 +102,44 @@ def swell(n, dur=3.0):
 for bar in (6, 14, 22, 30):
     add(swell(64 if bar % 16 == 6 else 65), bar * BAR + 2 * BEAT, pan=0.5, gain=0.05)
 
-# 6. A sparse, muted lead: a few low notes, every 8 bars from bar 17 (original line)
-line = [(0, 69), (1.5, 72), (2.5, 71), (4, 67), (6, 69)]
-for bar in (16, 24):
-    for at, n in line:
-        m = int(sr * 1.2); t = np.arange(m) / sr
-        x = (sq(hz(n), m) * 0.4 + np.sin(2 * np.pi * hz(n) * t)) 
-        x = lp(x, 1400) * np.minimum(1, t / 0.01) * np.exp(-t * 2.5)
-        add(x, bar * BAR + at * BEAT, pan=-0.1, gain=0.06)
-        add(x * 0.35, bar * BAR + at * BEAT + 0.75 * BEAT, pan=0.5, gain=0.06)   # echo
+# 6. The hook: the muted lead figure, grown into a 4-bar call and answer that returns and builds.
+#    bars 12-15 a filtered hint; 16-19 call + answer; 20-23 rest; 24-27 call + answer with a
+#    harmony and a soft bell on top; 28-31 a climbing variation that settles back on A for the loop.
+CALL   = [(0, 69), (1.5, 72), (2.5, 71), (4, 67), (6, 69)]
+ANSWER = [(0, 72), (1, 74), (1.5, 72), (2.5, 71), (4, 69), (5.5, 64), (6, 64)]
+CLIMB  = [(0, 69), (1, 72), (1.5, 74), (2.5, 76), (4, 74), (5, 72), (5.5, 71), (6, 69)]
+def lead(n, dur=1.2, bright=1400):
+    m = int(sr * dur); t = np.arange(m) / sr
+    x = sq(hz(n), m) * 0.4 + np.sin(2 * np.pi * hz(n) * t)
+    return lp(x, bright) * np.minimum(1, t / 0.01) * np.exp(-t * 2.5)
+def bell(n):
+    m = int(sr * 1.8); t = np.arange(m) / sr; f = hz(n)
+    return (np.sin(2 * np.pi * f * t) + 0.4 * np.sin(2 * np.pi * f * 3.01 * t) * np.exp(-t * 4)) * np.exp(-t * 2.2) * np.minimum(1, t / 0.002)
+def phrase(notes, bar, gain=0.06, bright=1400, harmony=False, bells=False):
+    for at, n in notes:
+        when = bar * BAR + at * BEAT
+        x = lead(n, bright=bright)
+        add(x, when, pan=-0.1, gain=gain)
+        add(x * 0.35, when + 0.75 * BEAT, pan=0.5, gain=gain)            # dotted echo
+        add(x * 0.15, when + 1.5 * BEAT, pan=-0.5, gain=gain)
+        if harmony: add(lead(n - 4 if n in (69, 64, 76) else n - 3, bright=bright * 0.8), when, pan=0.25, gain=gain * 0.5)
+        if bells: add(bell(n + 12), when, pan=0.4, gain=gain * 0.35)
+phrase(CALL, 12, gain=0.035, bright=700)                                  # a hint, far away
+phrase(CALL, 16); phrase(ANSWER, 18)
+phrase(CALL, 24, harmony=True, bells=True); phrase(ANSWER, 26, harmony=True, bells=True)
+phrase(CLIMB, 28, gain=0.055, harmony=True); phrase(CALL, 30, gain=0.045, bright=1000)
+
+# the groove leans in under the hook: a low tom figure and an extra kick push
+def tom(f=110, vel=1.0):
+    m = int(sr * 0.4); t = np.arange(m) / sr
+    return (np.sin(2 * np.pi * f * t * (1 + 0.15 * np.exp(-t * 25))) * np.exp(-t * 9)
+            + bp(rng.normal(0, 1, m), 300, 1200) * np.exp(-t * 40) * 0.3) * vel
+TOMS = [(1.75, 98), (2.25, 110), (3.25, 98), (3.5, 82)]
+for bar in list(range(16, 20)) + list(range(24, 32)):
+    for at, f in TOMS:
+        if bar % 2 == 1 or at > 3:
+            add(tom(f, rng.uniform(0.7, 0.95)), bar * BAR + at * BEAT + rng.normal(0, 0.004), pan=0.2 if f > 100 else -0.2, gain=0.12)
+    add(kick(), bar * BAR + 3.75 * BEAT, gain=0.32)                         # the push into the next bar
 
 # room, wrap, master
 irn = int(sr * 1.6); ti = np.arange(irn) / sr
