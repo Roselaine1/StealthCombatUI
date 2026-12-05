@@ -1,6 +1,5 @@
-# The stealth soundtrack, the alert music and the alert sting, played with real sampled
-# instruments (FluidR3 GM soundfont, MIT) and a real recorded blade (Kenney RPG Audio, CC0).
-# Usage: python3 real.py <workdir>   (writes stealth.ogg, alertphase.ogg, alert.ogg there)
+# An earlier stealth soundtrack draft, played with real sampled instruments (FluidR3 GM soundfont, MIT).
+# Usage: python3 real.py <workdir>   (writes stealth.ogg there)
 import mido, numpy as np, random, subprocess, sys, os
 from scipy.io import wavfile
 from scipy.signal import resample, butter, lfilter
@@ -126,85 +125,3 @@ loop = x[:N].copy(); tail = x[N:]
 loop[:len(tail)] += tail[:N]                       # the reverb tail wraps to the start: a seamless loop
 loop = save(loop, "stealth")
 print("stealth: %.1fs seam %.4f" % (N / SR, np.abs(loop[0] - loop[-1]).max()))
-
-# ============================================================================================
-# 2. ALERT MUSIC: 160 BPM, 12 bars, D minor: breakbeat, timpani, brass, racing strings, final hit
-# ============================================================================================
-a = Song(160); AB = 12
-a.part("drums", 9, 0, vol=110, reverb=35)
-a.part("bass", 0, 38, vol=100, reverb=20)        # synth bass
-a.part("strings", 1, 48, vol=92, pan=40, reverb=55)
-a.part("brass", 2, 61, vol=105, pan=80, reverb=50)
-a.part("bones", 3, 57, vol=95, pan=56, reverb=50)
-a.part("timp", 4, 47, vol=110, pan=64, reverb=45)
-a.part("horns", 5, 60, vol=88, pan=70, reverb=60)
-aroots = [50, 50, 46, 48, 50, 50, 46, 45, 43, 45, 46, 45]
-qual = ["m", "m", "M", "M", "m", "m", "M", "M", "m", "M", "M", "M"]
-def tri(r, q): return (r, r + (3 if q == "m" else 4), r + 7)
-AK, AS = "x.........x.x...", "....x..x.x..x..."
-for b in range(AB):
-    b0 = b * 4
-    for i in range(16):
-        at = b0 + i / 4
-        if AK[i] == "x": a.note("drums", at, 36, 0.2, 112)
-        if AS[i] == "x": a.note("drums", at, 38, 0.2, 110 if i in (4, 12) else 70)
-        a.note("drums", at, 42, 0.1, 80 if i % 2 == 0 else 60)
-    if b % 4 == 0: a.note("drums", b0, 49, 1.0, 105)
-    if b in (3, 7, 11):
-        for i in range(8): a.note("drums", b0 + 2 + i / 4, 38, 0.1, 60 + i * 7)
-    if b % 2 == 0: a.note("timp", b0, aroots[b] - 24, 1.0, 115)
-    a.note("timp", b0 + 2.5, aroots[b] - 24, 0.5, 90)
-    for i in range(8): a.note("bass", b0 + i / 2, aroots[b] - 24 + (12 if i in (3, 6) else 0), 0.45, 105)
-    t3 = tri(aroots[b] + 12, qual[b])
-    run = [t3[0], t3[1], t3[2], t3[1]] * 2 + [t3[0] + 12, t3[2], t3[1], t3[2]] * 2
-    if b >= 8: run = [n + (b - 8) * 2 for n in run]
-    for i in range(16): a.note("strings", b0 + i / 4, run[i], 0.24, 88)
-    brass = [n + 12 for n in tri(aroots[b], qual[b])]
-    if b in (3, 7, 11):
-        for n in brass: a.note("horns", b0, n, 3.5, 100)
-        for n in brass: a.note("brass", b0, n, 3.5, 100)
-    else:
-        for at, d in ((0, 0.5), (0.75, 0.25), (1.5, 0.5), (3.0, 0.75)):
-            for n in brass: a.note("brass", b0 + at, n, d, 112)
-            a.note("bones", b0 + at, aroots[b] - 12, d, 105)
-end = AB * 4
-for n in (62, 65, 69, 74): a.note("brass", end, n, 2.0, 120, human=False)
-for n in (50, 57): a.note("bones", end, n, 2.0, 118, human=False)
-for n in (62, 65, 69, 74, 77): a.note("strings", end, n, 2.0, 110, human=False)
-a.note("timp", end, 38, 2.0, 127, human=False); a.note("drums", end, 49, 2.0, 120, human=False); a.note("drums", end, 36, 0.5, 127, human=False)
-x = a.render("alert_real")
-D = 20.6; M = int(SR * D)
-x = np.pad(x, ((0, max(0, M - len(x))), (0, 0)))[:M]
-t = np.arange(M) / SR
-x *= np.clip((D - t - 0.3) / 0.5, 0, 1)[:, None]          # silent for the last moment (it's stopped at 20.4 s)
-save(x, "alertphase", -1.5)
-print("alertphase: %.1fs" % D)
-
-# ============================================================================================
-# 3. THE STING: a real blade drawn (with a lower copy for a sword's weight), then an orchestra hit
-# ============================================================================================
-blade = np.fromfile(os.path.join(W, "knife_slice.raw"), dtype=np.float32).astype(np.float64)
-heavy = resample(blade, int(len(blade) * 2 ** (4 / 12)))              # 4 semitones lower, a touch longer
-st = Song(120)
-st.part("brass", 0, 61, vol=110, pan=70, reverb=55); st.part("bones", 1, 57, vol=105, pan=56, reverb=55)
-st.part("strings", 2, 48, vol=100, pan=44, reverb=60); st.part("timp", 3, 47, vol=120, reverb=50)
-st.part("drums", 9, 0, vol=110, reverb=45)
-for n in (62, 65, 69): st.note("brass", 0, n, 0.9, 118, human=False)
-for n in (38, 50): st.note("bones", 0, n, 0.9, 115, human=False)
-for n in (62, 65, 69, 74): st.note("strings", 0, n, 1.0, 110, human=False)
-st.note("timp", 0, 38, 1.5, 127, human=False); st.note("drums", 0, 49, 1.5, 100, human=False)
-hit = st.render("sting_hit")
-D = 1.6; M = int(SR * D); out = np.zeros((M, 2))
-pk = int(np.argmax(np.abs(blade)))                                     # line the hit up with the blade's ring
-start = 0.05
-def put(sig, at, g, pan=0.0):
-    s0 = int(at * SR); e = min(M, s0 + len(sig))
-    out[s0:e, 0] += sig[:e - s0] * g * np.cos((pan + 1) * np.pi / 4) * 1.41
-    out[s0:e, 1] += sig[:e - s0] * g * np.sin((pan + 1) * np.pi / 4) * 1.41
-put(blade, start, 1.0, -0.15)
-put(heavy, start, 0.45, 0.15)
-hit_at = start + pk / SR + 0.04
-s0 = int(hit_at * SR); e = min(M, s0 + len(hit)); out[s0:e] += hit[:e - s0] * 1.6
-out *= np.clip((D - np.arange(M) / SR) / 0.3, 0, 1)[:, None]
-save(out, "alert", -1.0, 6)
-print("sting: blade peak at %.2fs, hit at %.2fs" % (start + pk / SR, hit_at))

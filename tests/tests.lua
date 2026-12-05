@@ -1640,62 +1640,29 @@ do
   stealthNow = true; fire("UPDATE_STEALTH")
   ok(music == nil, "not straight away (a quick stealth flicker doesn't start it)")
   runTimers()
-  ok(music and music:find("Sounds\\stealth.ogg"), "stealthed: the sneaking music plays (" .. tostring(music) .. ")")
-  -- step out of stealth: it stops at once
+  ok(music and music:find("Sounds\\stealth.ogg"), "stealthed: the music plays (" .. tostring(music) .. ")")
   stealthNow = false; fire("UPDATE_STEALTH")
-  ok(music == nil, "out of stealth: the music stops at once")
-  runTimers()
-  ok(music == nil, "and stays stopped")
-  -- you attack from stealth: no alert
-  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
-  ok(music ~= nil, "stealthed again: playing")
-  played = {}
-  fire("UNIT_SPELLCAST_SENT", "player", "Rose", "guid", 1833) -- Cheap Shot
-  UnitAffectingCombat = function() return true end
-  stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
-  ok(music == nil and not table.concat(played, " "):find("alert"), "you open on a mob: music stops, no alert")
-  UnitAffectingCombat = oldCombat; fire("PLAYER_REGEN_ENABLED")
-  -- auto-attack from stealth: no alert either
-  clock = clock + 5
+  ok(music == nil, "out of stealth: it stops at once")
+  -- breaking stealth into a fight: the music stops, and nothing else plays
   stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
   played = {}
-  fire("PLAYER_ENTER_COMBAT")
   UnitAffectingCombat = function() return true end
-  stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
-  ok(not table.concat(played, " "):find("alert"), "starting to swing: no alert")
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers(); runTimers()
+  ok(music == nil and #played == 0, "knocked out of stealth: the music stops, no other sound")
   UnitAffectingCombat = oldCombat
-  -- knocked out of stealth by something else: the alert
-  clock = clock + 5
+  -- your own file
+  SlashCmdList.STEALTHUI("stealthmusic file my_stealth.mp3")
   stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
-  played = {}
-  UnitAffectingCombat = function() return true end
-  stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
-  local sting = table.concat(played, " ")
-  ok(sting:find("alert.ogg"), "knocked out of stealth: the alert sting")
-  ok(music and music:find("alertphase.ogg"), "then the alert music")
-  runTimers()
-  ok(music == nil, "after about 20 seconds, the zone music again")
-  UnitAffectingCombat = oldCombat
-  -- out of stealth with no fight: nothing
-  clock = clock + 5
-  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
-  played = {}; stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
-  ok(#played == 0 and music == nil, "stepping out quietly: no alert")
-  -- settings
-  db.stealthMusic.alertMusic = false
-  clock = clock + 5
-  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
-  UnitAffectingCombat = function() return true end
-  played = {}; stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
-  ok(table.concat(played, " "):find("alert.ogg") and music == nil, "alert music off: just the sting")
-  UnitAffectingCombat = oldCombat; db.stealthMusic.alertMusic = true
+  ok(music and music:find("my_stealth.mp3"), "your own file plays instead")
+  stealthNow = false; fire("UPDATE_STEALTH")
+  db.stealthMusic.file = "stealth.ogg"
   db.stealthMusic.enabled = false
   stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
   ok(music == nil, "switched off: no music")
-  db.stealthMusic.enabled = true; stealthNow = false; fire("UPDATE_STEALTH"); runTimers(); runTimers()
+  db.stealthMusic.enabled = true; stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
   local listed = 0
-  for _, opt in ipairs(ns.ModuleOptions("StealthMusic")) do if opt[1]:find("^stealthMusic%.alert") then listed = listed + 1 end end
-  ok(listed == 2, "sting and alert music switches in the settings window")
+  for _, opt in ipairs(ns.ModuleOptions("StealthMusic")) do if opt[1]:find("alert") then listed = listed + 1 end end
+  ok(listed == 0, "no alert settings left")
 end
 -- reputation turn-ins
 do

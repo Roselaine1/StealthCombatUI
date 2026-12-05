@@ -1,7 +1,6 @@
-Stealth soundtrack (stealth.ogg, alert.ogg, alertphase.ogg)
+Stealth soundtrack (stealth.ogg)
 
-Music: original, written for StealthCombatUI. tools/music/real.py in the repository makes it.
-Instruments: FluidR3 GM soundfont by Frank Wen, MIT licence.
-Blade sound in alert.ogg: "knife_slice" from Kenney's RPG Audio pack (kenney.nl), CC0 (public domain).
+Music: original, written for StealthCombatUI. tools/music/stealth_target.py in the repository makes it.
+Drum sounds: FluidR3 GM soundfont by Frank Wen, MIT licence.
 
 honor.ogg and death.ogg are your own files; see README.txt.
