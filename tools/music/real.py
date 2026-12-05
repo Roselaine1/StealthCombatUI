@@ -51,9 +51,9 @@ s.part("bass", 0, 33, vol=112, pan=64, reverb=15)        # fingered electric bas
 s.part("low", 1, 43, vol=70, pan=64, reverb=50)          # contrabass, a held low note: tension
 s.part("pizz", 2, 45, vol=78, pan=44, reverb=55)         # pizzicato strings pulse
 s.part("pad", 3, 49, vol=58, pan=80, reverb=70)          # slow strings, dark and quiet
-s.part("flute", 4, 73, vol=110, pan=74, reverb=70)       # the hook
-s.part("clar", 5, 71, vol=82, pan=54, reverb=65)         # clarinet: harmony under the hook
-s.part("glock", 6, 9, vol=55, pan=90, reverb=75)         # a soft glint on top in the big statement
+s.part("flute", 4, 73, vol=78, pan=74, reverb=95)        # the hook, set back behind the groove
+s.part("clar", 5, 71, vol=62, pan=54, reverb=90)         # clarinet: harmony under the hook
+s.part("glock", 6, 9, vol=45, pan=90, reverb=95)         # a soft glint on top in the big statement
 roots = [45, 45, 41, 40]
 chords = [(57, 60, 64), (57, 60, 64), (53, 57, 60), (52, 56, 59)]
 padch = [(57, 60, 64, 71), (57, 60, 64, 69), (53, 57, 60, 64), (52, 56, 59, 62)]
@@ -105,6 +105,58 @@ phrase(24, CALL, 98, True, True); phrase(26, ANSWER, 98, True, True)
 phrase(28, CLIMB, 92, True); phrase(30, CALL, 78)
 x = s.render("stealth_real")
 N = int(round(BARS * 4 * 60 / 112 * SR))
+# --- electronic layers, mixed in with the real instruments -------------------------------
+rng = np.random.default_rng(5)
+BEAT = 60 / 112; BAR = 4 * BEAT
+E = np.zeros((max(len(x), N + SR * 4), 2))
+def lp(v, fc, o=2): b, a2 = butter(o, min(fc, SR * 0.45) / (SR / 2)); return lfilter(b, a2, v)
+def hp(v, fc, o=2): b, a2 = butter(o, fc / (SR / 2), "high"); return lfilter(b, a2, v)
+def hz(n): return 440.0 * 2 ** ((n - 69) / 12)
+def saw(f, n, ph=0.0): tt = np.arange(n) / SR; return 2 * ((f * tt + ph) % 1.0) - 1
+def eadd(sig, at, pan=0.0, g=1.0):
+    s0 = int(round(at * SR)); e = min(len(E), s0 + len(sig))
+    if e <= s0: return
+    E[s0:e, 0] += sig[:e - s0] * g * np.cos((pan + 1) * np.pi / 4)
+    E[s0:e, 1] += sig[:e - s0] * g * np.sin((pan + 1) * np.pi / 4)
+# a ticking electronic pulse in the intro, fading out as the band comes in
+for bar in range(0, 8):
+    for i in range(16):
+        m = int(SR * 0.02); tt = np.arange(m) / SR
+        tick = hp(rng.normal(0, 1, m), 6000) * np.exp(-tt * 250)
+        fade = 1.0 if bar < 4 else (8 - bar) / 4
+        eadd(tick, bar * BAR + i * BEAT / 4, pan=0.6 if i % 2 else -0.6, g=(0.05 if i % 4 == 0 else 0.025) * fade)
+# a sonar ping every 8 bars, with a long echo
+def ping():
+    m = int(SR * 0.6); tt = np.arange(m) / SR
+    return np.sin(2 * np.pi * 1760 * tt) * np.exp(-tt * 8) * np.minimum(1, tt / 0.003)
+for bar in range(0, BARS, 8):
+    for k in range(4): eadd(ping(), bar * BAR + 2 * BEAT + k * 0.75 * BEAT, pan=(-0.5, 0.5)[k % 2], g=0.05 * 0.5 ** k)
+# a gated analog synth pulse doubling the pizzicato in the second half, its filter breathing
+for bar in range(16, BARS):
+    ch = chords[bar % 4]; breathe = 0.5 - 0.5 * np.cos(2 * np.pi * ((bar - 16) % 8) / 8)
+    for i in range(8):
+        n = ch[(i * 2) % 3] + (12 if i in (3, 7) else 0)
+        m = int(SR * BEAT / 2 * 0.5); tt = np.arange(m) / SR
+        v = saw(hz(n), m) + saw(hz(n) * 1.006, m, 0.5)
+        v = lp(v, 600 + 1800 * breathe) * np.exp(-tt * 12) * np.minimum(1, tt / 0.003)
+        eadd(v, bar * BAR + i * BEAT / 2, pan=(-0.4 if i % 2 else 0.4), g=0.05)
+# a deep sub under the real bass (from bar 4)
+for bar in range(4, BARS):
+    r = roots[bar % 4] - 24; m = int(SR * BAR); tt = np.arange(m) / SR
+    v = np.sin(2 * np.pi * hz(r) * tt) * np.minimum(1, tt / 0.03) * np.clip((BAR - tt) / 0.05, 0, 1)
+    eadd(v, bar * BAR, g=0.12)
+# filtered synth risers into each new section
+for bar in (8, 16, 24):
+    m = int(SR * 2 * BAR); tt = np.arange(m) / SR; k = tt / tt[-1]
+    v = sum(saw(hz(n), m, rng.uniform()) for n in (57, 64, 69))
+    v = sum(lp(v[j:j + 4410], 300 + 3500 * k[j] ** 2, 2) for j in [0]) if False else v
+    out_r = np.zeros(m); blk = 2205
+    for j in range(0, m, blk):                                       # a sweeping filter, block by block
+        out_r[j:j + blk] = lp(v[j:j + blk], 250 + 3800 * k[j] ** 2)
+    eadd(out_r * k ** 2, (bar - 2) * BAR, g=0.04)
+    noise = hp(rng.normal(0, 1, m), 5000) * k ** 3
+    eadd(noise, (bar - 2) * BAR, pan=0.3, g=0.03)
+L = min(len(x), len(E)); x = x[:L] + E[:L]
 if len(x) < N: x = np.pad(x, ((0, N - len(x)), (0, 0)))
 loop = x[:N].copy(); tail = x[N:]
 loop[:len(tail)] += tail[:N]                       # the reverb tail wraps to the start: a seamless loop
