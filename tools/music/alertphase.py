@@ -1,10 +1,11 @@
-# Original 20-second alert-phase cue: urgent, driving, then it breaks off.
-# 150 BPM, 12 bars of D minor, a final hit, and a short tail. Plays once after the sting.
+# Original 20-second alert cue in the style of early-2000s stealth-action alert music:
+# a fast hard breakbeat, heavy brass chords, racing strings, timpani, crashes, distorted bass,
+# then a final hit. 160 BPM, D minor. Plays once after the sting.
 import numpy as np, sys
 from scipy.signal import lfilter, butter, fftconvolve
-sr = 44100; rng = np.random.default_rng(9)
-BPM = 150; BEAT = 60 / BPM; BAR = 4 * BEAT; S16 = BEAT / 4; BARS = 12
-D = BARS * BAR + 1.6 + 0.6; M = int(sr * D)       # bars, the final hit's ring, a little silence
+sr = 44100; rng = np.random.default_rng(17)
+BPM = 160; BEAT = 60 / BPM; BAR = 4 * BEAT; S16 = BEAT / 4; BARS = 12
+D = BARS * BAR + 2.2 + 0.4; M = int(sr * D)
 out = np.zeros((M, 2))
 def hz(n): return 440.0 * 2 ** ((n - 69) / 12)
 def saw(f, n, ph=0.0): t = np.arange(n) / sr; return 2 * ((f * t + ph) % 1.0) - 1
@@ -16,70 +17,90 @@ def add(sig, at, pan=0.0, gain=1.0):
     if e <= s: return
     l = np.cos((pan + 1) * np.pi / 4); r = np.sin((pan + 1) * np.pi / 4)
     out[s:e, 0] += sig[:e - s] * l * gain; out[s:e, 1] += sig[:e - s] * r * gain
-prog = [38, 38, 34, 36, 38, 38, 34, 33, 38, 41, 39, 37]   # roots, one per bar, climbing tension at the end
-# driving bass: 8ths, overdriven
-for b in range(BARS):
-    for i in range(8):
-        n = prog[b]; m = int(sr * BEAT / 2 * 0.9); t = np.arange(m) / sr
-        x = saw(hz(n), m) + saw(hz(n) * 1.006, m, 0.4) + np.sin(2 * np.pi * hz(n - 12) * t)
-        x = np.tanh(lp(x, 900 if i % 2 == 0 else 600) * 2.2) * np.exp(-t * 6)
-        add(x, b * BAR + i * BEAT / 2, gain=0.22)
-# racing string ostinato, 16ths, root-fifth-octave
-for b in range(BARS):
-    r = prog[b] + 12
-    fig = [r, r + 7, r + 12, r + 7, r, r + 8, r + 12, r + 8] if b < 8 else [r, r + 3, r + 7, r + 12, r + 7, r + 3, r, r + 6]
-    for i in range(16):
-        n = fig[i % 8]; m = int(sr * S16 * 0.8); t = np.arange(m) / sr
-        x = sum(saw(hz(n) * (1 + d / 12), m, rng.uniform()) for d in (-0.08, 0, 0.08))
-        x = lp(x, 2400) * np.minimum(1, t / 0.004) * np.exp(-t * 16)
-        add(x, b * BAR + i * S16, pan=(-0.4 if i % 2 else 0.4), gain=0.05)
-# drums: a busy, urgent beat
+# harmony per bar: Dm Dm Bb C | Dm Dm Bb A | Gm A Bb A(climb)
+roots = [50, 50, 46, 48, 50, 50, 46, 45, 43, 45, 46, 45]
+qual  = ["m", "m", "M", "M", "m", "m", "M", "M", "m", "M", "M", "M"]
+def triad(r, q): return (r, r + (3 if q == "m" else 4), r + 7)
+
+# drums: a hard breakbeat
 def kick():
-    m = int(sr * 0.3); t = np.arange(m) / sr
-    return np.sin(2 * np.pi * (50 * t + 110 * (1 - np.exp(-t * 45)) / 45)) * np.exp(-t * 11)
+    m = int(sr * 0.28); t = np.arange(m) / sr
+    return np.tanh(np.sin(2 * np.pi * (48 * t + 120 * (1 - np.exp(-t * 55)) / 55)) * np.exp(-t * 12) * 2)
 def snare():
-    m = int(sr * 0.2); t = np.arange(m) / sr
-    return np.sin(2 * np.pi * 200 * t) * np.exp(-t * 30) * 0.5 + bp(rng.normal(0, 1, m), 1500, 8000) * np.exp(-t * 26)
-def hat():
-    m = int(sr * 0.03); t = np.arange(m) / sr
-    return hp(rng.normal(0, 1, m), 8000) * np.exp(-t * 120)
-K, SN = "x..x..x...x..x..", "....x.......x..x"
+    m = int(sr * 0.22); t = np.arange(m) / sr
+    return np.tanh((np.sin(2 * np.pi * 185 * t) * np.exp(-t * 28) * 0.7 + bp(rng.normal(0, 1, m), 1200, 9000) * np.exp(-t * 22)) * 1.6)
+def hat(o=False):
+    m = int(sr * (0.14 if o else 0.03)); t = np.arange(m) / sr
+    return hp(rng.normal(0, 1, m), 8000) * np.exp(-t * (24 if o else 130))
+def crash():
+    m = int(sr * 2.0); t = np.arange(m) / sr
+    return hp(rng.normal(0, 1, m), 4000) * np.exp(-t * 2.2) * np.minimum(1, t / 0.003)
+K  = "x.........x.x..."
+SN = "....x..x.x..x..."
 for b in range(BARS):
     for i in range(16):
         at = b * BAR + i * S16
-        if K[i] == "x": add(kick(), at, gain=0.6)
-        if SN[i] == "x": add(snare(), at, gain=0.42)
-        add(hat(), at, pan=0.3, gain=0.12 if i % 2 else 0.2)
-    if b in (3, 7, 11):  # snare fill into the next phrase
-        for i in range(8): add(snare(), b * BAR + 2 * BEAT + i * S16 * (1 if i < 4 else 0.5) + (0 if i < 4 else 2 * S16), gain=0.18 + 0.03 * i)
-# alarm synth: a pulsing two-tone figure, original (a minor third, on the beat)
+        if K[i] == "x": add(kick(), at, gain=0.55)
+        if SN[i] == "x": add(snare(), at, pan=0.05, gain=0.4 if i in (4, 12) else 0.18)
+        add(hat(o=(i == 14)), at, pan=0.35, gain=0.13 if i % 2 == 0 else 0.08)
+    if b % 4 == 0: add(crash(), b * BAR, pan=-0.3, gain=0.22)
+    if b in (3, 7, 11):   # snare roll into the next phrase
+        for i in range(8): add(snare(), b * BAR + 2 * BEAT + i * S16, gain=0.12 + 0.04 * i)
+
+# timpani on phrase hits
+def timp(n):
+    m = int(sr * 1.4); t = np.arange(m) / sr
+    return (np.sin(2 * np.pi * hz(n) * t * (1 + 0.04 * np.exp(-t * 8))) * np.exp(-t * 3)
+            + lp(rng.normal(0, 1, m), 300) * np.exp(-t * 25) * 0.4)
+for b in range(0, BARS, 2): add(timp(roots[b] - 24), b * BAR, gain=0.45)
+
+# distorted bass: driving 8ths
 for b in range(BARS):
-    for k in range(4):
-        f = hz(81 if k % 2 == 0 else 84); m = int(sr * BEAT * 0.45); t = np.arange(m) / sr
-        x = np.tanh(np.sin(2 * np.pi * f * t) * 3) * np.minimum(1, t / 0.005) * np.exp(-t * 7)
-        add(x, b * BAR + k * BEAT, pan=0.15, gain=0.05)
-# brass hits on the downbeats of each 2-bar phrase
-for b in range(0, BARS, 2):
-    m = int(sr * 0.5); t = np.arange(m) / sr; x = np.zeros(m)
-    for n in (prog[b] + 24, prog[b] + 27, prog[b] + 31):
-        for d in (-0.06, 0.06): x += saw(hz(n) * (1 + d / 12), m)
-    fe = np.exp(-t / 0.08)
-    x = (lp(x, 3500) * fe + lp(x, 700) * (1 - fe)) * np.minimum(1, t / 0.008) * np.exp(-t * 5)
-    add(x, b * BAR, gain=0.06)
-# rising noise into the final hit, then the hit and its ring
-m = int(sr * 2 * BAR); t = np.arange(m) / sr
-add(hp(rng.normal(0, 1, m), 3000) * (t / t[-1]) ** 3, (BARS - 2) * BAR, gain=0.12)
-end = BARS * BAR; m = int(sr * 1.6); t = np.arange(m) / sr
-hit = np.sin(2 * np.pi * (40 * t + 70 * (1 - np.exp(-t * 20)) / 20)) * np.exp(-t * 3) * 0.9
-cl = sum(saw(hz(n) * (1 + d / 12), m, rng.uniform()) for n in (38, 45, 50, 53, 57) for d in (-0.07, 0.07))
-hit += lp(cl, 2000) * np.exp(-t * 2.4) * 0.08 + hp(rng.normal(0, 1, m), 2500) * np.exp(-t * 20) * 0.4
-add(hit, end, gain=1.0)
-# room, master
+    for i in range(8):
+        n = roots[b] - 24 + (12 if i in (3, 6) else 0); m = int(sr * BEAT / 2 * 0.9); t = np.arange(m) / sr
+        x = saw(hz(n), m) + saw(hz(n) * 1.008, m, 0.3)
+        x = np.tanh(lp(x, 1100) * 3) * np.exp(-t * 5)
+        add(x, b * BAR + i * BEAT / 2, gain=0.15)
+
+# racing strings: 16th runs on chord tones, climbing in the last phrase
+for b in range(BARS):
+    r, q = roots[b] + 12, qual[b]
+    tri = triad(r, q)
+    run = [tri[0], tri[1], tri[2], tri[1]] * 2 + [tri[0] + 12, tri[2], tri[1], tri[2]] * 2
+    if b >= 8: run = [n + (b - 8) * 2 for n in run]
+    for i in range(16):
+        n = run[i]; m = int(sr * S16 * 0.8); t = np.arange(m) / sr
+        x = sum(saw(hz(n) * (1 + d / 12), m, rng.uniform()) for d in (-0.07, 0, 0.07))
+        x = lp(x, 3000) * np.minimum(1, t / 0.004) * np.exp(-t * 18)
+        add(x, b * BAR + i * S16, pan=(-0.45 if i % 2 else 0.45), gain=0.045)
+
+# heavy brass: chord stabs in a driving rhythm (original), long chords on phrase ends
+def brass(notes, dur, bright=1.0):
+    m = int(sr * dur); t = np.arange(m) / sr
+    x = sum(saw(hz(n) * (1 + d / 12), m, rng.uniform()) for n in notes for d in (-0.06, 0.06))
+    fe = np.exp(-t / 0.12)
+    y = lp(x, 900) * (1 - fe) + lp(x, 2500 + 2000 * bright) * fe
+    return np.tanh(y * 0.5) * np.minimum(1, t / 0.01) * np.clip((dur - t) / 0.05, 0, 1)
+STAB = [(0, 0.5), (0.75, 0.25), (1.5, 0.5), (3.0, 0.75)]
+for b in range(BARS):
+    notes = [n + 12 for n in triad(roots[b], qual[b])] + [roots[b]]
+    if b in (3, 7, 11):
+        add(brass(notes, 3.5 * BEAT, 1.2), b * BAR, gain=0.07)
+    else:
+        for at, d in STAB: add(brass(notes, d * BEAT), b * BAR + at * BEAT, gain=0.065)
+
+# final hit and its ring
+end = BARS * BAR; m = int(sr * 2.2); t = np.arange(m) / sr
+hit = np.tanh(np.sin(2 * np.pi * (40 * t + 80 * (1 - np.exp(-t * 18)) / 18)) * np.exp(-t * 2.5) * 1.5)
+hit += brass([62, 65, 69, 50, 38], 2.2, 1.5) * 0.18
+cr = crash(); hit[:len(cr)] += cr[:m] * 0.3
+add(hit, end, gain=0.9)
+
 irn = int(sr * 1.6); ti = np.arange(irn) / sr
 for c in range(2):
-    ir = lp(rng.normal(0, 1, irn), 5000, 1) * np.exp(-ti * 3.6); ir /= np.sqrt(np.sum(ir ** 2))
+    ir = lp(rng.normal(0, 1, irn), 5500, 1) * np.exp(-ti * 3.5); ir /= np.sqrt(np.sum(ir ** 2))
     out[:, c] = out[:, c] * 0.85 + fftconvolve(out[:, c], ir)[:M] * 0.3
-out *= np.clip((D - np.arange(M) / sr - 0.4) / 0.5, 0, 1)[:, None]    # silent for the last moment
-out = np.tanh(out / np.max(np.abs(out)) * 1.4) / np.tanh(1.4) * 10 ** (-2 / 20)
+out *= np.clip((D - np.arange(M) / sr - 0.3) / 0.5, 0, 1)[:, None]
+out = np.tanh(out / np.max(np.abs(out)) * 1.5) / np.tanh(1.5) * 10 ** (-1.5 / 20)
 (out * 32767).astype(np.int16).tofile(sys.argv[1])
 print("length %.1f s" % D)

@@ -17,7 +17,7 @@ local FOLDER = "Interface\\AddOns\\StealthCombatUI\\Sounds\\"
 local START_DELAY = 0.3   -- a quick stealth/unstealth doesn't start the music
 local SPOTTED_WINDOW = 0.4 -- in combat this soon after stealth ends: you were spotted (or struck)
 
-local ALERT_LENGTH = 21   -- seconds of alertphase.ogg (it ends on a hit, then silence)
+local ALERT_LENGTH = 20.4 -- seconds of alertphase.ogg: stopped in its silent last moment, before it would loop
 
 local playing = false     -- the stealth music
 local alerting = false    -- the alert music after you were spotted
