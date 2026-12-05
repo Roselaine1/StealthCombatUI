@@ -1,8 +1,9 @@
 -- StealthCombatUI — Stealth soundtrack
 -- Sneaking music while you're stealthed (Stealth, Prowl or Shadowmeld): it takes the place of
--- the zone music, and the zone music comes back when you step out of the shadows. Break
--- stealth into a fight and an alert sting plays, then about 20 seconds of alert music, then
--- the zone music again.
+-- the zone music, loops as long as you stay stealthed, and stops the moment you leave stealth.
+-- If something knocks you out of stealth into a fight, an alert sting plays, then about 20
+-- seconds of alert music, then the zone music again. Breaking stealth yourself (an opener, any
+-- ability, starting to swing) plays no alert.
 --
 -- The included stealth.ogg, alert.ogg and alertphase.ogg are original pieces made for this addon
 -- (tools/music has the scripts that made them). To use your own, put the file in the addon's
@@ -15,7 +16,7 @@ ns.Define("StealthMusic", function() -- runs only while this module is on (see C
 
 local FOLDER = "Interface\\AddOns\\StealthCombatUI\\Sounds\\"
 local START_DELAY = 0.3   -- a quick stealth/unstealth doesn't start the music
-local SPOTTED_WINDOW = 0.4 -- in combat this soon after stealth ends: you were spotted (or struck)
+local SPOTTED_WINDOW = 0.4 -- in a fight this soon after stealth ends, and not by your doing: spotted
 
 local ALERT_LENGTH = 20.4 -- seconds of alertphase.ogg: stopped in its silent last moment, before it would loop
 
@@ -68,37 +69,51 @@ local function Alert()
 end
 ns.StealthAlert = Alert
 
+-- Who broke stealth? Anything you do yourself (an opener, any spell, starting to swing) counts
+-- as you; being knocked out of stealth into a fight without having done anything is being spotted.
+local OWN_ACTION = 1.0     -- an action of yours this soon before stealth ended: you broke it
+local ownActionAt = -100
+local brokeAt = nil        -- when stealth ended while the music played, until it's decided
+
+local function Decide()
+    local at = brokeAt
+    brokeAt = nil
+    if not at or Stealthed() or not InCombat() then return end
+    if ownActionAt >= at - OWN_ACTION then return end -- you attacked: no alert
+    Alert()
+end
+
 local function Check()
     if not DB().enabled then Stop() return end
     generation = generation + 1
     local mine = generation
     if Stealthed() then
+        brokeAt = nil
         if playing then return end
         C_Timer.After(START_DELAY, function()
             if mine == generation and Stealthed() then Start() end
         end)
     elseif playing then
-        -- stealth is over: spotted (straight into a fight) or just stepped out?
-        C_Timer.After(SPOTTED_WINDOW, function()
-            if mine ~= generation or Stealthed() then return end
-            if InCombat() then
-                Stop(); Alert()
-            else
-                C_Timer.After(math.max(0, (DB().linger or 1.5) - SPOTTED_WINDOW), function()
-                    if mine == generation and not Stealthed() then Stop() end
-                end)
-            end
-        end)
+        Stop() -- out of stealth: the music stops at once
+        brokeAt = GetTime()
+        -- a moment to see whether you're in a fight, and whether it was your doing
+        C_Timer.After(SPOTTED_WINDOW, function() if mine == generation then Decide() end end)
     end
 end
 ns.CheckStealthMusic = Check
 ns.StealthMusicPlaying = function() return playing, alerting end
 
+local function OwnAction(_, unit)
+    if unit == nil or unit == "player" then ownActionAt = GetTime() end
+end
+for _, ev in ipairs({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED",
+    "UNIT_SPELLCAST_CHANNEL_START" }) do
+    ns.On(ev, OwnAction)
+end
+ns.On("PLAYER_ENTER_COMBAT", function() ownActionAt = GetTime() end) -- you started auto-attacking
+
 ns.On("UPDATE_STEALTH", Check)
 ns.On("PLAYER_ENTERING_WORLD", function() playing = false; Check() end) -- a loading screen ends any music
-ns.On("PLAYER_REGEN_DISABLED", function()
-    if playing and not Stealthed() then generation = generation + 1; Stop(); Alert() end
-end)
 
 ns.Command("stealthmusic", function(rest)
     local db = DB()

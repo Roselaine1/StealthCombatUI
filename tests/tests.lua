@@ -1641,30 +1641,49 @@ do
   ok(music == nil, "not straight away (a quick stealth flicker doesn't start it)")
   runTimers()
   ok(music and music:find("Sounds\\stealth.ogg"), "stealthed: the sneaking music plays (" .. tostring(music) .. ")")
-  -- step out of stealth quietly: it lingers a moment, then the zone music comes back
+  -- step out of stealth: it stops at once
   stealthNow = false; fire("UPDATE_STEALTH")
+  ok(music == nil, "out of stealth: the music stops at once")
   runTimers()
-  ok(music ~= nil, "still playing just after stepping out")
-  runTimers()
-  ok(music == nil, "then the zone music comes back")
-  -- stealth again (Vanish) before it stopped: no restart
+  ok(music == nil, "and stays stopped")
+  -- you attack from stealth: no alert
   stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
-  local first = music
-  stealthNow = false; fire("UPDATE_STEALTH")
-  stealthNow = true; fire("UPDATE_STEALTH"); runTimers(); runTimers(); runTimers()
-  ok(music == first and music ~= nil, "back into stealth before it ended: keeps playing")
-  -- spotted: stealth breaks into a fight
+  ok(music ~= nil, "stealthed again: playing")
+  played = {}
+  fire("UNIT_SPELLCAST_SENT", "player", "Rose", "guid", 1833) -- Cheap Shot
+  UnitAffectingCombat = function() return true end
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
+  ok(music == nil and not table.concat(played, " "):find("alert"), "you open on a mob: music stops, no alert")
+  UnitAffectingCombat = oldCombat; fire("PLAYER_REGEN_ENABLED")
+  -- auto-attack from stealth: no alert either
+  clock = clock + 5
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  played = {}
+  fire("PLAYER_ENTER_COMBAT")
+  UnitAffectingCombat = function() return true end
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
+  ok(not table.concat(played, " "):find("alert"), "starting to swing: no alert")
+  UnitAffectingCombat = oldCombat
+  -- knocked out of stealth by something else: the alert
+  clock = clock + 5
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
   played = {}
   UnitAffectingCombat = function() return true end
   stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
   local sting = table.concat(played, " ")
-  ok(sting:find("alert.ogg"), "spotted: the alert sting")
+  ok(sting:find("alert.ogg"), "knocked out of stealth: the alert sting")
   ok(music and music:find("alertphase.ogg"), "then the alert music")
   runTimers()
   ok(music == nil, "after about 20 seconds, the zone music again")
   UnitAffectingCombat = oldCombat
+  -- out of stealth with no fight: nothing
+  clock = clock + 5
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  played = {}; stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
+  ok(#played == 0 and music == nil, "stepping out quietly: no alert")
   -- settings
   db.stealthMusic.alertMusic = false
+  clock = clock + 5
   stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
   UnitAffectingCombat = function() return true end
   played = {}; stealthNow = false; fire("UPDATE_STEALTH"); runTimers()

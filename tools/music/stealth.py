@@ -108,25 +108,37 @@ for bar in (6, 14, 22, 30):
 CALL   = [(0, 69), (1.5, 72), (2.5, 71), (4, 67), (6, 69)]
 ANSWER = [(0, 72), (1, 74), (1.5, 72), (2.5, 71), (4, 69), (5.5, 64), (6, 64)]
 CLIMB  = [(0, 69), (1, 72), (1.5, 74), (2.5, 76), (4, 74), (5, 72), (5.5, 71), (6, 69)]
-def lead(n, dur=1.2, bright=1400):
-    m = int(sr * dur); t = np.arange(m) / sr
-    x = sq(hz(n), m) * 0.4 + np.sin(2 * np.pi * hz(n) * t)
-    return lp(x, bright) * np.minimum(1, t / 0.01) * np.exp(-t * 2.5)
+def lead(n, dur=1.3, bright=1400, grace=None):
+    # a breathy flute: soft harmonics, a "chiff" of breath at the start, a small scoop up into
+    # the note, and vibrato that eases in; an optional grace note just before it
+    m = int(sr * dur); t = np.arange(m) / sr; f = hz(n)
+    vib = 1 + 0.006 * np.sin(2 * np.pi * 5.2 * t) * np.clip((t - 0.18) / 0.3, 0, 1)
+    scoop = 1 - 0.012 * np.exp(-t * 30)
+    ph = 2 * np.pi * np.cumsum(f * vib * scoop) / sr
+    tone = np.sin(ph) + 0.22 * np.sin(2 * ph) + 0.08 * np.sin(3 * ph)
+    breath = bp(rng.normal(0, 1, m), f * 0.9, min(f * 3.5, sr * 0.45)) * (0.35 * np.exp(-t * 18) + 0.06)
+    x = lp(tone + breath, bright + 1200) * np.minimum(1, t / 0.04) * np.exp(-t * 1.6) * np.clip((dur - t) / 0.12, 0, 1)
+    if grace:
+        g = lead(grace, dur=0.09, bright=bright)
+        x[:len(g)] += g * 0.7
+    return x
 def bell(n):
     m = int(sr * 1.8); t = np.arange(m) / sr; f = hz(n)
     return (np.sin(2 * np.pi * f * t) + 0.4 * np.sin(2 * np.pi * f * 3.01 * t) * np.exp(-t * 4)) * np.exp(-t * 2.2) * np.minimum(1, t / 0.002)
-def phrase(notes, bar, gain=0.06, bright=1400, harmony=False, bells=False):
+def phrase(notes, bar, gain=0.075, bright=1400, harmony=False, bells=False):
     for at, n in notes:
         when = bar * BAR + at * BEAT
-        x = lead(n, bright=bright)
+        x = lead(n, bright=bright, grace=(n + 2 if (n in (72, 74) and at in (1, 1.5)) else None))
         add(x, when, pan=-0.1, gain=gain)
         add(x * 0.35, when + 0.75 * BEAT, pan=0.5, gain=gain)            # dotted echo
         add(x * 0.15, when + 1.5 * BEAT, pan=-0.5, gain=gain)
         if harmony: add(lead(n - 4 if n in (69, 64, 76) else n - 3, bright=bright * 0.8), when, pan=0.25, gain=gain * 0.5)
         if bells: add(bell(n + 12), when, pan=0.4, gain=gain * 0.35)
-phrase(CALL, 12, gain=0.035, bright=700)                                  # a hint, far away
+phrase(CALL, 8, gain=0.03, bright=600)                                    # a hint, far away
+phrase(CALL, 12, gain=0.04, bright=800)
 phrase(CALL, 16); phrase(ANSWER, 18)
 phrase(CALL, 24, harmony=True, bells=True); phrase(ANSWER, 26, harmony=True, bells=True)
+phrase([(0, 76), (1.5, 74), (2, 72), (3, 71), (4.5, 69), (6, 67)], 20, gain=0.05)   # a falling variation in the quiet bars
 phrase(CLIMB, 28, gain=0.055, harmony=True); phrase(CALL, 30, gain=0.045, bright=1000)
 
 # the groove leans in under the hook: a low tom figure and an extra kick push

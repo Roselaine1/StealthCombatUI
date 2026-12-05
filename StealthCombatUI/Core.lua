@@ -85,8 +85,7 @@ ns.DEFAULTS = {
     stealthMusic = {
         enabled   = true,         -- sneaking music while stealthed (Sounds\\stealth.ogg)
         file      = "stealth.ogg",
-        linger    = 1.5,          -- seconds it keeps playing after you step out of stealth
-        alert     = true,         -- a sting when stealth breaks into a fight
+        alert     = true,         -- a sting when something knocks you out of stealth into a fight
         alertFile = "alert.ogg",
         alertMusic = true,        -- then about 20 seconds of alert music
         alertMusicFile = "alertphase.ogg",
@@ -445,7 +444,7 @@ ns.MODULE_INFO = {
     { key = "FarmTracker", cat = "economy",   label = "Farming tracker",     desc = "Times your farming and shows items, reputation, gold and XP per hour." },
     { key = "Wisp",        cat = "social",    label = "Wisps",               desc = "A floating wisp over people you often play with, and glints over friendly NPCs.", setting = "wisp.enabled" },
     { key = "AFKScreen",   cat = "social",    label = "AFK screen",          desc = "Go AFK and the interface fades: the camera circles your character, and a screen in your class's style shows your class's effect, a line in its voice and what your class keeps track of.", setting = "afkScreen.enabled" },
-    { key = "StealthMusic", cat = "social",   label = "Stealth soundtrack",  desc = "Sneaking music while you're stealthed, in place of the zone music. Get spotted and an alert sting plays, then about 20 seconds of alert music.", setting = "stealthMusic.enabled" },
+    { key = "StealthMusic", cat = "social",   label = "Stealth soundtrack",  desc = "Sneaking music while you're stealthed, in place of the zone music. It stops the moment you leave stealth. If something knocks you out of stealth, an alert sting plays, then about 20 seconds of alert music; breaking stealth yourself plays nothing.", setting = "stealthMusic.enabled" },
     { key = "Language",    cat = "social",    label = "Darnassian",          desc = "Night Elf characters speak Darnassian when they log in." },
 }
 local moduleInfo = {}
