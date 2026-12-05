@@ -14,12 +14,12 @@ class Song:
     def part(self, name, ch, program, vol=100, pan=64, reverb=40, chorus=0):
         self.parts[name] = {"ch": ch, "program": program, "cc": ((7, vol), (10, pan), (91, reverb), (93, chorus)), "notes": []}
     def note(self, name, beat, n, dur, vel, human=True):
-        if human: beat += random.gauss(0, 0.008); vel += random.randint(-6, 6)
+        if human: beat += random.gauss(0, 0.004); vel += random.randint(-5, 5)
         self.parts[name]["notes"].append((max(0, beat), n, dur, max(1, min(127, int(vel)))))
     def render(self, out):
         for p in self.parts.values():
             tr = mido.MidiTrack(); self.mid.tracks.append(tr)
-            if p["ch"] != 9: tr.append(mido.Message("program_change", channel=p["ch"], program=p["program"], time=0))
+            if p["ch"] != 9 or p["program"]: tr.append(mido.Message("program_change", channel=p["ch"], program=p["program"], time=0))
             for cc, v in p["cc"]: tr.append(mido.Message("control_change", channel=p["ch"], control=cc, value=v, time=0))
             ev = []
             for b, n, d, v in p["notes"]:
@@ -49,43 +49,50 @@ def save(x, out, peak_db=-2.0, q=5):
 # ============================================================================================
 BPM_S = 100
 s = Song(BPM_S); BARS = 32
-s.part("drums", 9, 40, vol=100, reverb=45)              # brush kit
+s.part("drums", 9, 40, vol=105, reverb=40)              # brush kit
 s.part("creep", 0, 45, vol=112, pan=60, reverb=35)      # low pizzicato: the creeping bass
 s.part("low", 1, 43, vol=78, pan=64, reverb=55)         # contrabass: the held A
 s.part("trem", 2, 44, vol=74, pan=46, reverb=75)        # tremolo strings
 s.part("tip", 3, 45, vol=70, pan=86, reverb=70)         # high pizzicato: tiptoeing
 s.part("brass", 4, 57, vol=86, pan=60, reverb=70)       # low trombones: the stingers
 s.part("timp", 5, 47, vol=100, pan=64, reverb=60)
-# the bass creeps around A by half steps, two bars at a time
-CREEP = [[45, 45, 45, 46, 45, 45, 44, 45], [45, 45, 46, 46, 47, 46, 45, 44]]
-# tension chords over the A: Am, Bb/A, Am(add9), G#dim/A
-TREM = [(57, 60, 64), (58, 62, 65), (57, 59, 64), (56, 59, 62)]
+# everything in A minor. Am | F | Dm | E, one chord a bar
+ROOT = [45, 41, 38, 40]                                  # A2 F2 D2 E2 (the bass, in the strings' range)
+CHORD = [(57, 60, 64), (53, 57, 60), (50, 53, 57), (52, 56, 59)]
+SCALE = [33, 35, 36, 38, 40, 41, 43, 45, 47, 48, 50, 52, 53, 55, 57]   # A natural minor
+def approach(frm, to):                                   # two scale steps leading into the next root
+    if to == frm: return [to, to]
+    step = 1 if to > frm else -1
+    cands = [n for n in SCALE if (frm < n < to if step > 0 else to < n < frm)]
+    if len(cands) >= 2: return cands[-2:] if step > 0 else cands[:2][::-1]
+    return [frm, cands[0]] if cands else [frm, frm]
 for bar in range(BARS):
-    b0 = bar * 4
-    # brushes: a soft kick on the downbeat (a heartbeat), side stick on 3, sparse hats
-    s.note("drums", b0, 36, 0.3, 72)
-    if bar >= 8 and bar % 2: s.note("drums", b0 + 0.75, 36, 0.2, 48)                 # the second beat of the heart
-    if bar >= 4: s.note("drums", b0 + 2, 37, 0.2, 64)                                  # side stick
-    for k in range(4):
-        if bar >= 4: s.note("drums", b0 + k + 0.5, 42, 0.2, 34 + (8 if k == 1 else 0))
-    if bar >= 12 and bar % 4 == 3: s.note("drums", b0 + 3.5, 38, 0.3, 40)            # a brush swish
-    # the creeping bass: staccato 8ths
+    b0 = bar * 4; ci = bar % 4
+    # brushes: kick on 1 and 3, side stick on 2 and 4, soft steady 8th hats
     if bar >= 2:
-        fig = CREEP[(bar // 2) % 2] if bar % 2 == 0 else CREEP[(bar // 2) % 2][::-1]
-        for k, n in enumerate(fig): s.note("creep", b0 + k / 2, n - 12, 0.22, 88 if k % 4 == 0 else 70)
-    # the held A
-    s.note("low", b0, 33, 3.95, 58 if bar < 8 else 66, human=False)
-    # tremolo strings swell on the tension chords, from bar 4
+        s.note("drums", b0, 36, 0.3, 78); s.note("drums", b0 + 2, 36, 0.3, 66)
+        for k in range(8): s.note("drums", b0 + k / 2, 42, 0.2, 40 if k % 2 == 0 else 30)
     if bar >= 4:
-        for n in TREM[bar % 4]: s.note("trem", b0, n - 12, 3.9, 50 + (12 if bar >= 16 else 0))
-    # tiptoeing: a few high staccato notes, a little chromatic figure, every other bar from bar 8
+        s.note("drums", b0 + 1, 37, 0.2, 70); s.note("drums", b0 + 3, 37, 0.2, 70)
+    if bar >= 12 and bar % 4 == 3: s.note("drums", b0 + 3.5, 38, 0.3, 44)          # a brush swish into the next bar
+    # the bass: steady short 8ths on the root, two scale steps leading into the next chord
+    if bar >= 2:
+        r, nxt = ROOT[ci], ROOT[(ci + 1) % 4]
+        line = [r] * 6 + (approach(r, nxt) if ci != 3 else [44, 44])   # over E, G#: the leading note into A
+        for k, n in enumerate(line): s.note("creep", b0 + k / 2, n, 0.22, 90 if k % 4 == 0 else 74)
+    # the low strings hold the root
+    s.note("low", b0, ROOT[ci] - 12, 3.95, 58 if bar < 8 else 66, human=False)
+    # tremolo strings swell on the chord, from bar 4
+    if bar >= 4:
+        for n in CHORD[ci]: s.note("trem", b0, n, 3.9, 50 + (12 if bar >= 16 else 0))
+    # tiptoeing: a few high short notes from the chord, every other bar from bar 8
     if bar >= 8 and bar % 2 == 1:
-        for at, n in ((1.0, 76), (1.5, 77), (2.5, 76), (3.0, 75)) if bar % 4 == 1 else ((0.5, 72), (1.5, 71), (2.0, 72), (3.5, 69)):
-            s.note("tip", b0 + at, n, 0.15, 64)
-    # a low stinger at the top of each 8 bars: timpani and a short trombone stab
+        top = [n + 12 for n in CHORD[ci]]
+        for at, n in ((1.0, top[2]), (1.5, top[1]), (2.5, top[2]), (3.0, top[0])): s.note("tip", b0 + at, n, 0.15, 64)
+    # a low stinger at the top of each 8 bars: timpani and a short trombone chord
     if bar % 8 == 0 and bar > 0:
         s.note("timp", b0, 33, 1.5, 96, human=False)
-        for n in (33, 40, 46): s.note("brass", b0, n, 0.6, 92, human=False)
+        for n in (33, 40, 45): s.note("brass", b0, n, 0.6, 92, human=False)
 x = s.render("stealth_real")
 N = int(round(BARS * 4 * 60 / BPM_S * SR))
 # --- electronic layers ---------------------------------------------------------------------
@@ -117,7 +124,7 @@ for bar in range(0, BARS, 8):
 for bar in range(16, BARS):
     breathe = 0.5 - 0.5 * np.cos(2 * np.pi * ((bar - 16) % 8) / 8)
     for k in range(4):
-        n = 45 if k != 3 or bar % 4 != 3 else 46
+        n = ROOT[bar % 4]
         m = int(SR * BEAT * 0.6); tt = np.arange(m) / SR
         v = saw(hz(n), m) + saw(hz(n) * 1.005, m, 0.5)
         v = lp(v, 350 + 900 * breathe) * np.exp(-tt * 6) * np.minimum(1, tt / 0.004)
@@ -125,11 +132,11 @@ for bar in range(16, BARS):
 # a deep sub on A, from bar 4
 for bar in range(4, BARS):
     m = int(SR * BAR); tt = np.arange(m) / SR
-    eadd(np.sin(2 * np.pi * hz(33) * tt) * np.minimum(1, tt / 0.03) * np.clip((BAR - tt) / 0.05, 0, 1), bar * BAR, g=0.12)
+    eadd(np.sin(2 * np.pi * hz(ROOT[bar % 4] - 12) * tt) * np.minimum(1, tt / 0.03) * np.clip((BAR - tt) / 0.05, 0, 1), bar * BAR, g=0.12)
 # a slow filtered swell into each new section (no hiss)
 for bar in (8, 16, 24):
     m = int(SR * 2 * BAR); tt = np.arange(m) / SR; k = tt / tt[-1]
-    v = sum(saw(hz(n), m, rng.uniform()) for n in (45, 52, 58))
+    v = sum(saw(hz(n), m, rng.uniform()) for n in (45, 52, 57))
     out_r = np.zeros(m); blk = 2205
     for j2 in range(0, m, blk): out_r[j2:j2 + blk] = lp(v[j2:j2 + blk], 200 + 1500 * k[j2] ** 2)
     eadd(out_r * k ** 2, (bar - 2) * BAR, g=0.035)
