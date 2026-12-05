@@ -6,19 +6,23 @@ import numpy as np, sys
 from scipy.signal import lfilter, fftconvolve, butter
 sr = 44100
 BPM = 112; BEAT = 60 / BPM; BAR = 4 * BEAT; BARS = 32; S16 = BEAT / 4
-L = BARS * BAR; N = int(round(L * sr)); TAIL = int(sr * 5)
-out = np.zeros((N + TAIL, 2)); rng = np.random.default_rng(33)
+L = BARS * BAR; N = int(round(L * sr)); TAIL = int(sr * 7)
+out = np.zeros((N + TAIL, 2)); lush = np.zeros((N + TAIL, 2)); rng = np.random.default_rng(33)
 def hz(n): return 440.0 * 2 ** ((n - 69) / 12)
 def saw(f, n, ph=0.0): t = np.arange(n) / sr; return 2 * ((f * t + ph) % 1.0) - 1
 def sq(f, n, ph=0.0): t = np.arange(n) / sr; return np.sign(np.sin(2 * np.pi * (f * t + ph)))
 def lp(x, fc, o=2): b, a = butter(o, min(fc, sr * 0.45) / (sr / 2)); return lfilter(b, a, x)
 def hp(x, fc, o=2): b, a = butter(o, fc / (sr / 2), "high"); return lfilter(b, a, x)
 def bp(x, lo, hi): b, a = butter(2, [lo / (sr / 2), hi / (sr / 2)], "band"); return lfilter(b, a, x)
-def add(sig, at, pan=0.0, gain=1.0):
-    s = int(round(at * sr)); e = min(len(out), s + len(sig))
-    if e <= s: return
+def add(sig, at, pan=0.0, gain=1.0, bus=None):
+    bus = out if bus is None else bus
+    s = int(round(at * sr)) % N; e = s + len(sig)
     l = np.cos((pan + 1) * np.pi / 4); r = np.sin((pan + 1) * np.pi / 4)
-    out[s:e, 0] += sig[:e - s] * l * gain; out[s:e, 1] += sig[:e - s] * r * gain
+    if e <= len(bus):
+        bus[s:e, 0] += sig * l * gain; bus[s:e, 1] += sig * r * gain
+    else:
+        k = len(bus) - s
+        bus[s:, 0] += sig[:k] * l * gain; bus[s:, 1] += sig[:k] * r * gain
 # harmony: Am | Am | F | E (2 bars each... here 1 bar each, 4-bar cycle) with a dark bII colour
 roots = [45, 45, 41, 40]          # A A F E
 pad_ch = [(57, 60, 64, 71), (57, 60, 64, 69), (53, 57, 60, 64), (52, 56, 59, 62)]
@@ -153,13 +157,79 @@ for bar in list(range(16, 20)) + list(range(24, 32)):
             add(tom(f, rng.uniform(0.7, 0.95)), bar * BAR + at * BEAT + rng.normal(0, 0.004), pan=0.2 if f > 100 else -0.2, gain=0.12)
     add(kick(), bar * BAR + 3.75 * BEAT, gain=0.32)                         # the push into the next bar
 
+
+# === MORE BEAT ================================================================
+# a steady 16th shaker, a tambourine on the off-beats, ghost kicks, and a little break at the
+# end of each 8 bars; everything nudged by a few milliseconds, like a player
+def tamb(vel=1.0):
+    m = int(sr * 0.12); t = np.arange(m) / sr
+    jingle = sum(np.sin(2 * np.pi * f * t) for f in (5200, 6900, 8300)) * 0.15
+    return (bp(rng.normal(0, 1, m), 6000, 12000) + jingle) * np.exp(-t * 35) * vel
+for bar in range(4, BARS):
+    for i in range(16):
+        at = bar * BAR + i * S16 + rng.normal(0, 0.003)
+        add(shaker(), at, pan=-0.45, gain=(0.05 if i % 4 == 2 else 0.028) * rng.uniform(0.8, 1.1))
+        if bar >= 16 and i % 4 == 2: add(tamb(rng.uniform(0.7, 1.0)), at, pan=0.5, gain=0.05)
+    if bar >= 8:
+        add(kick(), bar * BAR + 2.25 * BEAT, gain=0.22)                     # a ghost kick
+        if bar % 2: add(kick(), bar * BAR + 3.5 * BEAT, gain=0.3)
+    if bar % 8 == 7 and bar >= 8:                                          # a short break into the next section
+        for k, at in enumerate((3.0, 3.25, 3.5, 3.75)):
+            add(rim(0.5 + 0.12 * k), bar * BAR + at * BEAT, pan=-0.12, gain=0.2)
+
+# === UNDERWATER ===============================================================
+# lush glassy pads (two-operator FM, slowly breathing), a shimmering bell arpeggio drifting
+# across the stereo field, a warm gliding bass under the groove, and bubbles; all sent to a
+# long, soft reverb
+def fm(f, n, index=1.2, ratio=2.0, decay=0.0):
+    t = np.arange(n) / sr
+    env_i = index * (np.exp(-t * decay) if decay else 1)
+    return np.sin(2 * np.pi * f * t + env_i * np.sin(2 * np.pi * f * ratio * t))
+lush_ch = [(57, 60, 64, 67, 71), (57, 60, 64, 69, 71), (53, 57, 60, 64, 67), (52, 56, 59, 62, 66)]
+for bar in range(0, BARS):
+    ch = lush_ch[bar % 4]; dur = BAR + 1.2; m = int(sr * dur); t = np.arange(m) / sr
+    breathe = 0.75 + 0.25 * np.sin(2 * np.pi * t / dur)
+    x = sum(fm(hz(n) * (1 + d / 1200), m, 0.6 + 0.3 * np.sin(bar)) for n in ch for d in (-6, 6))
+    x = lp(x, 2500) * np.minimum(1, t / 0.9) * np.clip((dur - t) / 0.9, 0, 1) * breathe
+    add(x / 10, bar * BAR, pan=-0.4, gain=0.5, bus=lush); add(x / 10, bar * BAR + 0.017, pan=0.4, gain=0.5, bus=lush)
+def glass(n, dur=0.9):
+    m = int(sr * dur); t = np.arange(m) / sr
+    return fm(hz(n), m, 1.6, 3.5, decay=6) * np.exp(-t * 3.5) * np.minimum(1, t / 0.002)
+ARP = [0, 2, 4, 3, 1, 3, 4, 2]
+for bar in range(8, BARS):
+    ch = lush_ch[bar % 4]
+    for i in range(16):
+        if bar < 16 and i % 2: continue                                     # 8ths first, 16ths later
+        n = ch[ARP[i % 8]] + 12
+        sweep = np.sin(2 * np.pi * (bar * 16 + i) / 64)
+        add(glass(n), bar * BAR + i * S16, pan=0.7 * sweep, gain=0.028, bus=lush)
+for bar in range(2, BARS):                                                 # warm gliding bass under the groove
+    r = roots[bar % 4] - 12; dur = BAR; m = int(sr * dur); t = np.arange(m) / sr
+    prev = roots[(bar - 1) % 4] - 12
+    f = hz(r) * (1 + (hz(prev) / hz(r) - 1) * np.exp(-t * 14))            # slides in from the last root
+    x = np.sin(2 * np.pi * np.cumsum(f) / sr) + 0.15 * np.sin(4 * np.pi * np.cumsum(f) / sr)
+    add(x * np.minimum(1, t / 0.02) * np.clip((dur - t) / 0.05, 0, 1) * 0.6, bar * BAR, gain=0.16)
+def bubble():
+    m = int(sr * rng.uniform(0.05, 0.12)); t = np.arange(m) / sr
+    f = rng.uniform(500, 1100) * (1 + 1.8 * t / t[-1])
+    return np.sin(2 * np.pi * np.cumsum(f) / sr) * np.sin(np.pi * t / t[-1]) ** 2
+for _ in range(70):
+    at = rng.uniform(0, L)
+    for k in range(rng.integers(1, 4)):
+        add(bubble(), at + k * rng.uniform(0.05, 0.12), pan=rng.uniform(-0.8, 0.8), gain=0.03, bus=lush)
+
 # room, wrap, master
 irn = int(sr * 1.6); ti = np.arange(irn) / sr
 wet = np.zeros_like(out)
 for c in range(2):
     ir = lp(rng.normal(0, 1, irn), 5000, 1) * np.exp(-ti * 3.8); ir /= np.sqrt(np.sum(ir ** 2))
     wet[:, c] = fftconvolve(out[:, c], ir)[:len(out)]
-mix = out * 0.85 + wet * 0.3
+lirn = int(sr * 4.5); lti = np.arange(lirn) / sr
+lwet = np.zeros_like(lush)
+for c in range(2):
+    ir = lp(rng.normal(0, 1, lirn), 3500, 1) * np.exp(-lti * 1.4); ir /= np.sqrt(np.sum(ir ** 2))
+    lwet[:, c] = fftconvolve(lush[:, c], ir)[:len(lush)]
+mix = out * 0.85 + wet * 0.3 + lush * 0.6 + lwet * 0.55
 loop = mix[:N].copy(); loop[:TAIL] += mix[N:N + TAIL]
 loop -= loop.mean(axis=0)
 loop = np.tanh(loop / np.max(np.abs(loop)) * 1.3) / np.tanh(1.3) * 10 ** (-3 / 20)
