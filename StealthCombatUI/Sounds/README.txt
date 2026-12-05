@@ -24,3 +24,7 @@ Test with: /stealthui pvpsound test honor   or   /stealthui pvpsound test death
 Stealth soundtrack: /stealthui stealthmusic shows its settings; /stealthui stealthmusic test plays it.
 
 Credits for the stealth soundtrack: see CREDITS.txt.
+
+Your own music for stealth: name the file starting with my_ (for example my_stealth.mp3).
+Files starting with my_ stay on your computer: GitHub Desktop never uploads them.
+Then type /stealthui stealthmusic file my_stealth.mp3 and fully restart the game.

@@ -2,3 +2,7 @@ __pycache__/
 *.pyc
 .DS_Store
 *.zip
+
+# Your own sound files (for example a soundtrack you own): kept on your computer, never uploaded.
+# Name them my_something.mp3 or my_something.ogg in StealthCombatUI/Sounds/.
+StealthCombatUI/Sounds/my_*
