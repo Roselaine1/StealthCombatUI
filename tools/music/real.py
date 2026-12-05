@@ -50,8 +50,8 @@ def save(x, out, peak_db=-2.0, q=5):
 BPM_S = 100
 s = Song(BPM_S); BARS = 32
 s.part("drums", 9, 40, vol=105, reverb=40)              # brush kit
-s.part("creep", 0, 45, vol=112, pan=60, reverb=35)      # low pizzicato: the creeping bass
-s.part("low", 1, 43, vol=78, pan=64, reverb=55)         # contrabass: the held A
+s.part("creep", 0, 45, vol=88, pan=60, reverb=35)      # low pizzicato: the creeping bass
+s.part("low", 1, 43, vol=60, pan=64, reverb=55)         # contrabass: the held A
 s.part("trem", 2, 44, vol=74, pan=46, reverb=75)        # tremolo strings
 s.part("tip", 3, 45, vol=70, pan=86, reverb=70)         # high pizzicato: tiptoeing
 s.part("brass", 4, 57, vol=86, pan=60, reverb=70)       # low trombones: the stingers
@@ -132,7 +132,7 @@ for bar in range(16, BARS):
 # a deep sub on A, from bar 4
 for bar in range(4, BARS):
     m = int(SR * BAR); tt = np.arange(m) / SR
-    eadd(np.sin(2 * np.pi * hz(ROOT[bar % 4] - 12) * tt) * np.minimum(1, tt / 0.03) * np.clip((BAR - tt) / 0.05, 0, 1), bar * BAR, g=0.12)
+    eadd(np.sin(2 * np.pi * hz(ROOT[bar % 4] - 12) * tt) * np.minimum(1, tt / 0.03) * np.clip((BAR - tt) / 0.05, 0, 1), bar * BAR, g=0.065)
 # a slow filtered swell into each new section (no hiss)
 for bar in (8, 16, 24):
     m = int(SR * 2 * BAR); tt = np.arange(m) / SR; k = tt / tt[-1]
