@@ -270,6 +270,19 @@ soundsPlayed = {}
 PlaySound = function(kit) table.insert(soundsPlayed, kit) end
 SOUNDKIT = SOUNDKIT or { RAID_WARNING = 8959 }
 music = nil
+afkFlag = false
+UnitIsAFK = function(u) return u == "player" and afkFlag end
+cameraSpin = nil
+MoveViewLeftStart = function(speed) cameraSpin = speed end
+MoveViewLeftStop = function() cameraSpin = nil end
+chatSent = {}
+SendChatMessage = function(msg, kind) table.insert(chatSent, kind) end
+GetGuildInfo = function() return "Los Sombras" end
+GetMinimapZoneText = function() return "Eastern Plaguelands" end
+UnitArmor = function() return 1200, 1200 end
+GetInventoryItemCount = function() return 200 end
+GetMaxPlayerLevel = function() return 60 end
+CLASS_ICON_TCOORDS = { ROGUE = { 0.5, 0.73828125, 0, 0.25 } }
 PlayMusic = function(path) music = path end
 StopMusic = function() music = nil end
 PlaySoundFile = function(path, channel) table.insert(played, path); return path:find("honor") ~= nil end

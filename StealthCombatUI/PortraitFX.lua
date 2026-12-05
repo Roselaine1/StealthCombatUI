@@ -163,6 +163,7 @@ local EFFECTS = {
     end },
 }
 ns.PFX_EFFECTS = EFFECTS
+ns.PFX_CLASS = CLASS_FX -- each class's effect and glow colour (the AFK screen uses them too)
 
 local STEALTH_GLOW = { 0.55, 0.50, 0.90 } -- cold moonlit violet
 

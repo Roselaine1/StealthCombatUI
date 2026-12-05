@@ -53,6 +53,18 @@ local pick = false
 for _, opt in ipairs(ns.ModuleOptions("HUD")) do if opt[1] == "hud.pickMarks" then pick = true end end
 ok(not pick and ns.ModuleBlocked("Lockpick") == "class", "no rogue-only settings or modules for a " .. ns.ClassName())
 ok(ns.WardrobeAdd("pickpocket", "|Hitem:2105::::|h[Shirt]|h") == false, "no pickpocket set")
+do
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  local s = SCUI_AFKScreen
+  local theme = ({ MAGE = "Lost in study", WARLOCK = "Bargaining", PRIEST = "In quiet prayer", PALADIN = "Keeping vigil",
+    DRUID = "Resting in the Dream", SHAMAN = "Listening", HUNTER = "Making camp", WARRIOR = "Catching breath" })[MOCK_CLASS]
+  ok(s and s:IsShown() and s.title.text:find(theme), "AFK screen in the " .. ns.ClassName() .. "'s style: " .. tostring(s and s.title.text))
+  local first = s.rowsShown[1] and s.rowsShown[1][1]
+  ok(first and first ~= "Gold" or MOCK_CLASS == "HUNTER", "a " .. ns.ClassName() .. "'s own things first: " .. tostring(first))
+  for _ = 1, 10 do tick(0.05) end
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(not s:IsShown() and #errors == 0, "and back, cleanly " .. table.concat(errors, " | "))
+end
 if MOCK_CLASS == "DRUID" then
   ok(ns.WardrobeAdd("stealth", "|Hitem:7030::::|h[Boots]|h") ~= false, "druids have a Stealth set (Prowl)")
 else

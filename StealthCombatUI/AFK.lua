@@ -1,0 +1,368 @@
+-- StealthCombatUI — AFK screen
+-- Go AFK and the interface fades away: the camera slowly circles your character, and a screen
+-- in your class's colours and style takes over: your class's effect around your character,
+-- your name, how long you've been away, a line in your class's voice, and the things your
+-- class keeps track of (a rogue's pickpocket haul and lockboxes, a warlock's soul shards, a
+-- hunter's pet and ammo, a mage's runes...).
+-- Move, or click the screen, and you're back. A fight ends it at once.
+--
+-- Only our own frame is shown (on the game world, not the interface), and the interface is
+-- faded rather than hidden, so nothing Blizzard owns is moved or changed.
+
+local _, ns = ...
+ns.Define("AFKScreen", function() -- runs only while this module is on (see Core.lua, MODULES)
+
+-- === EACH CLASS ===============================================================
+
+local CLASSES = {
+    ROGUE = { title = "Gone to ground", lines = {
+        "The shadows are keeping my seat warm.", "Every coin purse tells a story.",
+        "Back before anyone notices I was gone.", "Patience is a blade too.",
+        "Somewhere, a lockbox is waiting for me." } },
+    MAGE = { title = "Lost in study", lines = {
+        "The arcane doesn't wait. I do.", "Somewhere, a portal is humming my name.",
+        "Conjuring snacks. Please hold.", "Theory first, fireballs after." } },
+    WARLOCK = { title = "Bargaining with the dark", lines = {
+        "My demon is watching the door.", "Every shard has a story. Most end badly.",
+        "The pact holds. I'll be back.", "Don't touch the soul shards." } },
+    PRIEST = { title = "In quiet prayer", lines = {
+        "The Light keeps its own hours.", "Healing takes patience.",
+        "Even candles need a moment.", "Faith is mostly waiting, done well." } },
+    PALADIN = { title = "Keeping vigil", lines = {
+        "The Light stands watch while I'm away.", "Armor polished, oath unbroken.",
+        "Justice can wait a few minutes.", "A short rest, then back to the line." } },
+    DRUID = { title = "Resting in the Dream", lines = {
+        "The forest breathes slowly.", "Roots go deep. So does patience.",
+        "Moonglade is lovely this time of year.", "Somewhere, a bear is napping too." } },
+    SHAMAN = { title = "Listening to the elements", lines = {
+        "The earth is patient. So am I.", "The winds will tell me when to return.",
+        "Spirits, mind the totems.", "Storms gather slowly." } },
+    HUNTER = { title = "Making camp", lines = {
+        "My pet is on watch.", "Tracking resumes shortly.",
+        "Every trail goes cold eventually. Not mine.", "Fletching arrows by the fire." } },
+    WARRIOR = { title = "Catching breath", lines = {
+        "The blade rests. The warrior doesn't.", "Sharpening, mending, waiting.",
+        "Rage regenerates. Eventually.", "Back to the front soon." } },
+}
+
+local function Count(id)
+    if C_Item and C_Item.GetItemCount then return C_Item.GetItemCount(id) or 0 end
+    return GetItemCount and GetItemCount(id) or 0
+end
+
+-- What each class keeps track of: { label, value } rows.
+local CLASS_ROWS = {
+    ROGUE = function(rows)
+        local l = ns.charDB and ns.charDB.ledger
+        if l then
+            table.insert(rows, { "Pockets picked", ("%d  ·  %s"):format(l.pick.picks or 0, ns.Money(l.pick.coins or 0)) })
+            table.insert(rows, { "Lockboxes opened", ("%d  ·  %s"):format(l.box.opened or 0, ns.Money(l.box.coins or 0)) })
+        end
+        table.insert(rows, { "Flash Powder", Count(5140) })
+    end,
+    MAGE = function(rows)
+        table.insert(rows, { "Arcane Powder", Count(17020) })
+        table.insert(rows, { "Runes of Teleportation", Count(17031) })
+        table.insert(rows, { "Runes of Portals", Count(17032) })
+    end,
+    WARLOCK = function(rows)
+        table.insert(rows, { "Soul Shards", Count(6265) })
+        table.insert(rows, { "Infernal Stones", Count(5565) })
+        table.insert(rows, { "Demonic Figurines", Count(16583) })
+    end,
+    PRIEST = function(rows)
+        table.insert(rows, { "Holy Candles", Count(17028) })
+        table.insert(rows, { "Sacred Candles", Count(17029) })
+        table.insert(rows, { "Light Feathers", Count(17056) })
+    end,
+    PALADIN = function(rows)
+        table.insert(rows, { "Symbols of Divinity", Count(17033) })
+        table.insert(rows, { "Symbols of Kings", Count(21177) })
+    end,
+    SHAMAN = function(rows)
+        table.insert(rows, { "Ankhs", Count(17030) })
+    end,
+    DRUID = function(rows)
+        table.insert(rows, { "Maple Seeds", Count(17034) })
+        table.insert(rows, { "Ironwood Seeds", Count(17038) })
+        table.insert(rows, { "Wild Thornroot", Count(17026) })
+    end,
+    HUNTER = function(rows)
+        if UnitExists("pet") then
+            local mood = GetPetHappiness and GetPetHappiness()
+            local moods = { "unhappy", "content", "happy" }
+            table.insert(rows, { "Pet", (UnitName("pet") or "?") .. (mood and moods[mood] and ("  ·  " .. moods[mood]) or "") })
+        end
+        table.insert(rows, { "Ammo", GetInventoryItemCount and GetInventoryItemCount("player", 0) or 0 })
+    end,
+    WARRIOR = function(rows)
+        local _, armor = UnitArmor("player")
+        table.insert(rows, { "Armor", armor or 0 })
+    end,
+}
+
+local function Durability()
+    local lowest
+    for slot = 1, 19 do
+        local cur, max = GetInventoryItemDurability(slot)
+        if cur and max and max > 0 then
+            local p = cur / max
+            if not lowest or p < lowest then lowest = p end
+        end
+    end
+    return lowest
+end
+
+local function Rows()
+    local rows = {}
+    local fn = CLASS_ROWS[ns.CLASS]
+    if fn then pcall(fn, rows) end
+    table.insert(rows, { "Gold", ns.Money(GetMoney() or 0) })
+    local d = Durability()
+    if d then table.insert(rows, { "Gear", ("%d%%"):format(math.floor(d * 100 + 0.5)) }) end
+    local max = UnitXPMax("player") or 0
+    if max > 0 and (UnitLevel("player") or 0) < (GetMaxPlayerLevel and GetMaxPlayerLevel() or 60) then
+        table.insert(rows, { "Experience", ("%d%%"):format(math.floor((UnitXP("player") or 0) / max * 100)) })
+    end
+    return rows
+end
+ns.AFKRows = Rows
+
+-- === THE SCREEN ===============================================================
+
+local screen, driver
+local afkSince, lastLine, lineIndex = 0, 0, 1
+local uiAlpha
+local spinning = false
+local MAX_ROWS = 8
+
+local function ClassColor()
+    local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[ns.CLASS or ""]
+    return c and { c.r, c.g, c.b } or { 0.8, 0.8, 0.8 }
+end
+
+local function Accent()
+    local theme = ns.PFX_CLASS and ns.PFX_CLASS[ns.CLASS or ""]
+    return theme and theme.glow or ClassColor()
+end
+
+local function Gradient(t, orientation, a1, a2, col)
+    if t.SetGradient and CreateColor then
+        pcall(t.SetGradient, t, orientation, CreateColor(col[1], col[2], col[3], a1), CreateColor(col[1], col[2], col[3], a2))
+    else
+        t:SetVertexColor(col[1], col[2], col[3], (a1 + a2) / 2)
+    end
+end
+
+local function Build()
+    local cc, acc = ClassColor(), Accent()
+    screen = CreateFrame("Frame", "SCUI_AFKScreen", WorldFrame)
+    screen:SetAllPoints(WorldFrame)
+    screen:SetFrameStrata("FULLSCREEN")
+    screen:EnableMouse(true)
+    screen:Hide()
+
+    -- darkened, class-tinted edges and a band along the bottom
+    local shade = screen:CreateTexture(nil, "BACKGROUND")
+    shade:SetAllPoints(); shade:SetColorTexture(0, 0, 0, 0.25)
+    local top = screen:CreateTexture(nil, "BORDER")
+    top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT"); top:SetHeight(160)
+    top:SetTexture("Interface\\Buttons\\WHITE8X8"); Gradient(top, "VERTICAL", 0, 0.75, { 0, 0, 0 })
+    local band = screen:CreateTexture(nil, "BORDER")
+    band:SetPoint("BOTTOMLEFT"); band:SetPoint("BOTTOMRIGHT"); band:SetHeight(260)
+    band:SetTexture("Interface\\Buttons\\WHITE8X8"); Gradient(band, "VERTICAL", 0.92, 0, { 0, 0, 0 })
+    local tint = screen:CreateTexture(nil, "BORDER", nil, 1)
+    tint:SetPoint("BOTTOMLEFT"); tint:SetPoint("BOTTOMRIGHT"); tint:SetHeight(320)
+    tint:SetTexture("Interface\\Buttons\\WHITE8X8"); Gradient(tint, "VERTICAL", 0.35, 0, acc)
+    local line = screen:CreateTexture(nil, "ARTWORK")
+    line:SetPoint("BOTTOMLEFT", 0, 200); line:SetPoint("BOTTOMRIGHT", 0, 200); line:SetHeight(2)
+    line:SetColorTexture(cc[1], cc[2], cc[3], 0.8)
+    screen.line = line
+
+    -- your character, with your class's effect behind and around it
+    local stage = CreateFrame("Frame", nil, screen)
+    stage:SetSize(420, 520)
+    stage:SetPoint("BOTTOMLEFT", 40, 20)
+    local halo = stage:CreateTexture(nil, "BACKGROUND")
+    halo:SetTexture(ns.FX and (ns.FX.TEX .. "glow") or "Interface\\Buttons\\WHITE8X8")
+    halo:SetPoint("CENTER", 0, -20); halo:SetSize(520, 520)
+    halo:SetBlendMode("ADD"); halo:SetVertexColor(acc[1], acc[2], acc[3]); halo:SetAlpha(0.35)
+    screen.halo = halo
+    if ns.FX then
+        local fx = CreateFrame("Frame", nil, stage)
+        fx:SetPoint("CENTER", 0, -10); fx:SetSize(300, 300)
+        fx.live, fx.pool, fx.W, fx.acc, fx.t, fx.max = {}, {}, 300, 0, 0, 140
+        fx.style = { color = acc }
+        fx.heat = 1
+        screen.fx = fx
+        local theme = ns.PFX_CLASS and ns.PFX_CLASS[ns.CLASS or ""]
+        screen.effect = theme and ns.PFX_EFFECTS and ns.PFX_EFFECTS[theme.fx]
+    end
+    local model = CreateFrame("PlayerModel", nil, stage)
+    model:SetAllPoints()
+    model:SetFrameLevel(stage:GetFrameLevel() + 5)
+    screen.model = model
+
+    -- the crest, the name and the class's title
+    local crest = screen:CreateTexture(nil, "ARTWORK")
+    crest:SetSize(84, 84)
+    crest:SetPoint("BOTTOMLEFT", 470, 112)
+    crest:SetTexture("Interface\\TargetingFrame\\UI-Classes-Circles")
+    local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[ns.CLASS or ""]
+    if coords then crest:SetTexCoord(unpack(coords)) end
+    local ring = screen:CreateTexture(nil, "ARTWORK", nil, 1)
+    ring:SetPoint("CENTER", crest); ring:SetSize(130, 130)
+    ring:SetTexture(ns.FX and (ns.FX.TEX .. "ring") or "Interface\\Buttons\\WHITE8X8")
+    ring:SetBlendMode("ADD"); ring:SetVertexColor(acc[1], acc[2], acc[3]); ring:SetAlpha(0.6)
+    screen.ring = ring
+
+    local name = screen:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    name:SetPoint("BOTTOMLEFT", crest, "TOPRIGHT", 14, -40)
+    name:SetTextColor(cc[1], cc[2], cc[3])
+    local font, _, flags = name:GetFont()
+    if font then name:SetFont(font, 40, flags or "OUTLINE") end
+    screen.name = name
+    local sub = screen:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    sub:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 2, -6)
+    sub:SetTextColor(0.85, 0.85, 0.85)
+    screen.sub = sub
+    local title = screen:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", 0, -10)
+    title:SetTextColor(acc[1], acc[2], acc[3])
+    screen.title = title
+    local quote = screen:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    quote:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+    quote:SetTextColor(0.75, 0.75, 0.8)
+    screen.quote = quote
+
+    -- how long you've been away, top centre
+    local away = screen:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    away:SetPoint("TOP", 0, -40)
+    local f2, _, fl2 = away:GetFont()
+    if f2 then away:SetFont(f2, 30, fl2 or "OUTLINE") end
+    away:SetTextColor(1, 1, 1)
+    screen.away = away
+    local hint = screen:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    hint:SetPoint("TOP", away, "BOTTOM", 0, -6)
+    hint:SetText("Move or click to return")
+    screen.hint = hint
+
+    -- what your class keeps track of, on the right
+    screen.rows = {}
+    for i = 1, MAX_ROWS do
+        local label = screen:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        label:SetPoint("BOTTOMRIGHT", -260, 196 - i * 22)
+        label:SetJustifyH("RIGHT")
+        label:SetTextColor(acc[1], acc[2], acc[3])
+        local value = screen:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        value:SetPoint("LEFT", label, "RIGHT", 14, 0)
+        value:SetJustifyH("LEFT")
+        screen.rows[i] = { label = label, value = value }
+    end
+
+    screen:SetScript("OnMouseDown", function()
+        -- clicking ends AFK the same way typing /afk again does
+        if UnitIsAFK("player") then SendChatMessage("", "AFK") end
+    end)
+
+    -- one driver while it's showing: the timer, the quotes, the effect (30 updates a second)
+    driver = CreateFrame("Frame", nil, screen)
+    local pending = 0
+    driver:SetScript("OnUpdate", function(_, elapsed)
+        pending = pending + elapsed
+        if pending < 1 / 30 then return end
+        local dt = math.min(pending, 0.1); pending = 0
+        local now = GetTime()
+        local secs = math.floor(now - afkSince)
+        screen.away:SetText(("Away  %d:%02d"):format(math.floor(secs / 60), secs % 60))
+        if now - lastLine > 15 then ns.AFKNextLine() end
+        local fx = screen.fx
+        if fx and screen.effect then
+            fx.acc = fx.acc + dt * (screen.effect.rate or 8) * 0.8
+            while fx.acc >= 1 do pcall(screen.effect.emit, fx); fx.acc = fx.acc - 1 end
+            ns.FX.Step(fx, dt)
+        end
+        local pulse = 0.5 + 0.5 * math.sin(now * 1.4)
+        screen.halo:SetAlpha(0.25 + 0.15 * pulse)
+        screen.ring:SetAlpha(0.4 + 0.3 * pulse)
+        if screen.ring.SetRotation then screen.ring:SetRotation(now * 0.3) end
+    end)
+    screen:SetScale(UIParent:GetEffectiveScale() / math.max(0.01, WorldFrame:GetEffectiveScale()))
+end
+
+function ns.AFKNextLine()
+    local c = CLASSES[ns.CLASS or ""] or CLASSES.WARRIOR
+    lineIndex = lineIndex % #c.lines + 1
+    screen.quote:SetText("\"" .. c.lines[lineIndex] .. "\"")
+    lastLine = GetTime()
+end
+
+local function Fill()
+    local c = CLASSES[ns.CLASS or ""] or CLASSES.WARRIOR
+    screen.name:SetText(UnitName("player") or "")
+    local guild = GetGuildInfo and GetGuildInfo("player")
+    local race = UnitRace("player") or ""
+    screen.sub:SetText(("Level %d %s %s%s"):format(UnitLevel("player") or 0, race, ns.ClassName and ns.ClassName() or "",
+        guild and ("   ·   <" .. guild .. ">") or ""))
+    screen.title:SetText(c.title .. "   ·   " .. ((GetMinimapZoneText and GetMinimapZoneText()) or (GetRealZoneText and GetRealZoneText()) or ""))
+    lineIndex = math.random(#c.lines) - 1
+    ns.AFKNextLine()
+    local rows = Rows()
+    for i, r in ipairs(screen.rows) do
+        local row = rows[i]
+        r.label:SetText(row and row[1] or "")
+        r.value:SetText(row and tostring(row[2]) or "")
+    end
+    screen.rowsShown = rows
+end
+
+local function Enter()
+    local db = ns.db.afkScreen
+    if not db.enabled or InCombatLockdown() or (screen and screen:IsShown()) then return end
+    if not screen then Build() end
+    afkSince = GetTime()
+    Fill()
+    screen.model:SetUnit("player")
+    if screen.model.SetFacing then screen.model:SetFacing(0.5) end
+    uiAlpha = UIParent:GetAlpha()
+    UIParent:SetAlpha(0)
+    screen:Show()
+    if db.spin and MoveViewLeftStart then MoveViewLeftStart(db.spinSpeed or 0.035); spinning = true end
+end
+
+local function Leave()
+    if not (screen and screen:IsShown()) then return end
+    screen:Hide()
+    UIParent:SetAlpha(uiAlpha or 1)
+    if spinning and MoveViewLeftStop then MoveViewLeftStop() end
+    spinning = false
+end
+ns.AFKEnter, ns.AFKLeave = Enter, Leave
+ns.AFKScreenShown = function() return screen and screen:IsShown() or false end
+
+local function Check()
+    if UnitIsAFK("player") and not UnitAffectingCombat("player") then Enter() else Leave() end
+end
+
+ns.On("PLAYER_FLAGS_CHANGED", function(_, unit) if unit == "player" then Check() end end)
+ns.On("PLAYER_REGEN_DISABLED", Leave)
+ns.On("PLAYER_LEAVING_WORLD", Leave)
+ns.On("PLAYER_DEAD", Leave)
+
+ns.Command("afk", function(rest)
+    local db = ns.db.afkScreen
+    local arg = (rest or ""):lower()
+    if arg == "test" then
+        if ns.AFKScreenShown() then Leave() else
+            local was = db.enabled; db.enabled = true; Enter(); db.enabled = was
+            ns.Print("AFK screen preview. /stealthui afk test again to close it.")
+        end
+    elseif arg == "spin" then db.spin = not db.spin; ns.Print("Camera circles while AFK: " .. ns.OnOff(db.spin) .. ".")
+    else
+        ns.Print(("AFK screen: %s, camera spin %s."):format(ns.OnOff(db.enabled), ns.OnOff(db.spin)))
+        print("  |cffffd100/stealthui afk test|r — see it now (again to close)")
+        print("  |cffffd100/stealthui afk spin|r — the camera circling on or off")
+    end
+end, "a screen in your class's style while you're AFK", 6)
+
+end)

@@ -1557,6 +1557,45 @@ do
   SlashCmdList.STEALTHUI("modules")
   ok(not win:IsShown(), "/stealthui modules closes it")
 end
+-- AFK screen
+do
+  ns.charDB.ledger.pick.picks = 42; ns.charDB.ledger.pick.coins = 12345; ns.charDB.ledger.box.opened = 7
+  local uiBefore = UIParent:GetAlpha()
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  local s = SCUI_AFKScreen
+  ok(s and s:IsShown() and s.parent == WorldFrame, "AFK: the screen shows (on the game world, not the interface)")
+  ok(UIParent:GetAlpha() == 0 and cameraSpin and cameraSpin > 0, "the interface fades and the camera circles")
+  ok(s.name.text and s.title.text:find("Gone to ground") and s.title.text:find("Eastern Plaguelands"), "a rogue's title and where you are: " .. tostring(s.title.text))
+  ok(s.quote.text and s.quote.text:find('^"'), "a line in the class's voice: " .. tostring(s.quote.text))
+  local rows = {}
+  for _, r in ipairs(s.rowsShown) do rows[r[1]] = tostring(r[2]) end
+  ok(rows["Pockets picked"] and rows["Pockets picked"]:find("^42") and rows["Lockboxes opened"]:find("^7"), "a rogue's pickpocket haul and lockboxes")
+  ok(rows.Gold ~= nil, "and gold")
+  ok(s.effect == ns.PFX_EFFECTS.blade, "the rogue's blade effect around the character")
+  for _ = 1, 20 do tick(0.05) end
+  ok(s.away.text and s.away.text:find("^Away"), "a timer: " .. tostring(s.away.text))
+  ok(#errors == 0, "runs cleanly " .. table.concat(errors, " | "))
+  -- click: back
+  chatSent = {}
+  scripts[s].OnMouseDown(s)
+  ok(chatSent[1] == "AFK", "clicking the screen ends AFK")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(not s:IsShown() and UIParent:GetAlpha() == uiBefore and cameraSpin == nil, "back: screen gone, interface back, camera still")
+  -- a fight ends it at once
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  fire("PLAYER_REGEN_DISABLED")
+  ok(not s:IsShown() and UIParent:GetAlpha() == uiBefore, "a fight ends it")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fire("PLAYER_REGEN_ENABLED")
+  -- switched off
+  db.afkScreen.enabled = false
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(not s:IsShown(), "switched off: nothing")
+  SlashCmdList.STEALTHUI("afk test")
+  ok(s:IsShown(), "/stealthui afk test previews it even when off")
+  SlashCmdList.STEALTHUI("afk test")
+  ok(not s:IsShown() and UIParent:GetAlpha() == uiBefore, "and closes")
+  afkFlag = false; db.afkScreen.enabled = true
+end
 -- rare alerts
 do
   local oldClass, oldFriend, oldExists, oldName = UnitClassification, UnitIsFriend, UnitExists, UnitName

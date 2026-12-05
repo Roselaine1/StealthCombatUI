@@ -77,6 +77,11 @@ ns.DEFAULTS = {
         enabled = true,           -- automatic gear swapping (sets are per character)
         greyOut = true,           -- grey out (and lock) items in your bags that the Wardrobe protects
     },
+    afkScreen = {
+        enabled   = true,         -- a screen in your class's style while you're AFK
+        spin      = true,         -- the camera slowly circles your character
+        spinSpeed = 0.035,
+    },
     stealthMusic = {
         enabled   = true,         -- sneaking music while stealthed (Sounds\\stealth.ogg)
         file      = "stealth.ogg",
@@ -439,6 +444,7 @@ ns.MODULE_INFO = {
     { key = "TurnIns",     cat = "economy",   label = "Turn-ins",            desc = "Hands in reputation turn-ins for you: runecloth in the capitals, Motes of Unstable Magic in Dalaran, and any you add. Hold Shift to do it by hand.", setting = "turnIns.enabled" },
     { key = "FarmTracker", cat = "economy",   label = "Farming tracker",     desc = "Times your farming and shows items, reputation, gold and XP per hour." },
     { key = "Wisp",        cat = "social",    label = "Wisps",               desc = "A floating wisp over people you often play with, and glints over friendly NPCs.", setting = "wisp.enabled" },
+    { key = "AFKScreen",   cat = "social",    label = "AFK screen",          desc = "Go AFK and the interface fades: the camera circles your character, and a screen in your class's style shows your class's effect, a line in its voice and what your class keeps track of.", setting = "afkScreen.enabled" },
     { key = "StealthMusic", cat = "social",   label = "Stealth soundtrack",  desc = "Sneaking music while you're stealthed, in place of the zone music. Get spotted and an alert sting plays, then about 20 seconds of alert music.", setting = "stealthMusic.enabled" },
     { key = "Language",    cat = "social",    label = "Darnassian",          desc = "Night Elf characters speak Darnassian when they log in." },
 }

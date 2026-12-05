@@ -37,5 +37,6 @@ RareAlert.lua
 FarmTracker.lua
 PvPSounds.lua
 StealthMusic.lua
+AFK.lua
 Options.lua
 Modules.lua

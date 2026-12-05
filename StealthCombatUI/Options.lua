@@ -60,6 +60,8 @@ local OPTIONS = {
     { "wisp.enabled", "Wisp over your contacts", "Friends, guildmates and people you often play with.", Refresh },
     { "wisp.quietPlates", "Hide other friendly nameplates", "Only your contacts keep anything over their heads.", Refresh },
 
+    { "afkScreen.enabled", "AFK screen", "A screen in your class's style while you're AFK. Move or click to return. Preview it with /stealthui afk test." },
+    { "afkScreen.spin", "Camera circles", "The camera slowly circles your character while you're AFK." },
     { "stealthMusic.enabled", "Stealth soundtrack", "Sneaking music while you're stealthed (Sounds\\stealth.ogg). Plays at your Music volume, so Music must be on in the game's Sound settings." },
     { "stealthMusic.alert", "Alert sting", "A sting when stealth breaks into a fight (Sounds\\alert.ogg)." },
     { "stealthMusic.alertMusic", "Alert music", "After the sting, about 20 seconds of alert music (Sounds\\alertphase.ogg), then the zone music." },
@@ -126,7 +128,7 @@ local PATH_MODULE = {
     alwaysShow = "Fader", showOnEnemyTarget = "Fader", showWhenRecovering = "Fader", hideWhenMounted = "Fader",
     showMenusInTown = "Fader", chat = "Fader", cursorTooltip = "Cursor", autoDarnassian = "Language",
     uiScale = "UIScale", portraitFX = "PortraitFX", hud = "HUD", interrupt = "Interrupt", cooldowns = "Cooldowns",
-    spellFX = "SpellFX", kit = "ClassKit", buffs = "Buffs", sparkles = "Cursor", wisp = "Wisp", pvpSounds = "PvPSounds", stealthMusic = "StealthMusic",
+    spellFX = "SpellFX", kit = "ClassKit", buffs = "Buffs", sparkles = "Cursor", wisp = "Wisp", pvpSounds = "PvPSounds", stealthMusic = "StealthMusic", afkScreen = "AFKScreen",
     wardrobe = "Wardrobe", bags = "Bags", toasts = "Toasts", lure = "Lure", lockpick = "Lockpick", restock = "Restock",
     warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns", rareAlert = "RareAlert",
 }
