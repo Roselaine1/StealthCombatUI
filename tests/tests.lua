@@ -1557,6 +1557,52 @@ do
   SlashCmdList.STEALTHUI("modules")
   ok(not win:IsShown(), "/stealthui modules closes it")
 end
+-- stealth soundtrack
+do
+  local oldCombat = UnitAffectingCombat
+  runTimers(); runTimers()
+  music = nil; played = {}
+  stealthNow = true; fire("UPDATE_STEALTH")
+  ok(music == nil, "not straight away (a quick stealth flicker doesn't start it)")
+  runTimers()
+  ok(music and music:find("Sounds\\stealth.ogg"), "stealthed: the sneaking music plays (" .. tostring(music) .. ")")
+  -- step out of stealth quietly: it lingers a moment, then the zone music comes back
+  stealthNow = false; fire("UPDATE_STEALTH")
+  runTimers()
+  ok(music ~= nil, "still playing just after stepping out")
+  runTimers()
+  ok(music == nil, "then the zone music comes back")
+  -- stealth again (Vanish) before it stopped: no restart
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  local first = music
+  stealthNow = false; fire("UPDATE_STEALTH")
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers(); runTimers(); runTimers()
+  ok(music == first and music ~= nil, "back into stealth before it ended: keeps playing")
+  -- spotted: stealth breaks into a fight
+  played = {}
+  UnitAffectingCombat = function() return true end
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
+  local sting = table.concat(played, " ")
+  ok(sting:find("alert.ogg"), "spotted: the alert sting")
+  ok(music and music:find("alertphase.ogg"), "then the alert music")
+  runTimers()
+  ok(music == nil, "after about 20 seconds, the zone music again")
+  UnitAffectingCombat = oldCombat
+  -- settings
+  db.stealthMusic.alertMusic = false
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  UnitAffectingCombat = function() return true end
+  played = {}; stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
+  ok(table.concat(played, " "):find("alert.ogg") and music == nil, "alert music off: just the sting")
+  UnitAffectingCombat = oldCombat; db.stealthMusic.alertMusic = true
+  db.stealthMusic.enabled = false
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  ok(music == nil, "switched off: no music")
+  db.stealthMusic.enabled = true; stealthNow = false; fire("UPDATE_STEALTH"); runTimers(); runTimers()
+  local listed = 0
+  for _, opt in ipairs(ns.ModuleOptions("StealthMusic")) do if opt[1]:find("^stealthMusic%.alert") then listed = listed + 1 end end
+  ok(listed == 2, "sting and alert music switches in the settings window")
+end
 -- reputation turn-ins
 do
   -- a pretend cloth quartermaster: Additional Runecloth takes 20 runecloth each time

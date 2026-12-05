@@ -269,6 +269,9 @@ played = {}
 soundsPlayed = {}
 PlaySound = function(kit) table.insert(soundsPlayed, kit) end
 SOUNDKIT = SOUNDKIT or { RAID_WARNING = 8959 }
+music = nil
+PlayMusic = function(path) music = path end
+StopMusic = function() music = nil end
 PlaySoundFile = function(path, channel) table.insert(played, path); return path:find("honor") ~= nil end
 IsInInstance = function() return false, instanceKind or "none" end
 DUEL_WINNER_KNOCKOUT = "%1$s has defeated %2$s in a duel"

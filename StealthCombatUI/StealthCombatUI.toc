@@ -35,5 +35,6 @@ Restock.lua
 TurnIns.lua
 FarmTracker.lua
 PvPSounds.lua
+StealthMusic.lua
 Options.lua
 Modules.lua

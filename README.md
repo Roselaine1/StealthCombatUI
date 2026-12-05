@@ -16,6 +16,7 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
   - Healers: resurrecting
   - Also pets, armors, auras, aspects and imbues
 - **Buff helper.** Buffs whoever is missing your buff, at the highest rank their level allows.
+- **Stealth soundtrack.** Cinematic sneaking music while you're stealthed, in place of the zone music. Get spotted and an alert sting plays, then about 20 seconds of alert music. All three tracks are original (`tools/music` has the scripts that made them); swap in your own from the Sounds folder with `/stealthui stealthmusic`.
 - **Turn-ins.** Hands in reputation turn-ins for you, one after another while you have the items: wool to runecloth donations at each capital's cloth quartermaster (including the repeatable Additional Runecloth), and Motes of Unstable Magic for Archmage Celindra in Dalaran. Add any other quest with `/stealthui turnin add` while it's open. Hold Shift to do it by hand; it never picks a quest reward for you.
 - **Wardrobe.** Swaps gear sets automatically (skinning, herbalism, mining, fishing, swimming, pickpocket, stealth, running, travel, Argent Dawn) and protects set pieces from being sold.
 - **Bags.** Sorts your bags, and B opens the reagent bag too.
