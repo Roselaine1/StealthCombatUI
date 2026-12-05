@@ -33,6 +33,7 @@ Warnings.lua
 Merchant.lua
 Restock.lua
 TurnIns.lua
+RareAlert.lua
 FarmTracker.lua
 PvPSounds.lua
 StealthMusic.lua

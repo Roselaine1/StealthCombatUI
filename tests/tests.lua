@@ -1557,6 +1557,42 @@ do
   SlashCmdList.STEALTHUI("modules")
   ok(not win:IsShown(), "/stealthui modules closes it")
 end
+-- rare alerts
+do
+  local oldClass, oldFriend, oldExists, oldName = UnitClassification, UnitIsFriend, UnitExists, UnitName
+  UnitExists = function(u) return u == "nameplate3" or u == "nameplate4" or oldExists(u) end
+  UnitIsFriend = function(_, u) return not u:find("^nameplate") end
+  UnitName = function(u) if u == "nameplate3" then return "Old Murk-Eye" end if u == "nameplate4" then return "Murloc Forager" end return oldName(u) end
+  UnitClassification = function(u) if u == "nameplate3" then return "rareelite" end return "normal" end
+  printed = {}; soundsPlayed = {}
+  fire("NAME_PLATE_UNIT_ADDED", "nameplate4")
+  ok(#printed == 0, "an ordinary mob: nothing")
+  fire("NAME_PLATE_UNIT_ADDED", "nameplate3")
+  local said = table.concat(printed, " ")
+  ok(said:find("Rare elite spotted") and said:find("Old Murk%-Eye") and #soundsPlayed == 1, "a rare elite: chat line and sound")
+  printed = {}
+  fire("NAME_PLATE_UNIT_ADDED", "nameplate3")
+  ok(#printed == 0, "only once")
+  UnitClassification = function() return SECRET end
+  fire("NAME_PLATE_UNIT_ADDED", "nameplate4")
+  ok(#errors == 0, "a hidden classification is skipped safely")
+  -- minimap markers
+  C_VignetteInfo = { GetVignetteInfo = function(id)
+    if id == "v1" then return { name = "Silverback Patriarch", atlasName = "VignetteKill" } end
+    return { name = "Sunken Chest", atlasName = "VignetteLoot" } end }
+  printed = {}
+  fire("VIGNETTE_MINIMAP_UPDATED", "v2", true)
+  ok(#printed == 0, "a treasure marker: nothing")
+  fire("VIGNETTE_MINIMAP_UPDATED", "v1", true)
+  ok(table.concat(printed, " "):find("Silverback Patriarch"), "a rare's minimap marker alerts")
+  db.rareAlert.enabled = false; printed = {}
+  SlashCmdList.STEALTHUI("rare reset"); printed = {}
+  fire("VIGNETTE_MINIMAP_UPDATED", "v1", true)
+  ok(#printed == 0, "switched off: nothing")
+  db.rareAlert.enabled = true
+  C_VignetteInfo = nil
+  UnitClassification, UnitIsFriend, UnitExists, UnitName = oldClass, oldFriend, oldExists, oldName
+end
 -- stealth soundtrack
 do
   local oldCombat = UnitAffectingCombat

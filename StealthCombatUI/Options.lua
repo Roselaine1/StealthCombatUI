@@ -81,6 +81,9 @@ local OPTIONS = {
     { "restock.enabled", "Restock at vendors", "Buys what's missing from your restock list when you open a vendor that sells it. Edit the list with /stealthui restock." },
     { "warnings.durability", "Warn when gear durability is low", "A pop-up once when your gear drops below 25% (and again below 10%)." },
     { "warnings.bags", "Warn when bags are nearly full", "A pop-up once at 2 free slots, and again when they're full." },
+    { "rareAlert.enabled", "Rare alerts", "A pop-up, chat line and sound when a rare or rare elite shows up. Turn on enemy nameplates (V) so they're seen as soon as they're on screen." },
+    { "rareAlert.sound", "Rare alert sound", "Play a warning sound with the alert." },
+    { "rareAlert.flash", "Flash the taskbar", "Flash the game's taskbar icon when a rare shows up while you're tabbed out." },
     { "turnIns.enabled", "Auto turn-ins", "Hands in reputation turn-ins at quest givers. Hold Shift while talking to do it by hand." },
     { "turnIns.cloth", "Cloth donations", "Wool, silk, mageweave and runecloth for reputation with each capital, including the repeatable Additional Runecloth." },
     { "turnIns.motes", "Motes of Unstable Magic", "Unstable Magic and More Unstable Magic for Archmage Celindra in Dalaran (Nuara Tremorhoof for the Horde)." },
@@ -125,7 +128,7 @@ local PATH_MODULE = {
     uiScale = "UIScale", portraitFX = "PortraitFX", hud = "HUD", interrupt = "Interrupt", cooldowns = "Cooldowns",
     spellFX = "SpellFX", kit = "ClassKit", buffs = "Buffs", sparkles = "Cursor", wisp = "Wisp", pvpSounds = "PvPSounds", stealthMusic = "StealthMusic",
     wardrobe = "Wardrobe", bags = "Bags", toasts = "Toasts", lure = "Lure", lockpick = "Lockpick", restock = "Restock",
-    warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns",
+    warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns", rareAlert = "RareAlert",
 }
 local PATH_EXCEPTIONS = { ["hud.finisher"] = "Finisher", ["sparkles.npcs"] = "Wisp" }
 local SEGMENT_MODULE = { kit = "ClassKit", hud = "HUD", lure = "Lure", toasts = "Toasts", farm = "FarmTracker",

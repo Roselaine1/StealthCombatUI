@@ -103,6 +103,11 @@ ns.DEFAULTS = {
     lockpick = {
         enabled = true,           -- one-click lockpicking window when a lockbox is in your bags
     },
+    rareAlert = {
+        enabled = true,           -- a pop-up, chat line and sound when a rare shows up
+        sound   = true,
+        flash   = true,           -- flash the game's taskbar icon if you're tabbed out
+    },
     turnIns = {
         enabled = true,           -- hand in reputation turn-ins at quest givers (hold Shift to skip)
         cloth   = true,           -- wool, silk, mageweave and runecloth donations in the capitals
@@ -430,6 +435,7 @@ ns.MODULE_INFO = {
     { key = "Lure",        cat = "gear",      label = "Lure button",         desc = "One click puts your best lure on your fishing pole.", setting = "lure.enabled" },
     { key = "Auction",     cat = "economy",   label = "Auction prices",      desc = "Auction house prices in tooltips (Artisan Ledger's prices when it's installed)." },
     { key = "Restock",     cat = "economy",   label = "Restock",             desc = "Keeps reagents, poisons and the like topped up at vendors." },
+    { key = "RareAlert",   cat = "economy",   label = "Rare alerts",         desc = "A pop-up, chat line and sound when a rare or rare elite shows up on your nameplates, target, mouseover or minimap.", setting = "rareAlert.enabled" },
     { key = "TurnIns",     cat = "economy",   label = "Turn-ins",            desc = "Hands in reputation turn-ins for you: runecloth in the capitals, Motes of Unstable Magic in Dalaran, and any you add. Hold Shift to do it by hand.", setting = "turnIns.enabled" },
     { key = "FarmTracker", cat = "economy",   label = "Farming tracker",     desc = "Times your farming and shows items, reputation, gold and XP per hour." },
     { key = "Wisp",        cat = "social",    label = "Wisps",               desc = "A floating wisp over people you often play with, and glints over friendly NPCs.", setting = "wisp.enabled" },
