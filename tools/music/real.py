@@ -43,60 +43,67 @@ def save(x, out, peak_db=-2.0, q=5):
     return x
 
 # ============================================================================================
-# 1. STEALTH: 100 BPM, 32 bars, over a held A. Sparse, low and held back: a creeping staccato
-#    bass, brushes, tremolo strings on dissonant chords, tiptoeing pizzicato, a clock-like tick,
-#    sonar, a slow dark synth pulse and a deep sub. Built for sneaking, not grooving.
+# 1. STEALTH: 96 BPM, 32 bars, E minor. Em | Cmaj7 | Am | B7, two bars each.
+#    A soft walking upright bass, a palm-muted guitar picking a quiet pattern, brushes, slow
+#    strings, tiptoeing pizzicato, a low cello line in the second half, and a few electronic
+#    touches (a filtered synth pulse, sonar, a swell). Sneaking, semi-serious.
 # ============================================================================================
-BPM_S = 100
+BPM_S = 96
 s = Song(BPM_S); BARS = 32
-s.part("drums", 9, 40, vol=105, reverb=40)              # brush kit
-s.part("creep", 0, 45, vol=88, pan=60, reverb=35)      # low pizzicato: the creeping bass
-s.part("low", 1, 43, vol=60, pan=64, reverb=55)         # contrabass: the held A
-s.part("trem", 2, 44, vol=74, pan=46, reverb=75)        # tremolo strings
-s.part("tip", 3, 45, vol=70, pan=86, reverb=70)         # high pizzicato: tiptoeing
-s.part("brass", 4, 57, vol=86, pan=60, reverb=70)       # low trombones: the stingers
-s.part("timp", 5, 47, vol=100, pan=64, reverb=60)
-# everything in A minor. Am | F | Dm | E, one chord a bar
-ROOT = [45, 41, 38, 40]                                  # A2 F2 D2 E2 (the bass, in the strings' range)
-CHORD = [(57, 60, 64), (53, 57, 60), (50, 53, 57), (52, 56, 59)]
-SCALE = [33, 35, 36, 38, 40, 41, 43, 45, 47, 48, 50, 52, 53, 55, 57]   # A natural minor
-def approach(frm, to):                                   # two scale steps leading into the next root
-    if to == frm: return [to, to]
-    step = 1 if to > frm else -1
-    cands = [n for n in SCALE if (frm < n < to if step > 0 else to < n < frm)]
-    if len(cands) >= 2: return cands[-2:] if step > 0 else cands[:2][::-1]
-    return [frm, cands[0]] if cands else [frm, frm]
+s.part("drums", 9, 40, vol=100, reverb=40)              # brush kit
+s.part("bass", 0, 32, vol=80, pan=64, reverb=30)        # acoustic upright bass
+s.part("gtr", 1, 28, vol=86, pan=40, reverb=45)         # palm-muted electric guitar
+s.part("pad", 2, 49, vol=56, pan=84, reverb=80)         # slow strings
+s.part("tip", 3, 45, vol=68, pan=88, reverb=65)         # pizzicato
+s.part("cello", 4, 42, vol=80, pan=56, reverb=70)       # the melody, low
+s.part("timp", 5, 47, vol=92, pan=64, reverb=60)
+CH = [(52, 55, 59), (48, 52, 55, 59), (45, 48, 52), (47, 51, 54, 57)]          # Em, Cmaj7, Am, B7
+WALK = [[40, 43, 45, 47], [48, 47, 45, 43], [45, 47, 48, 50], [47, 45, 43, 42]]  # quarter-note walks, in key
 for bar in range(BARS):
-    b0 = bar * 4; ci = bar % 4
-    # brushes: kick on 1 and 3, side stick on 2 and 4, soft steady 8th hats
+    b0 = bar * 4; ci = (bar // 2) % 4; ch = CH[ci]
+    second = bar % 2 == 1
+    # brushes: kick on 1 and 3, side stick on 2 and 4, soft 8th hats (a steady pulse)
     if bar >= 2:
-        s.note("drums", b0, 36, 0.3, 78); s.note("drums", b0 + 2, 36, 0.3, 66)
         for k in range(8): s.note("drums", b0 + k / 2, 42, 0.2, 40 if k % 2 == 0 else 30)
-    if bar >= 4:
-        s.note("drums", b0 + 1, 37, 0.2, 70); s.note("drums", b0 + 3, 37, 0.2, 70)
-    if bar >= 12 and bar % 4 == 3: s.note("drums", b0 + 3.5, 38, 0.3, 44)          # a brush swish into the next bar
-    # the bass: steady short 8ths on the root, two scale steps leading into the next chord
+    if bar >= 8:
+        s.note("drums", b0, 36, 0.3, 74); s.note("drums", b0 + 2, 36, 0.3, 62)
+        s.note("drums", b0 + 1, 37, 0.2, 66); s.note("drums", b0 + 3, 37, 0.2, 66)
+    if bar >= 16:
+        for k in range(8):
+            if k % 2: s.note("drums", b0 + k / 2, 70, 0.2, 30)                       # a whisper of shaker
+    if bar % 8 == 7 and bar >= 8: s.note("drums", b0 + 3.5, 38, 0.3, 46)           # brush swish into the next section
+    # the bass walks softly in quarters (from bar 2); the second bar of each chord turns toward the next
     if bar >= 2:
-        r, nxt = ROOT[ci], ROOT[(ci + 1) % 4]
-        line = [r] * 6 + (approach(r, nxt) if ci != 3 else [44, 44])   # over E, G#: the leading note into A
-        for k, n in enumerate(line): s.note("creep", b0 + k / 2, n, 0.22, 90 if k % 4 == 0 else 74)
-    # the low strings hold the root
-    s.note("low", b0, ROOT[ci] - 12, 3.95, 58 if bar < 8 else 66, human=False)
-    # tremolo strings swell on the chord, from bar 4
-    if bar >= 4:
-        for n in CHORD[ci]: s.note("trem", b0, n, 3.9, 50 + (12 if bar >= 16 else 0))
-    # tiptoeing: a few high short notes from the chord, every other bar from bar 8
-    if bar >= 8 and bar % 2 == 1:
-        top = [n + 12 for n in CHORD[ci]]
-        for at, n in ((1.0, top[2]), (1.5, top[1]), (2.5, top[2]), (3.0, top[0])): s.note("tip", b0 + at, n, 0.15, 64)
-    # a low stinger at the top of each 8 bars: timpani and a short trombone chord
-    if bar % 8 == 0 and bar > 0:
-        s.note("timp", b0, 33, 1.5, 96, human=False)
-        for n in (33, 40, 45): s.note("brass", b0, n, 0.6, 92, human=False)
+        notes = WALK[ci] if not second else list(reversed(WALK[ci]))
+        for k, n in enumerate(notes): s.note("bass", b0 + k, n, 0.85, 80 if k == 0 else 68)
+    # the muted guitar: a quiet picked pattern on the chord, 8ths, from the start
+    pat = [0, 2, 1, 2, 0, 2, 1, 2] if len(ch) == 3 else [0, 2, 1, 3, 0, 2, 1, 3]
+    for k, idx in enumerate(pat):
+        n = ch[idx]
+        s.note("gtr", b0 + k / 2, n, 0.25, (70 if k % 4 == 0 else 56) - (14 if bar < 2 else 0))
+    # slow strings from bar 8
+    if bar >= 8 and not second:
+        for n in ch: s.note("pad", b0, n, 7.9, 50 + (10 if bar >= 24 else 0), human=False)
+    # tiptoeing pizzicato: a short answer at the end of every second bar, from bar 8
+    if bar >= 8 and second:
+        top = [n + 12 for n in ch]
+        for at, n in ((2.5, top[-1]), (3.0, top[1]), (3.5, top[0])): s.note("tip", b0 + at, n, 0.15, 62)
+    # a soft low timpani at the top of each 8 bars
+    if bar % 8 == 0 and bar > 0: s.note("timp", b0, 40, 1.5, 84, human=False)
+# the cello: a low, slow line in the second half (bars 16-31), in E minor
+CELLO = [(16, 0, 52, 3), (16, 3, 55, 1), (17, 0, 54, 4),      # E  G  F#
+         (18, 0, 52, 2), (18, 2, 48, 2), (19, 0, 47, 4),      # E  C  B
+         (20, 0, 45, 3), (20, 3, 48, 1), (21, 0, 52, 4),      # A  C  E
+         (22, 0, 51, 2), (22, 2, 54, 2), (23, 0, 47, 4),      # D# F# B
+         (24, 0, 55, 3), (24, 3, 57, 1), (25, 0, 59, 4),      # G  A  B
+         (26, 0, 60, 2), (26, 2, 59, 2), (27, 0, 55, 4),      # C  B  G
+         (28, 0, 57, 3), (28, 3, 55, 1), (29, 0, 52, 4),      # A  G  E
+         (30, 0, 51, 2), (30, 2, 54, 2), (31, 0, 52, 4)]      # D# F# E
+for bar, at, n, d in CELLO: s.note("cello", bar * 4 + at, n, d * 0.95, 76)
 x = s.render("stealth_real")
 N = int(round(BARS * 4 * 60 / BPM_S * SR))
-# --- electronic layers ---------------------------------------------------------------------
-rng = np.random.default_rng(5)
+# --- electronic touches ----------------------------------------------------------------------
+rng = np.random.default_rng(9)
 BEAT = 60 / BPM_S; BAR = 4 * BEAT
 E = np.zeros((max(len(x), N + SR * 4), 2))
 def lp(v, fc, o=2): b, a2 = butter(o, min(fc, SR * 0.45) / (SR / 2)); return lfilter(b, a2, v)
@@ -108,38 +115,28 @@ def eadd(sig, at, pan=0.0, g=1.0):
     if e <= s0: return
     E[s0:e, 0] += sig[:e - s0] * g * np.cos((pan + 1) * np.pi / 4)
     E[s0:e, 1] += sig[:e - s0] * g * np.sin((pan + 1) * np.pi / 4)
-# a quiet clock-like tick on every 8th, all the way through
-for bar in range(BARS):
-    for i in range(8):
-        m = int(SR * 0.018); tt = np.arange(m) / SR
-        tick = hp(rng.normal(0, 1, m), 7000) * np.exp(-tt * 280)
-        eadd(tick, bar * BAR + i * BEAT / 2, pan=0.5 if i % 2 else -0.5, g=0.04 if i % 2 == 0 else 0.022)
-# a sonar ping every 8 bars, with a long echo
 def ping():
     m = int(SR * 0.6); tt = np.arange(m) / SR
-    return np.sin(2 * np.pi * 1760 * tt) * np.exp(-tt * 8) * np.minimum(1, tt / 0.003)
+    return np.sin(2 * np.pi * hz(88) * tt) * np.exp(-tt * 8) * np.minimum(1, tt / 0.003)   # an E, in key
 for bar in range(0, BARS, 8):
-    for k in range(4): eadd(ping(), bar * BAR + 2 * BEAT + k * 0.75 * BEAT, pan=(-0.5, 0.5)[k % 2], g=0.045 * 0.5 ** k)
-# a slow, dark synth pulse in the second half: quarter notes on A, its filter barely opening
-for bar in range(16, BARS):
-    breathe = 0.5 - 0.5 * np.cos(2 * np.pi * ((bar - 16) % 8) / 8)
-    for k in range(4):
-        n = ROOT[bar % 4]
-        m = int(SR * BEAT * 0.6); tt = np.arange(m) / SR
-        v = saw(hz(n), m) + saw(hz(n) * 1.005, m, 0.5)
-        v = lp(v, 350 + 900 * breathe) * np.exp(-tt * 6) * np.minimum(1, tt / 0.004)
-        eadd(v, bar * BAR + k * BEAT, g=0.07)
-# a deep sub on A, from bar 4
-for bar in range(4, BARS):
-    m = int(SR * BAR); tt = np.arange(m) / SR
-    eadd(np.sin(2 * np.pi * hz(ROOT[bar % 4] - 12) * tt) * np.minimum(1, tt / 0.03) * np.clip((BAR - tt) / 0.05, 0, 1), bar * BAR, g=0.065)
-# a slow filtered swell into each new section (no hiss)
-for bar in (8, 16, 24):
-    m = int(SR * 2 * BAR); tt = np.arange(m) / SR; k = tt / tt[-1]
-    v = sum(saw(hz(n), m, rng.uniform()) for n in (45, 52, 57))
-    out_r = np.zeros(m); blk = 2205
-    for j2 in range(0, m, blk): out_r[j2:j2 + blk] = lp(v[j2:j2 + blk], 200 + 1500 * k[j2] ** 2)
-    eadd(out_r * k ** 2, (bar - 2) * BAR, g=0.035)
+    for k in range(4): eadd(ping(), bar * BAR + 2 * BEAT + k * 0.75 * BEAT, pan=(-0.5, 0.5)[k % 2], g=0.04 * 0.5 ** k)
+# a filtered synth pulse in 16ths through the middle (bars 12-27), on the chord's root and fifth
+for bar in range(12, 28):
+    ch = CH[(bar // 2) % 4]
+    fade = min(1, (bar - 11) / 4) * min(1, (28 - bar) / 3)
+    breathe = 0.5 - 0.5 * np.cos(2 * np.pi * ((bar - 12) % 8) / 8)
+    for k in range(16):
+        n = ch[0] + (7 if k % 4 == 2 else 0)
+        m = int(SR * BEAT / 4 * 0.55); tt = np.arange(m) / SR
+        v = saw(hz(n), m) + saw(hz(n) * 1.004, m, 0.5)
+        v = lp(v, 500 + 1300 * breathe) * np.exp(-tt * 18) * np.minimum(1, tt / 0.003)
+        eadd(v, bar * BAR + k * BEAT / 4, pan=(-0.35 if k % 2 else 0.35), g=0.035 * fade * (1.3 if k % 4 == 0 else 1))
+# a slow filtered swell into the last section
+m = int(SR * 2 * BAR); tt = np.arange(m) / SR; k2 = tt / tt[-1]
+v = sum(saw(hz(n), m, rng.uniform()) for n in (52, 59, 64))
+sw = np.zeros(m)
+for j2 in range(0, m, 2205): sw[j2:j2 + 2205] = lp(v[j2:j2 + 2205], 200 + 1600 * k2[j2] ** 2)
+eadd(sw * k2 ** 2, 22 * BAR, g=0.03)
 L = min(len(x), len(E)); x = x[:L] + E[:L]
 if len(x) < N: x = np.pad(x, ((0, N - len(x)), (0, 0)))
 loop = x[:N].copy(); tail = x[N:]
