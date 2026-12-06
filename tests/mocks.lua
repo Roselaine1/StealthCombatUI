@@ -1,3 +1,4 @@
+OLD_CLIENT_EVENTS = { TRADE_SKILL_UPDATE = true, CRAFT_SHOW = true, CRAFT_UPDATE = true, CRAFT_CLOSE = true }
 -- Minimal WoW API stand-ins for offline testing.
 unpack = table.unpack
 wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
@@ -62,7 +63,11 @@ function Frame(kind)
   f.SetText = function(self, s) self.text = s end
   f.SetFormattedText = function(self, fmt, ...) local args = { ... } for i, v in ipairs(args) do if rawequal(v, SECRET) then args[i] = 0; self.secretText = true end end self.text = string.format(fmt, unpack(args)) end
   f.GetText = function(self) return self.text end
-  f.RegisterEvent = function(self, e) self.events = self.events or {}; self.events[e] = true end
+  f.RegisterEvent = function(self, e)
+    -- events the modern client doesn't have (they error in game, so they error here too)
+    if OLD_CLIENT_EVENTS[e] then error('Frame:RegisterEvent(): Attempt to register unknown event "' .. e .. '"') end
+    self.events = self.events or {}; self.events[e] = true
+  end
   f.CreateTexture = function() return Frame("Texture") end
   f.CreateFontString = function() return Frame("FontString") end
   f.CreateAnimationGroup = function() local g = Frame("AnimGroup"); g.Play = function(s) s.playing = true end; g.Stop = function(s) s.playing = false end; g.CreateAnimation = function() return Frame("Anim") end; return g end

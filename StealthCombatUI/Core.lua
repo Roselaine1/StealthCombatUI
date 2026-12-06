@@ -300,10 +300,13 @@ local handlers = {}
 local eventFrame = CreateFrame("Frame")
 local reported = {}
 
+-- An event this version of the game doesn't have is skipped quietly (the handler just never
+-- runs), so a name that only exists in another client can't break loading.
 function ns.On(event, fn)
     if not handlers[event] then
         handlers[event] = {}
-        eventFrame:RegisterEvent(event)
+        local ok = pcall(eventFrame.RegisterEvent, eventFrame, event)
+        if not ok then ns.unknownEvents = ns.unknownEvents or {}; ns.unknownEvents[event] = true end
     end
     table.insert(handlers[event], fn)
 end

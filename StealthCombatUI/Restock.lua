@@ -122,7 +122,7 @@ local function SoonLearn()
     learnPending = true
     C_Timer.After(0.5, function() learnPending = false; LearnRecipes() end)
 end
-for _, ev in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_UPDATE", "NEW_RECIPE_LEARNED" }) do
+for _, ev in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }) do
     ns.On(ev, SoonLearn)
 end
 

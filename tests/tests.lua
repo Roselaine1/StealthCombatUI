@@ -1788,5 +1788,11 @@ do
   for _, opt in ipairs(ns.ModuleOptions("TurnIns")) do if opt[1] == "turnIns.motes" then listed = true end end
   ok(listed, "turn-in settings in the settings window")
 end
+-- an event this client doesn't have: skipped quietly, nothing else breaks
+do
+  local before = #errors
+  ns.On("TRADE_SKILL_UPDATE", function() end)
+  ok(#errors == before and ns.unknownEvents and ns.unknownEvents.TRADE_SKILL_UPDATE, "an unknown event is skipped, not an error")
+end
 ok(#errors == 0, "no errors anywhere " .. table.concat(errors, " | "))
 return table.concat(results, "\n") .. "\n\nLEDGER WINDOW:\n" .. ledgerText
