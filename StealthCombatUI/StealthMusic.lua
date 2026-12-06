@@ -3,7 +3,7 @@
 -- music, loops as long as you stay stealthed, and stops the moment you leave stealth.
 --
 -- The alert: if something knocks you out of stealth into a fight (not when you open on a mob
--- yourself), your alert sound plays, then your alert music for a set time, then the zone music.
+-- yourself), your alert sound plays, then your alert music until you drop combat, then the zone music.
 -- The addon doesn't include alert sounds: put your own in the Sounds folder as my_alert.ogg and
 -- my_alertphase.ogg (or set other names). Without them, nothing plays.
 --
@@ -121,6 +121,7 @@ local function Start()
         file = fallback
     end
     playing, alerting = true, false
+    alertToken = alertToken + 1; ns.OurMusicVolume("alert", false) -- back in stealth (Vanish): the alert is over
     ns.OurMusicVolume("stealth", true)
     PlayMusic(FOLDER .. file)
     if not warnedMusicOff then
@@ -162,28 +163,36 @@ local function Stop()
 end
 
 -- Your alert: the sound, then (only if the sound file is there) the alert music for a while.
+-- The alert music plays as long as the fight lasts and ends the moment you drop combat.
+local function StopAlert()
+    alertToken = alertToken + 1 -- cancels a pending stop
+    if alerting then alerting = false; StopMusic() end
+    ns.OurMusicVolume("alert", false)
+end
+
 local function Alert()
     local db = DB()
     if not db.alert or not db.alertFile or db.alertFile == "" then return end
     -- On the Music channel so the volume slider covers it; with Music off in the game, on Master.
     local channel = GetCVar and GetCVar("Sound_EnableMusic") == "0" and "Master" or "Music"
-    local hold = (db.alertMusic and db.alertMusicFile and db.alertMusicFile ~= "") and (db.alertLength or 21) or 5
+    local withMusic = db.alertMusic and db.alertMusicFile and db.alertMusicFile ~= ""
     ns.OurMusicVolume("alert", true)
     local willPlay = PlaySoundFile(FOLDER .. db.alertFile, channel)
     if willPlay == false then ns.OurMusicVolume("alert", false) return end -- no such file: stay quiet, leave the zone music alone
     alertToken = alertToken + 1
     local token = alertToken
-    C_Timer.After(hold, function() if token == alertToken then ns.OurMusicVolume("alert", false) end end)
-    if db.alertMusic and db.alertMusicFile and db.alertMusicFile ~= "" then
+    if withMusic then
         alerting = true
-        generation = generation + 1
-        local mine = generation
         PlayMusic(FOLDER .. db.alertMusicFile)
-        C_Timer.After(db.alertLength or 21, function()
-            if mine == generation and alerting then alerting = false; StopMusic() end
-        end)
+        -- In a fight: until combat drops (PLAYER_REGEN_ENABLED). Not in one (a test): alertLength seconds.
+        if not InCombat() then
+            C_Timer.After(db.alertLength or 21, function() if token == alertToken then StopAlert() end end)
+        end
+    else
+        C_Timer.After(5, function() if token == alertToken then ns.OurMusicVolume("alert", false) end end) -- just the sound
     end
 end
+ns.On("PLAYER_REGEN_ENABLED", function() if alerting then StopAlert() end end)
 ns.StealthAlert = Alert
 
 -- What happened the last time stealth ended, for /stealthui stealthmusic why.
@@ -267,7 +276,7 @@ ns.Command("stealthmusic", function(rest)
         local a, secs = arg:lower(), tonumber(arg)
         if a == "off" then db.alertMusic = false; ns.Print("Alert music off: just the sound.")
         elseif a == "on" then db.alertMusic = true; ns.Print("Alert music on.")
-        elseif secs then db.alertLength = secs; ns.Print(("Alert music plays for %d seconds."):format(secs))
+        elseif secs then db.alertLength = secs; ns.Print(("Alert music in a test (testalert) plays for %d seconds; in a fight it plays until combat ends."):format(secs))
         else db.alertMusicFile = arg; db.alertMusic = true; ns.Print(("Alert music: Sounds\\%s."):format(arg)) end
     elseif cmd == "check" then
         FindYourFiles()
@@ -296,8 +305,8 @@ ns.Command("stealthmusic", function(rest)
         print("  |cffffd100/stealthui stealthmusic why|r — what happened the last time you left stealth")
         print("  |cffffd100/stealthui stealthmusic test|r — hear it now (again to stop)")
         print("  |cffffd100/stealthui stealthmusic file <name>|r — your own music from the Sounds folder (name it my_...)")
-        print(("  Alert: %s, sound Sounds\\%s, then Sounds\\%s for %ds."):format(ns.OnOff(db.alert), db.alertFile or "?",
-            db.alertMusicFile or "?", db.alertLength or 21))
+        print(("  Alert: %s, sound Sounds\\%s, then Sounds\\%s until the fight ends."):format(ns.OnOff(db.alert), db.alertFile or "?",
+            db.alertMusicFile or "?"))
         print("  |cffffd100/stealthui stealthmusic alert <name>||on||off|r, |cffffd100alertmusic <name>||<seconds>||on||off|r, |cffffd100testalert|r")
     end
 end, "music while you're stealthed, and your alert when you're knocked out of it", 6)

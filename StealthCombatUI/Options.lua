@@ -65,7 +65,7 @@ local OPTIONS = {
     { "afkScreen.spin", "Camera circles", "The camera slowly circles your character while you're AFK." },
     { "stealthMusic.enabled", "Stealth soundtrack", "Music while you're stealthed (Sounds\\stealth.ogg, or your own: /stealthui stealthmusic). Music must be on in the game's Sound settings; set how loud below." },
     { "stealthMusic.alert", "Alert when knocked out of stealth", "Your alert sound (Sounds\\my_alert.ogg) when something knocks you out of stealth into a fight. Opening on a mob yourself plays nothing. Without the file, nothing plays." },
-    { "stealthMusic.alertMusic", "Alert music", "Then your alert music (Sounds\\my_alertphase.ogg) for a while, then the zone music." },
+    { "stealthMusic.alertMusic", "Alert music", "Then your alert music (Sounds\\my_alertphase.ogg) until you drop combat, then the zone music." },
     { "stealthMusic.volume", "Volume of these sounds", "The stealth music, the alert and the AFK music. While one plays, the game's Music volume is set to this, and put back when it stops. Hear it with /stealthui stealthmusic test.",
         function() if ns.ApplyOurVolume then ns.ApplyOurVolume() end end, { 0.00, 1.00, 0.05 } },
     { "pvpSounds.enabled", "PvP sounds", "Your own sound files (in the addon's Sounds folder) on honorable kills and PvP deaths." },

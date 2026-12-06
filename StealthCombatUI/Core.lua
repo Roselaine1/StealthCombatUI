@@ -88,7 +88,7 @@ ns.DEFAULTS = {
         file      = "stealth.ogg",
         alert     = true,         -- when something knocks you out of stealth: your alert sound...
         alertFile = "my_alert.ogg",
-        alertMusic = true,        -- ...then your alert music, for alertLength seconds
+        alertMusic = true,        -- ...then your alert music until combat drops (alertLength seconds in a test)
         alertMusicFile = "my_alertphase.ogg",
         alertLength = 21,
     },

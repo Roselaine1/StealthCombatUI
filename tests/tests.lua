@@ -1757,9 +1757,16 @@ do
   UnitAffectingCombat = function() return true end
   stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
   ok(table.concat(played, " "):find("my_alert.ogg") and music and music:find("my_alertphase.ogg"), "knocked out of stealth: your alert sound, then your alert music")
-  runTimers()
-  ok(music == nil, "after 21 seconds, the zone music again")
+  runTimers(); runTimers()
+  ok(music and music:find("my_alertphase.ogg"), "still in the fight: the alert music keeps playing")
   UnitAffectingCombat = oldCombat
+  fire("PLAYER_REGEN_ENABLED")
+  ok(music == nil, "combat drops: the alert music ends, the zone music again")
+  -- /stealthui stealthmusic testalert out of combat: alertLength seconds
+  SlashCmdList.STEALTHUI("stealthmusic testalert")
+  ok(music and music:find("my_alertphase.ogg"), "testalert out of a fight plays the alert music")
+  runTimers()
+  ok(music == nil, "and stops after alertLength seconds")
   -- a mob's aura reveals you; its damage (the fight) starts a second later; no music playing at all
   clock = clock + 5
   music = nil
