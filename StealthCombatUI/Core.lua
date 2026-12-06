@@ -111,7 +111,8 @@ ns.DEFAULTS = {
     },
     codec = {
         enabled  = true,          -- whispers arrive as a codec call (Codec.lua)
-        sound    = true,          -- the ring: Sounds\\codec.ogg, or your own my_codec.ogg
+        sound    = true,          -- the ring (Sounds\\codec.ogg, or my_codec.ogg), my_codec_open, my_codec_close
+        autoAnswer = true,        -- the CALL sign blinks, then the codec opens by itself (off: click to answer)
         bnet     = true,          -- Battle.net whispers too
         replies  = true,          -- your answers show on your side of the call
         inCombat = false,         -- during a fight calls wait until it's over

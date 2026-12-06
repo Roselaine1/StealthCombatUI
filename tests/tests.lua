@@ -1874,7 +1874,7 @@ end
 do
   local oldPSF = PlaySoundFile
   local rang = {}
-  PlaySoundFile = function(path) table.insert(rang, path); return path:find("codec.ogg") ~= nil, 1 end
+  PlaySoundFile = function(path) table.insert(rang, path); return path:find("codec.ogg") ~= nil or path:find("my_codec_open") ~= nil, 1 end
   local function whisper(text, from) fire("CHAT_MSG_WHISPER", text, from, "", "", "", "", 0, 0, "", 0, 1, "Player-1-" .. from) end
   local function hangUp(f) scripts[f].OnClick(f, "RightButton"); runTimers(); runTimers() end
   ok(ns.moduleLoaded.Codec, "the codec module is on")
@@ -1886,7 +1886,8 @@ do
   ok(f.freq.text:match("^14[012]%.%d%d$"), "a frequency of their own: " .. tostring(f.freq.text))
   ok(f.freq.text == ns.CodecFrequency("Vexa-Forever"), "the same frequency every time")
   ok(table.concat(rang, " "):find("codec.ogg"), "the ring plays")
-  ok(f.left.alpha == 1 and f.right.alpha < 1, "their side is lit while they talk")
+  ok(f.left.shade.alpha == 0 and f.right.shade.alpha > 0, "their side is lit while they talk")
+  ok(f.step == "ring" and f.call:IsShown(), "first the CALL sign blinks")
   -- more from them: it plays next
   whisper("Bring the poisons.", "Vexa-Forever")
   local onUpdate = scripts[f].OnUpdate
@@ -1896,7 +1897,9 @@ do
   fire("CHAT_MSG_WHISPER_INFORM", "On my way.", "Vexa-Forever")
   onUpdate(f, 5); onUpdate(f, 5)
   ok(f.sub.text == "On my way.", "your reply shows")
-  ok(f.right.alpha == 1 and f.left.alpha < 1, "on your side")
+  ok(f.right.shade.alpha == 0 and f.left.shade.alpha > 0, "on your side")
+  ok(table.concat(rang, " "):find("my_codec_open"), "your opening sound played when it answered")
+  ok(not f.call:IsShown() and f.outer.w == 640, "the frame has slid open to full width")
   -- someone else calls meanwhile: they wait their turn
   whisper("Got a minute?", "Doran-Forever")
   ok(f.sub.text == "On my way.", "another caller waits")
@@ -1922,6 +1925,22 @@ do
   whisper("Hello?", "Vexa-Forever")
   ok(not f:IsShown(), "switched off: no call")
   db.codec.enabled = true
+  -- answering by hand
+  db.codec.autoAnswer = false
+  rang = {}
+  whisper("Pick up.", "Vexa-Forever")
+  onUpdate(f, 5)
+  ok(f.step == "ring" and f.call:IsShown(), "not answering by itself: the CALL sign keeps blinking")
+  ok(#rang >= 2, "and rings again")
+  scripts[f.call].OnClick(f.call, "LeftButton")
+  ok(f.step == "draw" and not f.call:IsShown(), "clicking CALL answers")
+  onUpdate(f, 5)
+  ok(f.step == "talk", "and the codec opens")
+  hangUp(f)
+  whisper("Pick up again.", "Vexa-Forever")
+  scripts[f.call].OnClick(f.call, "RightButton"); runTimers(); runTimers()
+  ok(not f:IsShown(), "right-clicking CALL declines")
+  db.codec.autoAnswer = true
   -- a test call
   SlashCmdList.STEALTHUI("codec test")
   ok(f:IsShown() and f.sub.text:find("test call"), "/stealthui codec test makes a call")

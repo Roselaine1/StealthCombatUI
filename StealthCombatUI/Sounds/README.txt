@@ -32,4 +32,5 @@ AFK music: afk_<class>.ogg plays while that class's AFK screen is up (every clas
 Your own my_afk_<class>.ogg or .mp3 takes its place.
 
 Codec calls (whispers): codec.ogg is the ring. Your own my_codec.ogg or .mp3 takes its place.
+my_codec_open.ogg plays as the codec slides open, my_codec_close.ogg when you hang up (only if you have them).
 /stealthui codec test makes a test call.
