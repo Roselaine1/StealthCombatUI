@@ -6,8 +6,9 @@
 -- hunter's pet and ammo, a mage's runes...).
 -- Move, or click the screen, and you're back. A fight ends it at once.
 --
--- Music: if Sounds\my_afk_<class>.ogg (or .mp3) is there (my_afk_rogue.ogg, my_afk_mage.ogg...),
--- it plays while the screen is up, in place of the zone music, and stops when you're back.
+-- Music: your class's track plays while the screen is up, in place of the zone music, and stops
+-- when you're back. Included: afk_rogue, afk_mage, afk_priest, afk_paladin, afk_druid. Your own
+-- Sounds\my_afk_<class>.ogg (or .mp3) wins over the included one; a class with neither stays quiet.
 --
 -- Only our own frame is shown (on the game world, not the interface), and the interface is
 -- faded rather than hidden, so nothing Blizzard owns is moved or changed.
@@ -331,9 +332,9 @@ local function FileThere(name)
 end
 
 local function ClassMusic()
-    local base = "my_afk_" .. (ns.CLASS or ""):lower()
-    for _, ext in ipairs({ ".ogg", ".mp3" }) do
-        if FileThere(base .. ext) then return base .. ext end
+    local class = (ns.CLASS or ""):lower()
+    for _, name in ipairs({ "my_afk_" .. class .. ".ogg", "my_afk_" .. class .. ".mp3", "afk_" .. class .. ".ogg" }) do
+        if FileThere(name) then return name end
     end
 end
 ns.AFKClassMusic = ClassMusic

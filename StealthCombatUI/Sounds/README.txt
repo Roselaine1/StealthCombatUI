@@ -27,3 +27,6 @@ Then type /stealthui stealthmusic file my_stealth.mp3 and fully restart the game
 
 Your own alert (when something knocks you out of stealth): my_alert.ogg (the sound) and my_alertphase.ogg
 (alert music, played for 21 seconds). /stealthui stealthmusic shows the settings; testalert plays it.
+
+AFK music: afk_<class>.ogg plays while that class's AFK screen is up (rogue, mage, priest, paladin, druid included).
+Your own my_afk_<class>.ogg or .mp3 takes its place.

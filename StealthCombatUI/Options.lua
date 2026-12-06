@@ -61,7 +61,7 @@ local OPTIONS = {
     { "wisp.quietPlates", "Hide other friendly nameplates", "Only your contacts keep anything over their heads.", Refresh },
 
     { "afkScreen.enabled", "AFK screen", "A screen in your class's style while you're AFK. Move or click to return. Preview it with /stealthui afk test." },
-    { "afkScreen.music", "AFK music", "Plays your class's track while the AFK screen is up: Sounds\\my_afk_rogue.ogg, my_afk_mage.ogg and so on (.mp3 works too). A class without one stays quiet." },
+    { "afkScreen.music", "AFK music", "Plays your class's track while the AFK screen is up. Included for rogue, mage, priest, paladin and druid; your own Sounds\\my_afk_<class>.ogg (or .mp3) takes its place. A class without one stays quiet." },
     { "afkScreen.spin", "Camera circles", "The camera slowly circles your character while you're AFK." },
     { "stealthMusic.enabled", "Stealth soundtrack", "Music while you're stealthed (Sounds\\stealth.ogg, or your own: /stealthui stealthmusic). Plays at your Music volume, so Music must be on in the game's Sound settings." },
     { "stealthMusic.alert", "Alert when knocked out of stealth", "Your alert sound (Sounds\\my_alert.ogg) when something knocks you out of stealth into a fight. Opening on a mob yourself plays nothing. Without the file, nothing plays." },

@@ -7,10 +7,9 @@
 -- The addon doesn't include alert sounds: put your own in the Sounds folder as my_alert.ogg and
 -- my_alertphase.ogg (or set other names). Without them, nothing plays.
 --
--- The included stealth.ogg is an original piece made for this addon (tools/music has the
--- scripts that made it). To use your own, put the file in the addon's Sounds folder with a
--- name starting with my_ (those never get uploaded), type /stealthui stealthmusic file <name>,
--- then fully restart the game: it only finds new files at start-up.
+-- Use your own: put it in the addon's Sounds folder as my_stealth.ogg (or .mp3; files starting with
+-- my_ never get uploaded) and fully restart the game: it only finds new files at start-up. It's
+-- picked up by itself. Without a file, nothing plays and the zone music carries on.
 -- The music plays at your Music volume, so Music needs to be on in the game's Sound settings.
 
 local _, ns = ...
@@ -63,14 +62,16 @@ local checked = {} -- [file name] = true once it's been looked for this session
 local function Start()
     if playing then return end
     local file = DB().file or "stealth.ogg"
-    if not checked[file] then
-        checked[file] = true
-        if not FileThere(file) then
-            ns.Print(("Stealth music: can't find Sounds\\%s, so the included track plays instead. Check the file's name, and fully restart the game after adding files (/stealthui stealthmusic check)."):format(file))
-            file = "stealth.ogg"
+    if not FileThere(file) then
+        -- not there: the included track if there is one, otherwise stay quiet (the zone music plays on)
+        local fallback = file ~= "stealth.ogg" and FileThere("stealth.ogg") and "stealth.ogg" or nil
+        if not checked[file] then
+            checked[file] = true
+            ns.Print(("Stealth music: can't find Sounds\\%s%s. Check the file's name, and fully restart the game after adding files (/stealthui stealthmusic check)."):format(
+                file, fallback and ", so the included track plays instead" or ""))
         end
-    elseif not FileThere(file) then
-        file = "stealth.ogg"
+        if not fallback then return end
+        file = fallback
     end
     playing, alerting = true, false
     PlayMusic(FOLDER .. file)

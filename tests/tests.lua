@@ -1659,6 +1659,10 @@ do
   ok(music and music:find("my_afk_rogue.mp3"), "AFK: your rogue track plays (.mp3 found when there's no .ogg)")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(music == nil, "back: it stops")
+  PlaySoundFile = function(path) return path:find("\\afk_rogue.ogg") ~= nil, 1 end
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(music and music:find("\\afk_rogue.ogg"), "no file of your own: the included rogue track")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   PlaySoundFile = function() return false end
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(music == nil, "no track for this class: quiet, the zone music carries on")
@@ -1704,6 +1708,9 @@ end
 -- stealth soundtrack
 do
   local oldCombat = UnitAffectingCombat
+  local oldPSFAll = PlaySoundFile
+  PlaySoundFile = function(path) table.insert(played, path); return not path:find("my_"), 1 end -- the included file is there, none of yours
+  db.stealthMusic.file = "stealth.ogg"
   runTimers(); runTimers()
   music = nil; played = {}
   stealthNow = true; fire("UPDATE_STEALTH")
@@ -1776,6 +1783,11 @@ do
   stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
   ok(table.concat(printed, " "):find("can't find") and music and music:find("stealth.ogg"), "a misspelt file: says so, and the included track plays")
   stealthNow = false; fire("UPDATE_STEALTH")
+  there["stealth.ogg"] = nil; printed = {}
+  clock = clock + 5
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  ok(music == nil, "no file of yours and no included track: quiet, the zone music plays on")
+  stealthNow = false; fire("UPDATE_STEALTH")
   cvars.Sound_EnableMusic = "1"; cvars.Sound_EnableAllSound = "1"; cvars.Sound_MusicVolume = "0.5"
   printed = {}; SlashCmdList.STEALTHUI("stealthmusic check")
   local said = table.concat(printed, "\n")
@@ -1784,6 +1796,7 @@ do
   ok(table.concat(printed, " "):find("volume is at 0"), "and spots the Music volume at 0")
   cvars.Sound_MusicVolume = nil; cvars.Sound_EnableMusic = nil; cvars.Sound_EnableAllSound = nil
   db.stealthMusic.file = "stealth.ogg"; PlaySoundFile = oldPSF
+  PlaySoundFile = oldPSFAll
 end
 -- reputation turn-ins
 do
