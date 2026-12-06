@@ -175,10 +175,14 @@ local RACE_VOICE = {
 }
 ns.CODEC_VOICE = { BASE = BASE, RACE = RACE_VOICE }
 
+-- Voice names (Windows, and Microsoft's natural voices: US, UK, Australia, Canada, Ireland, India...).
 local MALE = { "david", "mark", "guy", "davis", "christopher", "eric", "andrew", "brian", "roger", "steffan",
-    "george", "james", "ryan", "william", "thomas", "liam", "tony", "jason", "richard", "paul", "sean", "male" }
+    "george", "james", "ryan", "william", "thomas", "liam", "tony", "jason", "richard", "paul", "sean", "connor",
+    "mitchell", "luke", "wayne", "sam", "prabhat", "abeo", "elimu", "chilemba", "ravi", "male" }
 local FEMALE = { "zira", "hazel", "susan", "jenny", "aria", "ava", "emma", "michelle", "sonia", "libby",
-    "natasha", "clara", "catherine", "linda", "heera", "eva", "jane", "nancy", "sara", "female" }
+    "natasha", "clara", "catherine", "linda", "heera", "eva", "jane", "nancy", "sara", "emily", "molly", "leah",
+    "luna", "yan", "neerja", "ezinne", "rosa", "imani", "asilia", "female" }
+local CHILD = { "ana", "maisie" } -- children's voices: never used for callers
 
 local function Voices()
     if not (C_VoiceChat and C_VoiceChat.GetTtsVoices) then return {} end
@@ -201,7 +205,7 @@ local function VoicesFor(kind)
     local words = kind == "female" and FEMALE or MALE
     local english, any = {}, {}
     for _, v in ipairs(list) do
-        if Matches(v.name, words) then
+        if Matches(v.name, words) and not Matches(v.name, CHILD) then
             table.insert(any, v.voiceID)
             if (v.name or ""):lower():find("english") then table.insert(english, v.voiceID) end
         end

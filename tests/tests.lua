@@ -1977,7 +1977,9 @@ do
   -- everyone sounds different: more voices to share out, and each person's own pitch and pace
   C_VoiceChat.GetTtsVoices = function() return { { voiceID = 0, name = "Microsoft David - English (United States)" },
     { voiceID = 1, name = "Microsoft Zira - English (United States)" }, { voiceID = 2, name = "Microsoft Mark - English (United States)" },
-    { voiceID = 3, name = "Microsoft Guy Online (Natural) - English (United States)" } } end
+    { voiceID = 3, name = "Microsoft Guy Online (Natural) - English (United States)" },
+    { voiceID = 4, name = "Microsoft AnaNeural Online (Natural) - English (United States)" },
+    { voiceID = 5, name = "Microsoft Ana Online (Natural) - English (United States)" } } end
   local sounds, again = {}, nil
   GetPlayerInfoByGUID = function() return "Warrior", "WARRIOR", "Human", "Human", 2 end
   for _, who in ipairs({ "Aldo-Forever", "Bren-Forever", "Cade-Forever", "Dorn-Forever", "Evan-Forever", "Finn-Forever", "Aldo-Forever" }) do
