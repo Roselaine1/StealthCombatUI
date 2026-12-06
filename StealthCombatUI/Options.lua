@@ -63,6 +63,8 @@ local OPTIONS = {
     { "afkScreen.enabled", "AFK screen", "A screen in your class's style while you're AFK. Move or click to return. Preview it with /stealthui afk test." },
     { "afkScreen.spin", "Camera circles", "The camera slowly circles your character while you're AFK." },
     { "stealthMusic.enabled", "Stealth soundtrack", "Music while you're stealthed (Sounds\\stealth.ogg, or your own: /stealthui stealthmusic). Plays at your Music volume, so Music must be on in the game's Sound settings." },
+    { "stealthMusic.alert", "Alert when knocked out of stealth", "Your alert sound (Sounds\\my_alert.ogg) when something knocks you out of stealth into a fight. Opening on a mob yourself plays nothing. Without the file, nothing plays." },
+    { "stealthMusic.alertMusic", "Alert music", "Then your alert music (Sounds\\my_alertphase.ogg) for a while, then the zone music." },
     { "pvpSounds.enabled", "PvP sounds", "Your own sound files (in the addon's Sounds folder) on honorable kills and PvP deaths." },
     { "pvpSounds.duels", "Duel sounds", "Winning a duel plays the kill sound; losing plays the death sound." },
 

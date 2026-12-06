@@ -85,6 +85,11 @@ ns.DEFAULTS = {
     stealthMusic = {
         enabled   = true,         -- music while stealthed (Sounds\\stealth.ogg, or your own my_ file)
         file      = "stealth.ogg",
+        alert     = true,         -- when something knocks you out of stealth: your alert sound...
+        alertFile = "my_alert.ogg",
+        alertMusic = true,        -- ...then your alert music, for alertLength seconds
+        alertMusicFile = "my_alertphase.ogg",
+        alertLength = 21,
     },
     pvpSounds = {
         enabled = true,           -- play your own sound files on honorable kills and PvP deaths

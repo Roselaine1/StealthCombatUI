@@ -24,3 +24,6 @@ Credits for the stealth soundtrack: see CREDITS.txt.
 Your own music for stealth: name the file starting with my_ (for example my_stealth.mp3).
 Files starting with my_ stay on your computer: GitHub Desktop never uploads them.
 Then type /stealthui stealthmusic file my_stealth.mp3 and fully restart the game.
+
+Your own alert (when something knocks you out of stealth): my_alert.ogg (the sound) and my_alertphase.ogg
+(alert music, played for 21 seconds). /stealthui stealthmusic shows the settings; testalert plays it.

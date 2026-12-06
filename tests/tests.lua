@@ -1704,7 +1704,7 @@ do
   played = {}
   UnitAffectingCombat = function() return true end
   stealthNow = false; fire("UPDATE_STEALTH"); runTimers(); runTimers()
-  ok(music == nil and #played == 0, "knocked out of stealth: the music stops, no other sound")
+  ok(music == nil, "knocked out of stealth: the stealth music stops")
   UnitAffectingCombat = oldCombat
   -- your own file
   SlashCmdList.STEALTHUI("stealthmusic file my_stealth.mp3")
@@ -1716,9 +1716,38 @@ do
   stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
   ok(music == nil, "switched off: no music")
   db.stealthMusic.enabled = true; stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
+  -- your alert: only when something else knocks you out of stealth
+  local oldPSF = PlaySoundFile
+  local alertFileThere = true
+  PlaySoundFile = function(path, ch) table.insert(played, path); if path:find("my_alert") then return alertFileThere end return true end
+  clock = clock + 5
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  played = {}
+  fire("UNIT_SPELLCAST_SENT", "player", "Rose", "guid", 1833)
+  UnitAffectingCombat = function() return true end
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
+  ok(#played == 0 and music == nil, "you open on a mob: no alert")
+  UnitAffectingCombat = oldCombat
+  clock = clock + 5
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  played = {}
+  UnitAffectingCombat = function() return true end
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
+  ok(table.concat(played, " "):find("my_alert.ogg") and music and music:find("my_alertphase.ogg"), "knocked out of stealth: your alert sound, then your alert music")
+  runTimers()
+  ok(music == nil, "after 21 seconds, the zone music again")
+  UnitAffectingCombat = oldCombat
+  -- your files aren't there: nothing plays, the zone music is left alone
+  alertFileThere = false
+  clock = clock + 5
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  UnitAffectingCombat = function() return true end
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
+  ok(music == nil, "no alert files: no alert music either")
+  UnitAffectingCombat = oldCombat; PlaySoundFile = oldPSF
   local listed = 0
   for _, opt in ipairs(ns.ModuleOptions("StealthMusic")) do if opt[1]:find("alert") then listed = listed + 1 end end
-  ok(listed == 0, "no alert settings left")
+  ok(listed == 2, "alert switches in the settings window")
 end
 -- reputation turn-ins
 do
