@@ -5,6 +5,11 @@
 ## Version: 5.4.75
 ## IconTexture: Interface\Icons\Ability_Stealth
 ## SavedVariables: StealthCombatUIDB
+## X-Optional: ForeverDB
+# Optional: ForeverDB (github.com/foreverfraddons/forever-db, also on CurseForge as forever-db), a separate data
+# addon for WoW: Forever. Not needed: if it's installed, the intel call loads it the first time a briefing needs
+# it (never in a fight) for Forever's own coin, drop, skinning and respawn data. It isn't listed under
+# OptionalDeps on purpose: that would load all of it at every login, even with the intel call switched off.
 ## SavedVariablesPerCharacter: StealthCombatUICharDB
 
 Core.lua

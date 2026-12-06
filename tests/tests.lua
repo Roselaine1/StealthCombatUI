@@ -2205,8 +2205,13 @@ do
   ok(body:find("ForeverDB (counted on Forever)", 1, true), "and says where each part came from")
   fire("PLAYER_TARGET_CHANGED")
   ok(loads == 1, "loaded only once")
+  printed = {}; SlashCmdList.STEALTHUI("intel")
+  ok(table.concat(printed, " "):find("ForeverDB: |cff66ff66loaded", 1, true), "/stealthui intel says ForeverDB is loaded")
   -- switched off: back to the classic database only
   db.intel.foreverDB = false; ns.IntelForeverDBReset(); ForeverDB = nil
+  C_AddOns.GetAddOnInfo = function(name) return name, name, "", false, "MISSING" end
+  printed = {}; SlashCmdList.STEALTHUI("intel")
+  ok(table.concat(printed, " "):find("ForeverDB: |cffaaaaaanot installed", 1, true), "and when it isn't installed")
   fire("PLAYER_TARGET_CHANGED")
   ok(not (f.body.text or ""):find("on Forever", 1, true) and loads == 1, "\"Use ForeverDB\" off: not loaded, classic numbers")
   db.intel.foreverDB = true

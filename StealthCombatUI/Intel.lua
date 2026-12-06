@@ -596,6 +596,21 @@ ns.Command("intel", function(rest)
         db.stealthOnly = was
     else
         ns.Print(("Intel on your target: %s (only while stealthed: %s)."):format(ns.OnOff(db.enabled), ns.OnOff(db.stealthOnly)))
+        local state
+        if FDB then
+            state = "|cff66ff66loaded|r" .. (FDB.meta and FDB.meta.build and (" (data from " .. FDB.meta.build .. ")") or "")
+        else
+            local ok, name, _, _, loadable, reason = pcall(function()
+                if C_AddOns and C_AddOns.GetAddOnInfo then return C_AddOns.GetAddOnInfo("ForeverDB") end
+                if GetAddOnInfo then return GetAddOnInfo("ForeverDB") end
+            end)
+            local missing = not ok or not name or reason == "MISSING"
+            state = missing and "|cffaaaaaanot installed|r (optional: see the README)"
+                or (not db.foreverDB and "installed, switched off in the Intel settings")
+                or (loadable == false and ("installed, can't load: " .. tostring(reason)))
+                or "installed, loads with the first briefing"
+        end
+        print("  ForeverDB: " .. state)
         print("  |cffffd100/stealthui intel show|r — brief me on my target now")
         print("  |cffffd100/stealthui intel always|r — also when you're not stealthed (or back to stealth only)")
         print("  |cffffd100/stealthui intel reset|r — put the panel back in its place")
