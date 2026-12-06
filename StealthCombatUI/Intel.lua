@@ -97,20 +97,39 @@ local function LooksLikeLibrary(a)
     local notes = (a and a.notes or ""):lower()
     return notes:find("database", 1, true) ~= nil and not notes:find("quest helper", 1, true)
 end
+-- Why the game wouldn't load it, in words. The AddOns list keeps its tick by folder name, so an
+-- addon that used the ForeverDB folder before can leave the library unticked.
+local function WhyNotLoaded(reason)
+    reason = tostring(reason or "")
+    if reason == "DISABLED" then
+        return "it's unticked in the AddOns list. Tick ForeverDB there on the character screen, then restart"
+    elseif reason == "INTERFACE_VERSION" then
+        return "the game marks it out of date. Tick \"Load out of date AddOns\" in the AddOns list, then restart"
+    elseif reason == "" or reason == "nil" then
+        return "the game didn't say why. Check that ForeverDB is ticked in the AddOns list"
+    end
+    return "the game says " .. reason .. ". Check ForeverDB in the AddOns list"
+end
 
 local function ForeverData()
     if FDB then return FDB end
     if fdbTried or not DB().foreverDB or InFight() then return nil end
     fdbTried = true
     local D = rawget(_G, "ForeverDB")
+    local why
     if not (D and D.npc) then
         local load = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
-        if load then pcall(load, "ForeverDB") end
+        if load then
+            local ok, loaded, reason = pcall(load, "ForeverDB")
+            if ok and not loaded then why = reason end
+        end
         D = rawget(_G, "ForeverDB")
     end
     if not (D and D.npc) then
         local a = ForeverAddOn()
-        if a and not (D and D.npc) then
+        if a and LooksLikeLibrary(a) then
+            ns.Print("Intel: ForeverDB is installed but didn't load: " .. WhyNotLoaded(why or a.reason) .. ".")
+        elseif a then
             fdbWrong = true
             ns.Print("Intel: the addon installed as ForeverDB isn't the ForeverDB data library (it may be foreverdb.net's quest helper, which has the same name). /stealthui intel says more.")
         end
@@ -134,7 +153,7 @@ local function ForeverData()
     return FDB
 end
 ns.IntelForeverDB = ForeverData
-ns.IntelForeverDBReset = function() FDB, fdbTried, fdbIndex = nil, false, nil end -- for the tests
+ns.IntelForeverDBReset = function() FDB, fdbTried, fdbIndex, fdbWrong = nil, false, nil, false end -- for the tests
 
 -- ForeverDB's drops (or skinning) for a mob, as { itemID, tenths of a %, ... } for ItemList.
 local function ForeverList(npc, key, n, minTenths, keep)
@@ -635,8 +654,8 @@ ns.Command("intel", function(rest)
                     .. "(foreverdb.net's quest helper has the same name). The data library is github.com/foreverfraddons/forever-db, "
                     .. "or forever-db on CurseForge; its notes start \"World of Warcraft: Forever database\"."):format(
                     tostring(a.title or "?"), tostring(a.notes or "no description"))
-            elseif a.loadable == false then
-                state = "installed, can't load: " .. tostring(a.reason) .. " (is it enabled in the AddOns list?)"
+            elseif a.loadable == false or fdbTried then
+                state = "|cffff6666installed, but not loaded|r: " .. WhyNotLoaded(a.reason)
             else
                 state = "installed, loads with the first briefing"
             end

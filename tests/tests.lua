@@ -2223,6 +2223,30 @@ do
   printed = {}; SlashCmdList.STEALTHUI("intel")
   ok(table.concat(printed, " "):find("Quest helper, dungeon run plans", 1, true) and table.concat(printed, " "):find("forever-db", 1, true),
     "/stealthui intel names what's installed and where the right one is")
+  -- the right library, but unticked in the AddOns list (the tick is kept by folder name, so it
+  -- carries over from the quest helper that used the same folder)
+  ns.IntelForeverDBReset(); ForeverDB = nil
+  C_AddOns.LoadAddOn = function() return false, "DISABLED" end
+  C_AddOns.GetAddOnInfo = function(name)
+    return name, "ForeverDB", "World of Warcraft: Forever database - item sources with drop chances", false, "DISABLED"
+  end
+  printed = {}
+  fire("PLAYER_TARGET_CHANGED")
+  local said = table.concat(printed, " ")
+  ok(not said:find("isn't the ForeverDB data library", 1, true) and said:find("AddOns list", 1, true),
+    "the right ForeverDB, unticked: the chat line says to tick it, not that it's the wrong addon")
+  printed = {}; SlashCmdList.STEALTHUI("intel")
+  said = table.concat(printed, " ")
+  ok(not said:find("That isn't the ForeverDB data library", 1, true) and said:find("unticked in the AddOns list", 1, true),
+    "/stealthui intel says it's unticked")
+  -- marked out of date
+  ns.IntelForeverDBReset()
+  C_AddOns.LoadAddOn = function() return false, "INTERFACE_VERSION" end
+  C_AddOns.GetAddOnInfo = function(name)
+    return name, "ForeverDB", "World of Warcraft: Forever database - item sources with drop chances", false, "INTERFACE_VERSION"
+  end
+  printed = {}; fire("PLAYER_TARGET_CHANGED"); SlashCmdList.STEALTHUI("intel")
+  ok(table.concat(printed, " "):find("Load out of date AddOns", 1, true), "out of date: says which box to tick")
   ForeverDB = nil; db.intel.foreverDB = false
   fire("PLAYER_TARGET_CHANGED")
   ok(not (f.body.text or ""):find("on Forever", 1, true) and loads == 1, "\"Use ForeverDB\" off: not loaded, classic numbers")
