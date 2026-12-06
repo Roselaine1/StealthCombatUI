@@ -26,7 +26,10 @@ Files starting with my_ stay on your computer: GitHub Desktop never uploads them
 Then type /stealthui stealthmusic file my_stealth.mp3 and fully restart the game.
 
 Your own alert (when something knocks you out of stealth): my_alert.ogg (the sound) and my_alertphase.ogg
-(alert music, played for 21 seconds). /stealthui stealthmusic shows the settings; testalert plays it.
+(alert music, played until the fight ends). /stealthui stealthmusic shows the settings; testalert plays it.
 
 AFK music: afk_<class>.ogg plays while that class's AFK screen is up (every class but warlock included).
 Your own my_afk_<class>.ogg or .mp3 takes its place.
+
+Codec calls (whispers): codec.ogg is the ring. Your own my_codec.ogg or .mp3 takes its place.
+/stealthui codec test makes a test call.

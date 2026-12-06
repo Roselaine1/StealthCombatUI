@@ -40,5 +40,6 @@ FarmTracker.lua
 PvPSounds.lua
 StealthMusic.lua
 AFK.lua
+Codec.lua
 Options.lua
 Modules.lua

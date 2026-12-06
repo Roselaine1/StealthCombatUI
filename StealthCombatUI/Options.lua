@@ -68,6 +68,11 @@ local OPTIONS = {
     { "stealthMusic.alertMusic", "Alert music", "Then your alert music (Sounds\\my_alertphase.ogg) until you drop combat, then the zone music." },
     { "stealthMusic.volume", "Volume of these sounds", "The stealth music, the alert and the AFK music. While one plays, the game's Music volume is set to this, and put back when it stops. Hear it with /stealthui stealthmusic test.",
         function() if ns.ApplyOurVolume then ns.ApplyOurVolume() end end, { 0.00, 1.00, 0.05 } },
+    { "codec.enabled", "Codec calls for whispers", "Whispers arrive as a codec call: left-click to reply, right-click to hang up, Shift-drag to move. Try it: /stealthui codec test" },
+    { "codec.sound", "Codec ring", "A ring when a call comes in (Sounds\\codec.ogg, or your own Sounds\\my_codec.ogg)." },
+    { "codec.replies", "Show your replies", "Your answers show on your side of the call while it's open." },
+    { "codec.bnet", "Battle.net whispers too", "Whispers from Battle.net friends come through as calls as well." },
+    { "codec.inCombat", "Calls during fights", "Off: calls wait until the fight is over, and a fight hangs up the call on screen. On: they come through at once." },
     { "pvpSounds.enabled", "PvP sounds", "Your own sound files (in the addon's Sounds folder) on honorable kills and PvP deaths." },
     { "pvpSounds.duels", "Duel sounds", "Winning a duel plays the kill sound; losing plays the death sound." },
 
@@ -136,11 +141,11 @@ local PATH_MODULE = {
     uiScale = "UIScale", portraitFX = "PortraitFX", hud = "HUD", interrupt = "Interrupt", cooldowns = "Cooldowns",
     spellFX = "SpellFX", kit = "ClassKit", buffs = "Buffs", sparkles = "Cursor", wisp = "Wisp", pvpSounds = "PvPSounds", stealthMusic = "StealthMusic", afkScreen = "AFKScreen",
     wardrobe = "Wardrobe", bags = "Bags", toasts = "Toasts", lure = "Lure", lockpick = "Lockpick", restock = "Restock",
-    warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns", questClean = "QuestClean", rareAlert = "RareAlert",
+    warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns", questClean = "QuestClean", rareAlert = "RareAlert", codec = "Codec",
 }
 local PATH_EXCEPTIONS = { ["hud.finisher"] = "Finisher", ["sparkles.npcs"] = "Wisp" }
 local SEGMENT_MODULE = { kit = "ClassKit", hud = "HUD", lure = "Lure", toasts = "Toasts", farm = "FarmTracker",
-    restock = "Restock", wardrobe = "Wardrobe", lockpick = "Lockpick", ledger = "Ledger", cooldowns = "Cooldowns" }
+    restock = "Restock", wardrobe = "Wardrobe", lockpick = "Lockpick", ledger = "Ledger", cooldowns = "Cooldowns", codec = "Codec" }
 
 function ns.OptionModule(path)
     if PATH_EXCEPTIONS[path] then return PATH_EXCEPTIONS[path] end

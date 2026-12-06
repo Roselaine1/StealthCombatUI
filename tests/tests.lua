@@ -1870,6 +1870,67 @@ do
   end
   PlaySoundFile, UnitAffectingCombat = oldPSF, oldCombat
 end
+-- codec calls for whispers
+do
+  local oldPSF = PlaySoundFile
+  local rang = {}
+  PlaySoundFile = function(path) table.insert(rang, path); return path:find("codec.ogg") ~= nil, 1 end
+  local function whisper(text, from) fire("CHAT_MSG_WHISPER", text, from, "", "", "", "", 0, 0, "", 0, 1, "Player-1-" .. from) end
+  local function hangUp(f) scripts[f].OnClick(f, "RightButton"); runTimers(); runTimers() end
+  ok(ns.moduleLoaded.Codec, "the codec module is on")
+  whisper("Meet me behind the inn.", "Vexa-Forever")
+  local f = SCUI_Codec
+  ok(f and f:IsShown(), "a whisper opens the codec window")
+  ok(f.sub.text == "Meet me behind the inn.", "their words")
+  ok(f.speaker.text == "VEXA", "their name, without the realm: " .. tostring(f.speaker.text))
+  ok(f.freq.text:match("^14[012]%.%d%d$"), "a frequency of their own: " .. tostring(f.freq.text))
+  ok(f.freq.text == ns.CodecFrequency("Vexa-Forever"), "the same frequency every time")
+  ok(table.concat(rang, " "):find("codec.ogg"), "the ring plays")
+  ok(f.left.alpha == 1 and f.right.alpha < 1, "their side is lit while they talk")
+  -- more from them: it plays next
+  whisper("Bring the poisons.", "Vexa-Forever")
+  local onUpdate = scripts[f].OnUpdate
+  onUpdate(f, 5); onUpdate(f, 5)
+  ok(f.sub.text == "Bring the poisons.", "their next message follows")
+  -- your reply shows on your side
+  fire("CHAT_MSG_WHISPER_INFORM", "On my way.", "Vexa-Forever")
+  onUpdate(f, 5); onUpdate(f, 5)
+  ok(f.sub.text == "On my way.", "your reply shows")
+  ok(f.right.alpha == 1 and f.left.alpha < 1, "on your side")
+  -- someone else calls meanwhile: they wait their turn
+  whisper("Got a minute?", "Doran-Forever")
+  ok(f.sub.text == "On my way.", "another caller waits")
+  onUpdate(f, 5); onUpdate(f, 20); runTimers(); runTimers()
+  ok(f:IsShown() and f.sub.text == "Got a minute?", "then their call comes through")
+  ok(f.freq.text == ns.CodecFrequency("Doran-Forever") and f.speaker.text == "DORAN", "with their own name and frequency")
+  hangUp(f)
+  ok(not f:IsShown(), "right-click hangs up")
+  -- a fight: the call waits
+  combat = true
+  whisper("You there?", "Vexa-Forever")
+  ok(not f:IsShown(), "in a fight: the call waits")
+  combat = false; fire("PLAYER_REGEN_ENABLED"); runTimers()
+  ok(f:IsShown() and f.sub.text == "You there?", "and comes through when the fight is over")
+  hangUp(f)
+  -- a protected (secret) message still shows, without errors
+  whisper(SECRET, "Vexa-Forever")
+  ok(f:IsShown() and rawequal(f.sub.text, SECRET), "a protected message still shows")
+  onUpdate(f, 10); onUpdate(f, 10); runTimers(); runTimers()
+  ok(not f:IsShown(), "and hangs up after a while")
+  -- switched off
+  db.codec.enabled = false
+  whisper("Hello?", "Vexa-Forever")
+  ok(not f:IsShown(), "switched off: no call")
+  db.codec.enabled = true
+  -- a test call
+  SlashCmdList.STEALTHUI("codec test")
+  ok(f:IsShown() and f.sub.text:find("test call"), "/stealthui codec test makes a call")
+  hangUp(f)
+  local found
+  for _, o in ipairs(ns.ModuleOptions("Codec")) do if o[1] == "codec.sound" then found = true end end
+  ok(found, "codec settings in the settings window")
+  PlaySoundFile = oldPSF
+end
 -- quest items: what they're for, and clearing out finished ones
 do
   local QI = { [9001] = "Murloc Fin", [9002] = "Sealed Letter", [9003] = "Dusty Idol", [9004] = "Worn Map", [9005] = "Old Badge",

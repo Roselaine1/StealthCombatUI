@@ -109,6 +109,13 @@ ns.DEFAULTS = {
     lockpick = {
         enabled = true,           -- one-click lockpicking window when a lockbox is in your bags
     },
+    codec = {
+        enabled  = true,          -- whispers arrive as a codec call (Codec.lua)
+        sound    = true,          -- the ring: Sounds\\codec.ogg, or your own my_codec.ogg
+        bnet     = true,          -- Battle.net whispers too
+        replies  = true,          -- your answers show on your side of the call
+        inCombat = false,         -- during a fight calls wait until it's over
+    },
     rareAlert = {
         enabled = true,           -- a pop-up, chat line and sound when a rare shows up
         sound   = true,
@@ -354,8 +361,9 @@ ns.SEGMENT_LABELS = {
     kit = "Class tools bar", hud = "Health / power HUD", lure = "Lure button", toasts = "Loot pop-ups",
     wardrobe = "Wardrobe window", lockpick = "Lockpicking window", ledger = "Shadow Ledger",
     farm = "Farming tracker", restock = "Restock list", cooldowns = "Cooldown strip", settings = "Settings window",
+    codec = "Codec window",
 }
-ns.SEGMENT_ORDER = { "cooldowns", "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger" }
+ns.SEGMENT_ORDER = { "cooldowns", "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger", "codec" }
 local MIN_SIZE, MAX_SIZE = 0.5, 2.0
 
 local function SegmentScale(key) return (ns.db and ns.db.scales[key]) or 1 end
@@ -460,6 +468,7 @@ ns.MODULE_INFO = {
     { key = "Wisp",        cat = "social",    label = "Wisps",               desc = "A floating wisp over people you often play with, and glints over friendly NPCs.", setting = "wisp.enabled" },
     { key = "AFKScreen",   cat = "social",    label = "AFK screen",          desc = "Go AFK and the interface fades: the camera circles your character, and a screen in your class's style shows your class's effect, a line in its voice and what your class keeps track of.", setting = "afkScreen.enabled" },
     { key = "StealthMusic", cat = "social",   label = "Stealth soundtrack",  desc = "Music while you're stealthed, in place of the zone music. It stops the moment you leave stealth. Use the included track or your own.", setting = "stealthMusic.enabled" },
+    { key = "Codec",       cat = "social",    label = "Codec calls",         desc = "Whispers arrive as a codec call: a ring, the caller's face and yours, their own frequency, and their words typed out. Left-click to reply. Calls wait until a fight is over.", setting = "codec.enabled" },
     { key = "Language",    cat = "social",    label = "Darnassian",          desc = "Night Elf characters speak Darnassian when they log in." },
 }
 local moduleInfo = {}
