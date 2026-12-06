@@ -342,13 +342,17 @@ ns.AFKClassMusic = ClassMusic
 local function StartMusic()
     if not ns.db.afkScreen.music then return end
     local file = ClassMusic()
-    if file then PlayMusic(FOLDER .. file); musicOn = true end
+    if file then
+        if ns.OurMusicVolume then ns.OurMusicVolume("afk", true) end
+        PlayMusic(FOLDER .. file); musicOn = true
+    end
 end
 
 local function StopMusicHere()
     if not musicOn then return end
     musicOn = false
     StopMusic()
+    if ns.OurMusicVolume then ns.OurMusicVolume("afk", false) end
     if ns.ResumeStealthMusic then ns.ResumeStealthMusic() end -- still stealthed? its music comes back
 end
 

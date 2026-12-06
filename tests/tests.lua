@@ -1808,15 +1808,60 @@ do
   stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
   ok(music == nil, "no file of yours and no included track: quiet, the zone music plays on")
   stealthNow = false; fire("UPDATE_STEALTH")
-  cvars.Sound_EnableMusic = "1"; cvars.Sound_EnableAllSound = "1"; cvars.Sound_MusicVolume = "0.5"
+  cvars.Sound_EnableMusic = "1"; cvars.Sound_EnableAllSound = "1"; cvars.Sound_MusicVolume = "0.5"; db.stealthMusic.volume = 0.5
   printed = {}; SlashCmdList.STEALTHUI("stealthmusic check")
   local said = table.concat(printed, "\n")
   ok(said:find("Stealth music check") and said:find("Music is on"), "/stealthui stealthmusic check reports each link: " .. said:sub(1, 80))
+  db.stealthMusic.volume = 0; printed = {}; SlashCmdList.STEALTHUI("stealthmusic check")
+  ok(table.concat(printed, " "):find("slider for these sounds is at 0"), "and spots the volume slider at 0")
+  db.stealthMusic.volume = nil
   cvars.Sound_MusicVolume = "0"; printed = {}; SlashCmdList.STEALTHUI("stealthmusic check")
-  ok(table.concat(printed, " "):find("volume is at 0"), "and spots the Music volume at 0")
+  ok(table.concat(printed, " "):find("volume is at 0"), "and, without a slider value, the Music volume at 0")
   cvars.Sound_MusicVolume = nil; cvars.Sound_EnableMusic = nil; cvars.Sound_EnableAllSound = nil
   db.stealthMusic.file = "stealth.ogg"; PlaySoundFile = oldPSF
   PlaySoundFile = oldPSFAll
+end
+-- one volume slider for the stealth music, the alert and the AFK music
+do
+  local oldPSF, oldCombat = PlaySoundFile, UnitAffectingCombat
+  PlaySoundFile = function(path) table.insert(played, path); return not path:find("my_"), 1 end
+  db.stealthMusic.file = "stealth.ogg"
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers(); runTimers()
+  SetCVar("Sound_MusicVolume", "0.8")
+  db.stealthMusic.volume = nil; fire("PLAYER_LOGIN"); runTimers()
+  ok(db.stealthMusic.volume == 0.8, "the slider starts at your Music volume")
+  db.stealthMusic.volume = 0.3
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  ok(tonumber(GetCVar("Sound_MusicVolume")) == 0.3, "stealth music plays at the slider's volume")
+  local found
+  for _, o in ipairs(ns.ModuleOptions("StealthMusic")) do if o[1] == "stealthMusic.volume" then found = o end end
+  ok(found and found[5], "a volume slider in the Stealth soundtrack settings")
+  if found then
+    ns.SetOption(found, 0.6)
+    ok(tonumber(GetCVar("Sound_MusicVolume")) == 0.6, "moving the slider changes it while it plays")
+  end
+  stealthNow = false; fire("UPDATE_STEALTH")
+  ok(GetCVar("Sound_MusicVolume") == "0.8", "out of stealth: your Music volume is back")
+  -- you change the game's Music volume yourself while it plays: yours stays
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  SetCVar("Sound_MusicVolume", "0.5")
+  stealthNow = false; fire("UPDATE_STEALTH")
+  ok(GetCVar("Sound_MusicVolume") == "0.5", "a change you made yourself meanwhile is kept")
+  -- the alert holds the volume until its music ends
+  PlaySoundFile = function(path) table.insert(played, path); return true, 1 end
+  db.stealthMusic.alert, db.stealthMusic.alertMusic = true, true
+  ns.StealthAlert()
+  ok(tonumber(GetCVar("Sound_MusicVolume")) == 0.6, "the alert plays at the slider's volume")
+  runTimers()
+  ok(GetCVar("Sound_MusicVolume") == "0.5", "and your volume is back once the alert music ends")
+  -- the AFK music too
+  if ns.OurMusicVolume then
+    ns.OurMusicVolume("afk", true)
+    ok(tonumber(GetCVar("Sound_MusicVolume")) == 0.6, "AFK music at the slider's volume")
+    fire("PLAYER_LOGOUT")
+    ok(GetCVar("Sound_MusicVolume") == "0.5", "a /reload while music plays leaves your volume as it was")
+  end
+  PlaySoundFile, UnitAffectingCombat = oldPSF, oldCombat
 end
 -- quest items: what they're for, and clearing out finished ones
 do

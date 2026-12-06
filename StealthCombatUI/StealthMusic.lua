@@ -10,9 +10,54 @@
 -- Use your own: put it in the addon's Sounds folder as my_stealth.ogg (or .mp3; files starting with
 -- my_ never get uploaded) and fully restart the game: it only finds new files at start-up. It's
 -- picked up by itself. Without a file, nothing plays and the zone music carries on.
--- The music plays at your Music volume, so Music needs to be on in the game's Sound settings.
+-- The music plays on the game's Music channel, so Music needs to be on in the game's Sound settings. How loud: the
+-- "Volume of these sounds" slider (see VOLUME below).
 
 local _, ns = ...
+
+-- === VOLUME ====================================================================
+-- The game has no volume per sound file. So while the stealth music, the alert or the AFK music
+-- plays, the game's Music volume is set to your slider (Options: "Volume of these sounds"), and put
+-- back the moment they stop. If you change the game's Music volume yourself meanwhile, yours stays.
+local volumeUsers = {}   -- [who] = true while that sound plays
+
+local function SetOurVolume()
+    local db = ns.db.stealthMusic
+    local want = tonumber(db.volume)
+    if not want or not (GetCVar and SetCVar) then return end
+    local now = GetCVar("Sound_MusicVolume")
+    if db.savedMusicVolume == nil or (db.setMusicVolume and tonumber(now) ~= tonumber(db.setMusicVolume)) then
+        db.savedMusicVolume = now -- yours, to put back afterwards
+    end
+    db.setMusicVolume = ("%.2f"):format(want)
+    SetCVar("Sound_MusicVolume", db.setMusicVolume)
+end
+
+local function PutVolumeBack()
+    local db = ns.db and ns.db.stealthMusic
+    if not db or db.savedMusicVolume == nil or not (GetCVar and SetCVar) then return end
+    local now = GetCVar("Sound_MusicVolume")
+    if db.setMusicVolume == nil or tonumber(now) == tonumber(db.setMusicVolume) then
+        SetCVar("Sound_MusicVolume", db.savedMusicVolume)
+    end
+    db.savedMusicVolume, db.setMusicVolume = nil, nil
+end
+
+-- who = "stealth", "alert" or "afk"; on = it's playing now.
+function ns.OurMusicVolume(who, on)
+    volumeUsers[who] = on and true or nil
+    if next(volumeUsers) then SetOurVolume() else PutVolumeBack() end
+end
+-- The slider moved: heard straight away if one of them is playing.
+function ns.ApplyOurVolume() if next(volumeUsers) then SetOurVolume() end end
+
+ns.On("PLAYER_LOGIN", function()
+    PutVolumeBack() -- the game closed while one was playing
+    local db = ns.db.stealthMusic
+    if db.volume == nil and GetCVar then db.volume = tonumber(GetCVar("Sound_MusicVolume")) or 1 end -- starts at your Music volume
+end)
+ns.On("PLAYER_LOGOUT", function() volumeUsers = {}; PutVolumeBack() end) -- /reload and logging out
+
 ns.Define("StealthMusic", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local FOLDER = "Interface\\AddOns\\StealthCombatUI\\Sounds\\"
@@ -26,6 +71,7 @@ local alerting = false
 local generation = 0       -- cancels a pending start when stealth changes again
 local ownActionAt, brokeAt = -100, nil
 local warnedMusicOff = false
+local alertToken = 0       -- which alert the volume is held for
 
 local function DB() return ns.db.stealthMusic end
 
@@ -54,7 +100,8 @@ local function SoundProblem()
     if not GetCVar then return nil end
     if GetCVar("Sound_EnableAllSound") == "0" then return "all sound is off in the game's Sound settings" end
     if GetCVar("Sound_EnableMusic") == "0" then return "Music is off in the game's Sound settings" end
-    if tonumber(GetCVar("Sound_MusicVolume") or "1") == 0 then return "the Music volume is at 0 in the game's Sound settings" end
+    if tonumber(DB().volume) == 0 then return "the volume slider for these sounds is at 0 (/stealthui options)" end
+    if not tonumber(DB().volume) and tonumber(GetCVar("Sound_MusicVolume") or "1") == 0 then return "the Music volume is at 0 in the game's Sound settings" end
     return nil
 end
 
@@ -74,6 +121,7 @@ local function Start()
         file = fallback
     end
     playing, alerting = true, false
+    ns.OurMusicVolume("stealth", true)
     PlayMusic(FOLDER .. file)
     if not warnedMusicOff then
         local problem = SoundProblem()
@@ -110,14 +158,22 @@ local function Stop()
     if not playing then return end
     playing = false
     StopMusic() -- the zone music comes back by itself
+    ns.OurMusicVolume("stealth", false)
 end
 
 -- Your alert: the sound, then (only if the sound file is there) the alert music for a while.
 local function Alert()
     local db = DB()
     if not db.alert or not db.alertFile or db.alertFile == "" then return end
-    local willPlay = PlaySoundFile(FOLDER .. db.alertFile, "Master")
-    if willPlay == false then return end -- no such file: stay quiet, leave the zone music alone
+    -- On the Music channel so the volume slider covers it; with Music off in the game, on Master.
+    local channel = GetCVar and GetCVar("Sound_EnableMusic") == "0" and "Master" or "Music"
+    local hold = (db.alertMusic and db.alertMusicFile and db.alertMusicFile ~= "") and (db.alertLength or 21) or 5
+    ns.OurMusicVolume("alert", true)
+    local willPlay = PlaySoundFile(FOLDER .. db.alertFile, channel)
+    if willPlay == false then ns.OurMusicVolume("alert", false) return end -- no such file: stay quiet, leave the zone music alone
+    alertToken = alertToken + 1
+    local token = alertToken
+    C_Timer.After(hold, function() if token == alertToken then ns.OurMusicVolume("alert", false) end end)
     if db.alertMusic and db.alertMusicFile and db.alertMusicFile ~= "" then
         alerting = true
         generation = generation + 1
