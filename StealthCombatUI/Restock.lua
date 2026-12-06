@@ -7,6 +7,12 @@
 --     restock"), so its auction house shopper buys it on your next visit. Without Artisan Ledger
 --     those are just shown as missing.
 --
+--   * Things you make yourself (rogue poisons and powders): if a vendor doesn't sell it, the
+--     materials for the missing amount are bought instead, counting what's already in your bags.
+--     "Keep 20 Instant Poison VI" with 4 in your bags buys what 16 crafts take. The recipes are
+--     read from your Poisons window, so open it once. You still make them yourself (Forever
+--     doesn't let addons craft); you're told how many.
+--
 -- Open the list: /stealthui restock. Add an item by dropping it on the list, Shift-clicking it
 -- while the list is open, or with the suggestions for your class.
 
@@ -41,6 +47,108 @@ local function Icon(itemID)
     return C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID) or "Interface\\Icons\\INV_Misc_QuestionMark"
 end
 
+-- === RECIPES (what you make yourself) =========================================
+-- Read from your Poisons window when it's open. Only that profession: Artisan Ledger looks
+-- after the others (and leaves poisons alone).
+
+local function Recipes() return ns.charDB.poisonRecipes end
+local function Recipe(itemID) return Recipes()[itemID] end
+ns.RestockRecipe = Recipe
+
+local function IsPoisonsOpen()
+    local T = C_TradeSkillUI
+    if T and T.GetBaseProfessionInfo then
+        local ok, info = pcall(T.GetBaseProfessionInfo)
+        if ok and type(info) == "table" then
+            if info.professionID == 40 then return true end
+            local name = info.professionName
+            if type(name) == "string" and not ns.IsSecret(name) and name:lower():find("poison") then return true end
+        end
+    end
+    if GetTradeSkillLine then
+        local name = GetTradeSkillLine()
+        if type(name) == "string" and not ns.IsSecret(name) and name:lower():find("poison") then return true end
+    end
+    return false
+end
+
+local function LearnRecipes()
+    if not (ns.charDB and IsPoisonsOpen()) then return end
+    local T, learned = C_TradeSkillUI, 0
+    if T and T.GetAllRecipeIDs and T.GetRecipeSchematic then
+        local ok, ids = pcall(T.GetAllRecipeIDs)
+        for _, recipeID in ipairs(ok and ids or {}) do
+            local ok2, sch = pcall(T.GetRecipeSchematic, recipeID, false)
+            if ok2 and type(sch) == "table" and sch.outputItemID then
+                local r = {}
+                for _, slot in ipairs(sch.reagentSlotSchematics or {}) do
+                    local basic = Enum and Enum.CraftingReagentType and Enum.CraftingReagentType.Basic
+                    local isBasic = (basic and slot.reagentType == basic) or (basic == nil) or slot.required
+                    if isBasic and slot.reagents and slot.reagents[1] and slot.reagents[1].itemID then
+                        table.insert(r, { slot.reagents[1].itemID, slot.quantityRequired or 1 })
+                    end
+                end
+                if #r > 0 then
+                    Recipes()[sch.outputItemID] = { made = math.max(1, sch.quantityMin or 1), r = r }
+                    learned = learned + 1
+                end
+            end
+        end
+    elseif GetNumTradeSkills and GetTradeSkillItemLink then -- the older profession window
+        for i = 1, GetNumTradeSkills() or 0 do
+            local _, kind = GetTradeSkillInfo(i)
+            local id = kind ~= "header" and ns.ItemIDFromLink(GetTradeSkillItemLink(i) or "")
+            if id then
+                local r = {}
+                for j = 1, GetTradeSkillNumReagents(i) or 0 do
+                    local _, _, count = GetTradeSkillReagentInfo(i, j)
+                    local rid = ns.ItemIDFromLink(GetTradeSkillReagentItemLink(i, j) or "")
+                    if rid and count then table.insert(r, { rid, count }) end
+                end
+                if #r > 0 then
+                    Recipes()[id] = { made = math.max(1, (GetTradeSkillNumMade and GetTradeSkillNumMade(i)) or 1), r = r }
+                    learned = learned + 1
+                end
+            end
+        end
+    end
+    return learned
+end
+ns.LearnPoisonRecipes = LearnRecipes
+
+local learnPending = false
+local function SoonLearn()
+    if learnPending then return end
+    learnPending = true
+    C_Timer.After(0.5, function() learnPending = false; LearnRecipes() end)
+end
+for _, ev in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_UPDATE", "NEW_RECIPE_LEARNED" }) do
+    ns.On(ev, SoonLearn)
+end
+
+-- What the list means at this vendor: { [itemID] = how many to have }, plus what to make.
+-- Something you make (a recipe is known) and this vendor doesn't sell turns into its materials.
+local function Wants(sold)
+    local wants, make = {}, {}
+    for itemID, keep in pairs(List()) do
+        local rec = Recipe(itemID)
+        local missing = keep - Have(itemID)
+        if rec and not (sold and sold[itemID]) then
+            if missing > 0 then
+                local crafts = math.ceil(missing / rec.made)
+                table.insert(make, { id = itemID, crafts = crafts, count = crafts * rec.made })
+                for _, part in ipairs(rec.r) do
+                    wants[part[1]] = (wants[part[1]] or List()[part[1]] or 0) + crafts * part[2]
+                end
+            end
+        else
+            wants[itemID] = math.max(wants[itemID] or 0, keep)
+        end
+    end
+    return wants, make
+end
+ns.RestockWants = Wants
+
 -- === ARTISAN LEDGER'S SHOPPING LIST ===========================================
 
 local function SoldByVendors(itemID)
@@ -54,7 +162,8 @@ local function SyncShopping()
     if not (al and al.SetShoppingItem and ns.charDB) then return end
     al.ClearShopping(SOURCE)
     for itemID, want in pairs(List()) do
-        if not SoldByVendors(itemID) then al.SetShoppingItem(SOURCE, itemID, want) end
+        -- things you make yourself are left out: their materials come from poison vendors
+        if not SoldByVendors(itemID) and not Recipe(itemID) then al.SetShoppingItem(SOURCE, itemID, want) end
     end
 end
 ns.SyncRestockShopping = SyncShopping
@@ -99,7 +208,8 @@ local function Restock(quiet)
     local sold = MerchantItems()
     local bought, cost = {}, 0
     local money = GetMoney()
-    for itemID, want in pairs(List()) do
+    local wants, make = Wants(sold)
+    for itemID, want in pairs(wants) do
         local s = sold[itemID]
         local missing = want - Have(itemID)
         if s and missing > 0 then
@@ -126,6 +236,11 @@ local function Restock(quiet)
     if #bought > 0 then
         BuyNext()
         if not quiet then ns.Print("Restocking: " .. table.concat(bought, ", ") .. " (" .. ns.Money(cost) .. ").") end
+    end
+    if #make > 0 and not quiet then
+        local list = {}
+        for _, m in ipairs(make) do table.insert(list, ("%dx %s"):format(m.count, Name(m.id))) end
+        ns.Print("To make in your Poisons window: " .. table.concat(list, ", ") .. ".")
     end
     SyncShopping() -- what this vendor sells now counts as a vendor item
 end
@@ -202,8 +317,20 @@ local function Row(i)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(self.itemID)
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(SoldByVendors(self.itemID) and "Bought at vendors that sell it."
-            or "Vendors you've visited don't sell it: it goes on Artisan Ledger's shopping list.", 0.6, 0.8, 1, true)
+        local rec = Recipe(self.itemID)
+        if rec then
+            local parts = {}
+            for _, part in ipairs(rec.r) do table.insert(parts, ("%dx %s"):format(part[2], Name(part[1]))) end
+            GameTooltip:AddLine(("You make it: %s%s."):format(table.concat(parts, ", "),
+                rec.made > 1 and (" (makes " .. rec.made .. ")") or ""), 0.6, 0.8, 1, true)
+            GameTooltip:AddLine("At a vendor, the materials for the missing amount are bought for you.", 0.6, 0.8, 1, true)
+        else
+            GameTooltip:AddLine(SoldByVendors(self.itemID) and "Bought at vendors that sell it."
+                or "Vendors you've visited don't sell it: it goes on Artisan Ledger's shopping list.", 0.6, 0.8, 1, true)
+            if ns.CLASS == "ROGUE" then
+                GameTooltip:AddLine("If you make it yourself, open your Poisons window once so its materials can be bought.", 0.6, 0.6, 0.6, true)
+            end
+        end
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -298,7 +425,7 @@ Refresh = function()
             local r = Row(i)
             r.itemID = id
             r.icon:SetTexture(Icon(id))
-            r.name:SetText(Name(id))
+            r.name:SetText(Name(id) .. (Recipe(id) and " |cff88ccff(make)|r" or ""))
             local have, want = Have(id), List()[id]
             r.have:SetText((have >= want and "|cff66ff66" or "|cffff6666") .. have .. "|r")
             if not r.box:HasFocus() then r.box:SetText(tostring(want)) end

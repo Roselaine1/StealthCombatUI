@@ -12,7 +12,7 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
 - **Class tools bar.** One-click buttons that only appear when there's something to do:
   - Mage: conjuring, mana gem, scroll deciphering
   - Warlock: healthstones and soulstones
-  - Rogue: poisons, with a menu on each weapon
+  - Rogue: poisons: one click puts your chosen poison on that weapon; Shift-click to choose another
   - Healers: resurrecting
   - Also pets, armors, auras, aspects and imbues
 - **Buff helper.** Buffs whoever is missing your buff, at the highest rank their level allows.
@@ -23,7 +23,7 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
 - **Wardrobe.** Swaps gear sets automatically (skinning, herbalism, mining, fishing, swimming, pickpocket, stealth, running, travel, Argent Dawn) and protects set pieces from being sold.
 - **Bags.** Sorts your bags, and B opens the reagent bag too.
 - **Auction house.** Scans prices, shows them in tooltips, and sells junk and repairs at vendors. With [Artisan Ledger](https://github.com/Roselaine1/ArtisanLedger) installed, Artisan Ledger is the only scanner and StealthCombatUI uses its prices (no double scanning).
-- **Restock.** A per-character list of anything to keep in your bags; vendors top it up when you open them, and whatever vendors don't sell goes on Artisan Ledger's shopping list (`/stealthui restock`).
+- **Restock.** A per-character list of anything to keep in your bags; vendors top it up when you open them, and whatever vendors don't sell goes on Artisan Ledger's shopping list (`/stealthui restock`). Poisons and powders you make yourself work too: keep 20 Instant Poison VI and a poison vendor sells you exactly the materials for the missing ones, then tells you how many to make. It learns the recipes from your Poisons window, so open that once.
 - **Farming tracker.** Any items, reputations (with cloth turn-in maths), gold and XP: per hour, goals and time left, with loot valued at Artisan Ledger's best price (`/stealthui farm`).
 - **Interrupt cue.** Your interrupt (Kick, Pummel, Counterspell...) glows blue on your bars while the target casts something you can stop (`/stealthui interrupt`).
 - **Cooldown strip.** Your big cooldowns in a row under your character, with a dark sweep while they recharge and a flash when they're ready (`/stealthui cooldowns`).

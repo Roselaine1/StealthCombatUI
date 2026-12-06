@@ -1021,7 +1021,8 @@ do
   ns.KitRefresh()
   local function job(key) for i = 1, 10 do local b = _G["SCUI_KitButton" .. i]; if b and b.shown and b.tool and b.tool.key == key then return b end end end
   local mh, oh = job("poisonmh"), job("poisonoh")
-  ok(mh and mh.icon.texture == 1016 and mh.attrs.macrotext == "", "main hand: the weapon's picture, casts nothing itself")
+  ok(mh and mh.icon.texture == 1016 and mh.attrs.macrotext == "/use item:8928\n/use 16", "main hand: the weapon's picture; one click puts the poison on")
+  ok(mh.attrs["shift-type1"] == "none" and mh.job.tip[3]:find("Click: put on"), "Shift-click casts nothing (it opens the choices); the tooltip says so")
   ok(mh.job.tip[1]:find("Dagger"), "hovering shows which weapon")
   ok(oh and oh.icon.texture == 1017 and oh.arrow.shown, "off hand too, with a menu arrow")
   ok(mh.alert:IsShown() and mh.alert.col and mh.alert.col[2] > 0.9 and mh.alert.col[1] < 0.5 and mh.alertPulse.playing,
@@ -1033,7 +1034,11 @@ do
   ns.KitRefresh(); mh = job("poisonmh")
   ok(#mh.job.menu == 3 and mh.job.menu[1].current and mh.job.menu[1].name:find("8928") or mh.job.menu[1].current, "menu: instant (current) first, then deadly and crippling")
   scripts[mh].PostClick(mh, "LeftButton", false)
-  ok(SCUI_KitMenu and SCUI_KitMenu.shown, "clicking the weapon opens the poison menu")
+  ok(not (SCUI_KitMenu and SCUI_KitMenu.shown), "a plain click doesn't open the menu: it just puts the poison on")
+  local oldShift = IsShiftKeyDown; IsShiftKeyDown = function() return true end
+  scripts[mh].PostClick(mh, "LeftButton", false)
+  IsShiftKeyDown = oldShift
+  ok(SCUI_KitMenu and SCUI_KitMenu.shown, "Shift-click opens the poison menu")
   local m1, m2 = SCUI_KitMenuButton1, SCUI_KitMenuButton2
   ok(m1.shown and m1.attrs.macrotext == "/use item:8928\n/use 16" and m1.ring.shown, "current poison first, glowing")
   ok(m2.attrs.macrotext == "/use item:20844\n/use 16" and not m2.ring.shown, "deadly next")
@@ -1042,11 +1047,19 @@ do
   ok(db.kit.poisonMH == "deadly" and not SCUI_KitMenu.shown, "picking deadly applies it, remembers it and closes the menu")
   runTimers(); ns.KitRefresh(); mh = job("poisonmh")
   ok(mh.corner.shown and mh.job.menu[1].macro == "/use item:20844\n/use 16", "deadly is now the choice (shown in the corner)")
+  ok(mh.attrs.macrotext == "/use item:20844\n/use 16", "and one click now puts deadly on")
+  IsShiftKeyDown = function() return true end
   scripts[mh].PostClick(mh, "LeftButton", false)
+  IsShiftKeyDown = oldShift
   fire("GLOBAL_MOUSE_DOWN", "LeftButton")
   ok(not SCUI_KitMenu.shown, "clicking elsewhere closes the menu")
   SlashCmdList.STEALTHUI("kit poison oh deadly")
   ok(db.kit.poisonOH == "deadly", "kit poison oh deadly still works")
+  -- your choice ran out: one click uses the first poison you do have
+  itemCounts[20844] = 0
+  ns.KitRefresh(); mh = job("poisonmh")
+  ok(mh.attrs.macrotext == "/use item:8928\n/use 16", "out of your choice: one click puts on the first poison you have")
+  itemCounts[20844] = 5
   lureLeftMs = 120000 -- two minutes left: the button is back to remind you, but no glow
   ns.KitRefresh(); mh = job("poisonmh")
   ok(mh and not mh.alert:IsShown() and not mh.alertPulse.playing, "poison running low: button shows, no glow")
@@ -1138,6 +1151,49 @@ do
   ok(ns.charDB.restock[17020] == 20, "drop an item on the window to add it")
   ns.ToggleRestock()
   ns.charDB.restock = {}
+
+  -- poisons you make: the recipe comes from the Poisons window, the materials are bought
+  local oldTS = C_TradeSkillUI
+  C_TradeSkillUI = {
+    GetBaseProfessionInfo = function() return { professionID = 40, professionName = "Poisons" } end,
+    GetAllRecipeIDs = function() return { 101, 102 } end,
+    GetRecipeSchematic = function(id)
+      if id == 101 then return { outputItemID = 8928, quantityMin = 1, reagentSlotSchematics = {
+        { required = true, quantityRequired = 4, reagents = { { itemID = 8924 } } },
+        { required = true, quantityRequired = 1, reagents = { { itemID = 8925 } } } } } end
+      return { outputItemID = 5530, quantityMin = 3, reagentSlotSchematics = {
+        { required = true, quantityRequired = 1, reagents = { { itemID = 5173 } } } } }
+    end,
+  }
+  fire("TRADE_SKILL_SHOW"); runTimers()
+  local rec = ns.RestockRecipe(8928)
+  ok(rec and rec.made == 1 and rec.r[1][1] == 8924 and rec.r[1][2] == 4 and rec.r[2][1] == 8925, "opening the Poisons window learns what Instant Poison VI takes")
+  ok(ns.RestockRecipe(5530) and ns.RestockRecipe(5530).made == 3, "and that one Blinding Powder craft makes 3")
+  -- Leatherworking (or anything else) open: not learned; Artisan Ledger looks after those
+  C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionID = 165, professionName = "Leatherworking" } end
+  C_TradeSkillUI.GetRecipeSchematic = function() return { outputItemID = 15564, quantityMin = 1, reagentSlotSchematics = { { required = true, quantityRequired = 1, reagents = { { itemID = 8170 } } } } } end
+  fire("TRADE_SKILL_LIST_UPDATE"); runTimers()
+  ok(not ns.RestockRecipe(15564), "other professions aren't read")
+  C_TradeSkillUI = oldTS
+  -- keep 20 Instant Poison VI, with 4 made, 10 Dust and 2 Vials in your bags
+  ns.charDB.restock = { [8928] = 20, [8925] = 5 }
+  itemCounts[8928] = 4; itemCounts[8924] = 10; itemCounts[8925] = 2
+  merchant = { { id = 8924, price = 50, stack = 1, avail = -1 }, { id = 8925, price = 20, stack = 1, avail = -1 } }
+  buys = {}; MerchantFrame.shown = true; printed = {}
+  fire("MERCHANT_SHOW"); for _ = 1, 8 do runTimers() end
+  local got = {}
+  for _, b in ipairs(buys) do got[merchant[b[1]].id] = (got[merchant[b[1]].id] or 0) + (b[2] or 1) end
+  ok(got[8924] == 54, "16 crafts take 64 Dust of Deterioration; 10 in your bags: buys 54 (" .. tostring(got[8924]) .. ")")
+  ok(got[8925] == 19, "and 16 Crystal Vials for them on top of the 5 you keep, minus the 2 you have: 19 (" .. tostring(got[8925]) .. ")")
+  local said = table.concat(printed, " ")
+  ok(said:find("To make in your Poisons window: 16x"), "tells you how many to make")
+  ok(not shop[key] or not shop[key][8928], "a poison you make never goes on Artisan Ledger's shopping list")
+  -- enough poison already: nothing bought
+  itemCounts[8928] = 20; itemCounts[8925] = 5; buys = {}; printed = {}
+  fire("MERCHANT_SHOW"); for _ = 1, 4 do runTimers() end
+  ok(#buys == 0 and not table.concat(printed, " "):find("To make"), "20 already made: nothing to buy or make")
+  MerchantFrame.shown = false; fire("MERCHANT_CLOSED")
+  ns.charDB.restock = {}; ns.charDB.poisonRecipes = {}
 
   -- farming tracker
   ns.ToggleFarm(true)

@@ -176,6 +176,7 @@ ns.CHAR_DEFAULTS = {
     lurePoint = { "CENTER", 0, -230 },
     kitPoint = { "CENTER", 0, -260 },
     restock = {},             -- [itemID] = how many to keep
+    poisonRecipes = {},       -- [made itemID] = { made = how many one craft makes, r = { { id, q }, ... } }, read from your Poisons window
     restockPoint = { "CENTER", 0, 80 },
     farm = { targets = {} },  -- what the farming tracker tracks, and its session
     farmPoint = { "TOPRIGHT", -240, -220 },

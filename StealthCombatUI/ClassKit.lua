@@ -196,9 +196,10 @@ function Kit.Recall(key) return ns.charDB.kitMemory[key] end
 -- === TOOLS ====================================================================
 -- A tool: { key, name, classes = { MAGE = true } or nil for everyone, check = function() }
 -- check() returns nil (nothing to do) or { icon, macro, badge, corner, tip = { lines... } }.
--- A tool with choices (poisons, armors, demons...) returns menu = { entries } instead of a
--- macro: clicking the button opens a small menu above it, and each entry is
--- { icon, macro, name, count, current, pick = function() remember it end, tip }.
+-- A tool with choices (poisons, armors, demons...) returns menu = { entries }: each entry is
+-- { icon, macro, name, count, current, pick = function() remember it end, tip }. With only a
+-- menu, clicking the button opens it. With a menu and a macro too (the poisons), one click does
+-- the macro and Shift-click opens the menu to choose something else.
 
 local tools = {}
 function Kit.Register(tool)
@@ -225,7 +226,7 @@ local function ShowTip(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine(self.tool.name, 1, 0.82, 0.2)
     for _, line in ipairs(t.tip or {}) do GameTooltip:AddLine(line, 0.9, 0.9, 0.9, true) end
-    if t.menu then GameTooltip:AddLine("Click: choose", 0.5, 0.8, 1) end
+    if t.menu and not t.macro then GameTooltip:AddLine("Click: choose", 0.5, 0.8, 1) end
     GameTooltip:AddLine("Right-click: not now (15 min)", 0.5, 0.5, 0.5)
     GameTooltip:Show()
 end
@@ -378,6 +379,7 @@ local function Build()
         b:RegisterForClicks("AnyUp", "AnyDown")
         b:SetAttribute("type", "macro")
         b:SetAttribute("type2", "none") -- right-click runs nothing; it snoozes (below)
+        b:SetAttribute("shift-type1", "none") -- Shift-click runs nothing; it opens the choices (below)
         b.icon = b:CreateTexture(nil, "ARTWORK")
         b.icon:SetAllPoints()
         b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -417,7 +419,7 @@ local function Build()
                 snoozed[self.tool.key] = GetTime() + SNOOZE
                 ns.Print(self.tool.name .. ": hidden for 15 minutes. (/stealthui kit wake brings it back)")
                 Kit.Refresh()
-            elseif mouse == "LeftButton" and self.job and self.job.menu then
+            elseif mouse == "LeftButton" and self.job and self.job.menu and (not self.job.macro or IsShiftKeyDown()) then
                 OpenMenu(self)
             elseif self.job and self.job.after then
                 self.job.after()
@@ -460,7 +462,7 @@ local function Refresh()
         if job then
             if menu and menu:IsShown() and menu.owner == b and (b.tool ~= job.tool) then HideMenu() end
             b.tool, b.job = job.tool, job
-            b:SetAttribute("macrotext", job.menu and "" or job.macro) -- a menu button casts nothing itself
+            b:SetAttribute("macrotext", job.macro or "") -- a menu-only button casts nothing itself
             b.icon:SetTexture(job.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
             b.badge:SetText(job.badge and tostring(job.badge) or "")
             b.corner:SetTexture(job.corner)

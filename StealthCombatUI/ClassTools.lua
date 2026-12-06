@@ -429,8 +429,9 @@ local POISON_NAMES = { instant = "Instant", deadly = "Deadly", crippling = "Crip
 
 local KIND_ORDER = { "instant", "deadly", "wound", "crippling", "mind" }
 
--- The weapon's own picture is the button (hover it to see which weapon); clicking it opens
--- the poisons you have in your bags, your current choice first with a green glow.
+-- The weapon's own picture is the button (hover it to see which weapon). One click puts your
+-- chosen poison on it (or, if you haven't chosen or have none of it left, the first poison you
+-- have). Shift-click opens the poisons in your bags to choose another; that choice is kept.
 local function PoisonTool(slot, hand)
     local prefKey = slot == 16 and "poisonMH" or "poisonOH"
     return function()
@@ -455,11 +456,13 @@ local function PoisonTool(slot, hand)
         end
         if #entries == 0 then return nil end
         local chosen = entries[1].current and entries[1] or nil
+        local quick = chosen or entries[1] -- what one click puts on
         return { icon = GetInventoryItemTexture("player", slot) or "Interface\\Icons\\INV_Sword_04",
-            corner = chosen and chosen.icon or nil, menu = entries,
+            corner = quick.icon, menu = entries, macro = quick.macro, after = quick.pick,
             alert = not has and { 0.25, 1, 0.3 } or nil, -- no poison at all: a green glow you'll notice
             tip = { link, has and ("Poison running out: " .. math.floor(left / 60) .. " min left.") or "No poison on it.",
-                    chosen and ("Your choice: " .. chosen.name) or nil } }
+                    "|cff66ff66Click: put on " .. quick.name .. "|r",
+                    "Shift-click: choose another poison" } }
     end
 end
 
