@@ -1,7 +1,9 @@
 -- StealthCombatUI — Quest items
 -- Every quest item in your bags gets its story in the tooltip: which quest it's for, who takes it
 -- and where (zone and coordinates), whether that's a repeatable turn-in, or which quest it starts.
--- That's learned as you play, for all your characters:
+-- Items for level 50+ quests are known from the start (QuestItemData.lua, from QuestieDB's Forever
+-- data: the quest, who takes it and where, whether it repeats), for your faction. More is learned
+-- as you play, for all your characters, and what's learned in the game wins where they differ:
 --   * a quest giver asks you for it (a turn-in, repeatable or not): the quest, the NPC, the place
 --   * you accept a quest whose objective is the item: the quest, and where you picked it up
 --   * it's for a quest in your log, or it starts a quest: read straight from the game
@@ -124,7 +126,29 @@ end
 ns.On("QUEST_TURNED_IN", function(_, questID) MarkDone(Plain(questID)) end)
 ns.On("QUEST_REMOVED", function(_, questID) C_Timer.After(0.5, function() if not InLog(questID) then MarkDone(Plain(questID)) end end) end)
 
--- An item seen in your bags under a name we learned: file it under its ID from now on.
+-- What the built-in data says about an item, for your faction: { [quest title] = info }.
+local function Builtin(id)
+    local entries = ns.QUEST_ITEM_DATA and ns.QUEST_ITEM_DATA[id]
+    if not entries then return nil end
+    local mine = (UnitFactionGroup and UnitFactionGroup("player")) == "Horde" and "H" or "A"
+    local out
+    for _, e in ipairs(entries) do
+        local title, npc, zone, x, y, repeatable, fac, questID = e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8]
+        if fac == "B" or fac == mine then
+            out = out or {}
+            -- the same quest from several NPCs: keep the first (the data lists the main one first)
+            if not out[title] then
+                out[title] = { npc = npc, zone = zone, x = x, y = y, questID = questID, turnin = true,
+                               repeatable = repeatable or nil, builtin = true }
+            end
+        end
+    end
+    return out
+end
+ns.QuestItemBuiltin = Builtin
+
+-- An item seen in your bags under a name we learned: file it under its ID from now on. The answer
+-- merges the built-in data with what's been learned (learned wins for the same quest).
 local function Resolve(id)
     local name = ItemName(id)
     local byName = name and KnownByName()[name]
@@ -132,7 +156,17 @@ local function Resolve(id)
         for title, info in pairs(byName) do Remember(Known(), id, title, info) end
         KnownByName()[name] = nil
     end
-    return Known()[id]
+    local learned, built = Known()[id], Builtin(id)
+    if not built then return learned end
+    local merged = {}
+    for title, info in pairs(built) do
+        local copy = {}
+        for k, v in pairs(info) do copy[k] = v end
+        copy.done = info.questID and not info.repeatable and ns.QuestDoneFlag and ns.QuestDoneFlag(info.questID) or false
+        merged[title] = copy
+    end
+    for title, info in pairs(learned or {}) do merged[title] = info end
+    return merged
 end
 
 -- === YOUR QUEST LOG RIGHT NOW ====================================================
@@ -197,6 +231,7 @@ local function QuestDone(questID)
     local Q = C_QuestLog
     return Q and Q.IsQuestFlaggedCompleted and Q.IsQuestFlaggedCompleted(questID) and true or false
 end
+ns.QuestDoneFlag = QuestDone
 
 -- === WHAT EACH QUEST ITEM IS FOR ==================================================
 
@@ -213,7 +248,7 @@ local function QuestItems()
             if id then
                 local _, _, _, _, icon, classID = Instant(id)
                 local q = C_Container.GetContainerItemQuestInfo and C_Container.GetContainerItemQuestInfo(bag, slot)
-                if classID == QUEST_CLASS or (q and (q.isQuestItem or q.questID)) or Known()[id] then
+                if classID == QUEST_CLASS or (q and (q.isQuestItem or q.questID)) or Known()[id] or (ns.QUEST_ITEM_DATA and ns.QUEST_ITEM_DATA[id]) then
                     if not found[id] then
                         local name = ItemName(id)
                         local it = { id = id, name = name or ("item " .. id), icon = icon, count = 0, known = Resolve(id) }
@@ -289,7 +324,7 @@ if TooltipDataProcessor and Enum and Enum.TooltipDataType then
             if not (ns.db.questClean.tooltips and data and data.id) or ns.IsSecret(data.id) then return end
             local id = data.id
             local _, _, _, _, _, classID = Instant(id)
-            if classID ~= QUEST_CLASS and not Known()[id] then return end
+            if classID ~= QUEST_CLASS and not Known()[id] and not (ns.QUEST_ITEM_DATA and ns.QUEST_ITEM_DATA[id]) then return end
             local it = { id = id, name = ItemName(id), known = Resolve(id) }
             local quests, ids = LogQuests()
             it.inLog = LogQuestFor(id, it.name, quests, ids)

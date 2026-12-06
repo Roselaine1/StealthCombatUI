@@ -33,6 +33,7 @@ Warnings.lua
 Merchant.lua
 Restock.lua
 TurnIns.lua
+QuestItemData.lua
 QuestClean.lua
 RareAlert.lua
 FarmTracker.lua

@@ -1902,6 +1902,26 @@ do
   ns.charDB.questKeep[9005] = true
   ok(#ns.QuestLeftovers() == 0, "an item you marked always keep isn't offered")
   ns.charDB.questKeep = {}
+  -- the built-in data: the real Minion's Scourgestone (12840), for an Alliance character
+  QI[12840] = "Minion's Scourgestone"
+  bags[9] = nil
+  C_Container.GetContainerNumSlots = function(bag) return bag == 0 and 9 or 0 end
+  bags[9] = { itemID = 12840, stackCount = 12 }
+  local real
+  for _, it in ipairs(ns.QuestItems()) do if it.id == 12840 then real = it end end
+  ok(real and real.state == "turnin", "a real 50+ turn-in item is known from the start (Minion's Scourgestone)")
+  local all = table.concat(ns.QuestItemLines(real), " | ")
+  ok(all:find("repeatable turn%-in") and all:find("Plaguelands"), "with its turn-in NPC and zone: " .. all:sub(1, 120))
+  ok(not all:find("Garush"), "only your faction's version (no Horde officer for an Alliance character)")
+  local oldFaction = UnitFactionGroup
+  UnitFactionGroup = function() return "Horde" end
+  for _, it in ipairs(ns.QuestItems()) do if it.id == 12840 then real = it end end
+  ok(table.concat(ns.QuestItemLines(real), " "):find("Garush"), "and the Horde one for a Horde character")
+  UnitFactionGroup = oldFaction
+  left = {}
+  for _, it in ipairs(ns.QuestLeftovers()) do left[it.id] = true end
+  ok(not left[12840], "a repeatable turn-in from the built-in data is never offered")
+  bags[9] = nil; C_Container.GetContainerNumSlots = function(bag) return bag == 0 and 8 or 0 end
   printed = {}; SlashCmdList.STEALTHUI("questitems")
   local said = table.concat(printed, "\n")
   ok(said:find("quest items in your bags") and said:find("Summoning Shard") and said:find("not known yet"), "/stealthui questitems lists them all, unknown ones included")
