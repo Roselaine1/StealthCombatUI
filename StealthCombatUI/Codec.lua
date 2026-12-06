@@ -18,6 +18,10 @@
 -- Faces: someone nearby or in your group shows their real face. Anyone else shows their race
 -- (the game tells the addon each caller's race and sex) as a black silhouette, or in full colour
 -- with "Silhouettes for faraway callers" off. Whoever is speaking moves as they talk.
+-- Voices: their words are read aloud with the game's own text-to-speech (Windows voices; install
+-- more in Windows to get better ones). Men in a measured, deep, commanding tone; women brisk and
+-- confident; each race shifts the pitch and pace (a tauren deep and slow, a gnome high and quick).
+-- /stealthui codec voices lists the voices you have; /stealthui codec voice male|female <number>.
 -- Font: Orbitron (SIL Open Font License, Fonts\OFL.txt).
 
 local _, ns = ...
@@ -156,6 +160,89 @@ local function HoldFor(text)
 end
 
 local function Ease(p) return 1 - (1 - p) * (1 - p) end
+
+-- === VOICES ===================================================================
+-- The game's text-to-speech: Windows voices, with SAPI tags for the pitch.
+
+-- How each kind of caller sounds: rate (-10 slow .. 10 fast) and pitch (-10 deep .. 10 high).
+local BASE = { male = { rate = -1, pitch = -4 },   -- measured, deep, commanding
+               female = { rate = 1, pitch = 0 } }  -- brisk, confident
+local RACE_VOICE = {
+    Human    = { 0, 0 },   Dwarf  = { -1, -2 }, NightElf = { -1, -1 }, Gnome  = { 2, 6 },
+    Draenei  = { -1, -1 }, Worgen = { -1, -3 }, Orc      = { -1, -3 }, Scourge = { 0, -2 },
+    Tauren   = { -2, -4 }, Troll  = { 0, -1 },  BloodElf = { 0, 1 },   Goblin = { 2, 4 },
+}
+ns.CODEC_VOICE = { BASE = BASE, RACE = RACE_VOICE }
+
+local MALE = { "david", "mark", "guy", "davis", "christopher", "eric", "andrew", "brian", "roger", "steffan",
+    "george", "james", "ryan", "william", "thomas", "liam", "tony", "jason", "richard", "paul", "sean", "male" }
+local FEMALE = { "zira", "hazel", "susan", "jenny", "aria", "ava", "emma", "michelle", "sonia", "libby",
+    "natasha", "clara", "catherine", "linda", "heera", "eva", "jane", "nancy", "sara", "female" }
+
+local function Voices()
+    if not (C_VoiceChat and C_VoiceChat.GetTtsVoices) then return {} end
+    local ok, list = pcall(C_VoiceChat.GetTtsVoices)
+    return ok and type(list) == "table" and list or {}
+end
+
+local function Matches(name, words)
+    name = " " .. (name or ""):lower() .. " "
+    for _, w in ipairs(words) do if name:find("%f[%a]" .. w .. "%f[%A]") then return true end end
+    return false
+end
+
+-- The voice for "male" or "female": the one you picked, otherwise the first that sounds right (English first).
+local function VoiceFor(kind)
+    local list = Voices()
+    local picked = DB()[kind == "female" and "voiceFemale" or "voiceMale"]
+    for _, v in ipairs(list) do if picked and v.name == picked then return v.voiceID end end
+    local words = kind == "female" and FEMALE or MALE
+    local best
+    for _, v in ipairs(list) do
+        if Matches(v.name, words) then
+            if (v.name or ""):lower():find("english") then return v.voiceID end
+            best = best or v.voiceID
+        end
+    end
+    return best or (list[1] and list[1].voiceID)
+end
+
+local function Clean(text) -- item links read as their names; no colour codes, icons or raid marks
+    text = text:gsub("|H.-|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("{.-}", "")
+    return text
+end
+local function Escape(t) return (t:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")) end
+local function Clamp(v) return math.max(-10, math.min(10, v)) end
+
+-- Reads a caller's words aloud. Returns about how long it takes, in seconds.
+local function Speak(text, who)
+    local db = DB()
+    if not (db.voice and C_VoiceChat and C_VoiceChat.SpeakText) then return nil end
+    text = Plain(text)
+    if not text then return nil end
+    text = Clean(text)
+    if not text:find("%w") then return nil end
+    local kind = who.sex == 3 and "female" or "male"
+    local voice = VoiceFor(kind)
+    if not voice then return nil end
+    local base, race = BASE[kind], RACE_VOICE[who.race or ""] or { 0, 0 }
+    local rate = Clamp(base.rate + race[1] + (db.voiceRate or 0))
+    local pitch = Clamp(base.pitch + race[2])
+    local said = ('<pitch absmiddle="%d">%s</pitch>'):format(pitch, Escape(text))
+    local volume = math.floor((db.voiceVolume or 1) * 100 + 0.5)
+    local ok = pcall(C_VoiceChat.SpeakText, voice, said, rate, volume, false)
+    if not ok then -- before Midnight's change: (voiceID, text, destination, rate, volume)
+        local dest = Enum and Enum.VoiceTtsDestination and Enum.VoiceTtsDestination.LocalPlayback or 1
+        ok = pcall(C_VoiceChat.SpeakText, voice, said, dest, rate, volume)
+    end
+    if not ok then return nil end
+    return #text / (14 * 1.07 ^ rate) + 0.4 -- about 14 letters a second at normal speed
+end
+ns.CodecSpeak = Speak
+
+local function StopSpeaking()
+    if C_VoiceChat and C_VoiceChat.StopSpeakingText then pcall(C_VoiceChat.StopSpeakingText) end
+end
 
 -- Plays the first of these files that's there.
 local function PlayFirst(names)
@@ -544,8 +631,24 @@ end
 local function StartTyping()
     local f = codec
     f.typing = true
-    local mine = current.lines[current.idx].side == "right"
+    local line = current.lines[current.idx]
+    local mine = line.side == "right"
     Talking(f.left, not mine); Talking(f.right, mine)
+    f.speechEnd = nil
+    if not mine then
+        local secs = Speak(line.text, current)
+        if secs then f.speechEnd = GetTime() + secs end
+    end
+end
+
+local function StillSpeaking(f) return f.speechEnd and GetTime() < f.speechEnd end
+
+local function MeterJump(f, elapsed)
+    f.meterClock = (f.meterClock or 0) + elapsed
+    if f.meterClock > 0.08 then
+        f.meterClock = 0
+        Meter(f, (f.level or 0) * 0.35 + (0.25 + math.random() * 0.75) * 0.65) -- jumps with the "voice"
+    end
 end
 
 local function ShowLine()
@@ -557,20 +660,21 @@ local function Talk(f, elapsed)
     if f.typing then
         f.progress = f.progress + elapsed * CHARS_PER_SEC
         if f.sub.SetAlphaGradient then f.sub:SetAlphaGradient(math.floor(f.progress), FADE) end
-        f.meterClock = f.meterClock + elapsed
-        if f.meterClock > 0.08 then
-            f.meterClock = 0
-            Meter(f, (f.level or 0) * 0.35 + (0.25 + math.random() * 0.75) * 0.65) -- jumps with the "voice"
-        end
+        MeterJump(f, elapsed)
         if f.progress >= f.textLen + FADE then
             f.typing = false
             if f.sub.SetAlphaGradient then f.sub:SetAlphaGradient(1024, FADE) end
-            Meter(f, 0)
-            Talking(f.left, false); Talking(f.right, false)
+            if not StillSpeaking(f) then Meter(f, 0); Talking(f.left, false); Talking(f.right, false) end
             f.holdLeft = HoldFor(current.lines[current.idx].text)
             if current.idx < #current.lines then f.holdLeft = math.min(f.holdLeft, NEXT_GAP) end
+            if f.speechEnd then f.holdLeft = math.max(f.holdLeft, f.speechEnd - GetTime() + 0.3) end -- let them finish
         end
         return
+    end
+    -- the words are all there; the voice may still be going
+    if f.speechEnd then
+        if StillSpeaking(f) then MeterJump(f, elapsed)
+        else f.speechEnd = nil; Meter(f, 0); Talking(f.left, false); Talking(f.right, false) end
     end
     if f:IsMouseOver() then return end -- reading it: it waits
     f.holdLeft = (f.holdLeft or 0) - elapsed
@@ -632,7 +736,7 @@ local function Open(call)
     call.shortName = ShortName(call)
     local guid = call.bnet and BNetGUID(call.bnetID) or call.guid
     local class, race, sex = WhoIs(guid)
-    call.class = class
+    call.class, call.race, call.sex = class, race, sex
     f.freq:SetText(Frequency(call.bnet and call.bnetID or call.sender))
     f.closing = false
     Reset(f)
@@ -660,7 +764,8 @@ function Close(now)
     if not codec then return end
     local wasOpen = current and codec.step ~= "ring"
     current = nil
-    codec.typing = false
+    codec.typing, codec.speechEnd = false, nil
+    if wasOpen then StopSpeaking() end
     if now or not codec:IsShown() then
         codec.closing = false
         codec:Hide()
@@ -692,7 +797,10 @@ end
 -- Another line for the call on screen (theirs or your reply).
 local function AddLine(text, side)
     table.insert(current.lines, { text = text, side = side })
-    if codec.step == "talk" and not codec.typing then codec.holdLeft = math.min(codec.holdLeft or 0, NEXT_GAP) end
+    if codec.step == "talk" and not codec.typing then
+        codec.holdLeft = math.min(codec.holdLeft or 0, NEXT_GAP)
+        if codec.speechEnd then codec.holdLeft = math.max(codec.holdLeft, codec.speechEnd - GetTime() + 0.3) end
+    end
 end
 
 -- Spam blockers and other chat filters get their say first.
@@ -767,6 +875,21 @@ ns.Command("codec", function(rest)
     elseif cmd == "sound" then
         db.sound = not db.sound
         ns.Print("Codec sounds: " .. ns.OnOff(db.sound) .. ".")
+    elseif cmd == "voices" then
+        local list = Voices()
+        if #list == 0 then ns.Print("Codec: no text-to-speech voices found (add them in Windows: Settings, Time & language, Speech).") return end
+        ns.Print(("Codec voices (men: %s, women: %s):"):format(tostring(VoiceFor("male")), tostring(VoiceFor("female"))))
+        for _, v in ipairs(list) do print(("  %d. %s"):format(v.voiceID, v.name or "?")) end
+        print("  |cffffd100/stealthui codec voice male <number>|r or |cffffd100female <number>|r picks one.")
+    elseif cmd == "voice" then
+        local kind, num = (rest or ""):lower():match("^%S+%s+(%a+)%s*(%d*)")
+        if kind ~= "male" and kind ~= "female" then ns.Print("Use: /stealthui codec voice male|female <number> (see /stealthui codec voices).") return end
+        local key = kind == "female" and "voiceFemale" or "voiceMale"
+        if num == "" then db[key] = nil; ns.Print(("Codec: %s voice picked by itself again."):format(kind)) return end
+        for _, v in ipairs(Voices()) do
+            if v.voiceID == tonumber(num) then db[key] = v.name; ns.Print(("Codec: %s voice is now %s."):format(kind, v.name)) return end
+        end
+        ns.Print("Codec: no voice with that number (see /stealthui codec voices).")
     elseif cmd == "answer" then
         db.autoAnswer = not db.autoAnswer
         ns.Print("Calls answer by themselves: " .. ns.OnOff(db.autoAnswer) .. (db.autoAnswer and "." or " (click the CALL sign)."))
@@ -780,6 +903,7 @@ ns.Command("codec", function(rest)
         print("  |cffffd100/stealthui codec test|r — a test call (from your target if it's a player)")
         print("  |cffffd100/stealthui codec sound|r — sounds on or off (your own: Sounds\\my_codec, my_codec_open, my_codec_close)")
         print("  |cffffd100/stealthui codec answer|r — calls answer by themselves, or wait for your click")
+        print("  |cffffd100/stealthui codec voices|r — the voices that read callers' words aloud, and picking them")
         print("  |cffffd100/stealthui codec reset|r — put the window back in its place")
     end
 end, "whispers arrive as a codec call", 6)

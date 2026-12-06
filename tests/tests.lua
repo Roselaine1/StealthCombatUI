@@ -1942,6 +1942,42 @@ do
   ok(f.left.race:IsShown() and not f.left.shadow:IsShown(), "silhouettes off: their race in full colour")
   hangUp(f)
   db.codec.silhouette = true
+  -- their words read aloud: voice by sex, pitch and pace by race
+  local spoken = {}
+  C_VoiceChat = {
+    GetTtsVoices = function() return { { voiceID = 0, name = "Microsoft David - English (United States)" }, { voiceID = 1, name = "Microsoft Zira - English (United States)" } } end,
+    SpeakText = function(id, text, rate, volume, overlap) table.insert(spoken, { id = id, text = text, rate = rate, volume = volume }) end,
+    StopSpeakingText = function() spoken.stopped = true end,
+  }
+  whisper("Meet me at the <Bank> & bring gold.", "Lyra-Forever")
+  onUpdate(f, 3.1)
+  local said = spoken[1] or {}
+  ok(said.id == 1, "a woman's words in a woman's voice")
+  local V = ns.CODEC_VOICE
+  ok(said.text == ('<pitch absmiddle="%d">Meet me at the &lt;Bank&gt; &amp; bring gold.</pitch>'):format(V.BASE.female.pitch + V.RACE.NightElf[2]),
+    "pitched for a night elf, and safe to read: " .. tostring(said.text))
+  ok(said.rate == V.BASE.female.rate + V.RACE.NightElf[1] and said.volume == 100, "at a night elf's pace")
+  onUpdate(f, 5)
+  ok(f.left.talking == true, "still talking while the voice reads (after the words have typed out)")
+  clock = clock + 10; onUpdate(f, 0.1)
+  ok(f.left.talking == false, "and stops when it's done")
+  clock = clock - 10
+  hangUp(f)
+  GetPlayerInfoByGUID = function(guid) if guid == "Player-1-Brom-Forever" then return "Warrior", "WARRIOR", "Tauren", "Tauren", 2, "Brom", "Forever" end end
+  spoken = {}
+  whisper("Moo.", "Brom-Forever")
+  onUpdate(f, 3.1)
+  said = spoken[1] or {}
+  ok(said.id == 0 and said.text:find('absmiddle="' .. (V.BASE.male.pitch + V.RACE.Tauren[2]) .. '"', 1, true) and said.rate == V.BASE.male.rate + V.RACE.Tauren[1],
+    "a tauren man: a man's voice, deeper and slower")
+  hangUp(f)
+  ok(spoken.stopped, "hanging up stops the voice")
+  db.codec.voice = false; spoken = {}
+  whisper("Quiet.", "Brom-Forever"); onUpdate(f, 3.1)
+  ok(#spoken == 0, "reading aloud switched off: silent")
+  hangUp(f)
+  db.codec.voice = true
+  C_VoiceChat = nil
   GetPlayerInfoByGUID = oldInfo
   -- answering by hand
   db.codec.autoAnswer = false

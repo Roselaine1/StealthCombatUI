@@ -71,6 +71,8 @@ local OPTIONS = {
     { "codec.enabled", "Codec calls for whispers", "Whispers arrive as a codec call: left-click to reply, right-click to hang up, Shift-drag to move. Try it: /stealthui codec test" },
     { "codec.sound", "Codec sounds", "The ring when a call comes in (Sounds\\codec.ogg, or your own my_codec.ogg), and your own my_codec_open.ogg when it opens and my_codec_close.ogg when you hang up." },
     { "codec.silhouette", "Silhouettes for faraway callers", "Someone nearby or in your group shows their real face. Anyone else shows their race and sex as a black silhouette that talks; turn this off to see their race in full colour." },
+    { "codec.voice", "Read their words aloud", "The game's text-to-speech reads each call: men deep and measured, women brisk and confident, each race in its own pitch and pace. /stealthui codec voices to pick the voices. If the game's own Text to Speech also reads whispers, turn that off so you don't hear it twice." },
+    { "codec.voiceVolume", "Voice volume", "How loud callers' words are read.", nil, { 0.00, 1.00, 0.05 } },
     { "codec.autoAnswer", "Answer calls by themselves", "On: the CALL sign blinks, then the codec opens. Off: it waits for you to click the CALL sign (right-click declines)." },
     { "codec.replies", "Show your replies", "Your answers show on your side of the call while it's open." },
     { "codec.bnet", "Battle.net whispers too", "Whispers from Battle.net friends come through as calls as well." },
