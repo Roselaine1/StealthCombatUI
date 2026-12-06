@@ -1954,9 +1954,10 @@ do
   local said = spoken[1] or {}
   ok(said.id == 1, "a woman's words in a woman's voice")
   local V = ns.CODEC_VOICE
-  ok(said.text == ('<pitch absmiddle="%d">Meet me at the &lt;Bank&gt; &amp; bring gold.</pitch>'):format(V.BASE.female.pitch + V.RACE.NightElf[2]),
-    "pitched for a night elf, and safe to read: " .. tostring(said.text))
-  ok(said.rate == V.BASE.female.rate + V.RACE.NightElf[1] and said.volume == 100, "at a night elf's pace")
+  local lp, lr = ns.CodecPersonal("Lyra-Forever")
+  ok(said.text == ('<pitch absmiddle="%d">Meet me at the &lt;Bank&gt; &amp; bring gold.</pitch>'):format(V.BASE.female.pitch + V.RACE.NightElf[2] + lp),
+    "pitched for a night elf (and for Lyra herself), and safe to read: " .. tostring(said.text))
+  ok(said.rate == V.BASE.female.rate + V.RACE.NightElf[1] + lr and said.volume == 100, "at a night elf's pace (and hers)")
   onUpdate(f, 5)
   ok(f.left.talking == true, "still talking while the voice reads (after the words have typed out)")
   clock = clock + 10; onUpdate(f, 0.1)
@@ -1968,10 +1969,31 @@ do
   whisper("Moo.", "Brom-Forever")
   onUpdate(f, 3.1)
   said = spoken[1] or {}
-  ok(said.id == 0 and said.text:find('absmiddle="' .. (V.BASE.male.pitch + V.RACE.Tauren[2]) .. '"', 1, true) and said.rate == V.BASE.male.rate + V.RACE.Tauren[1],
-    "a tauren man: a man's voice, deeper and slower")
+  local bp, br = ns.CodecPersonal("Brom-Forever")
+  ok(said.id == 0 and said.text:find('absmiddle="' .. math.max(-10, V.BASE.male.pitch + V.RACE.Tauren[2] + bp) .. '"', 1, true)
+    and said.rate == V.BASE.male.rate + V.RACE.Tauren[1] + br, "a tauren man: a man's voice, deeper and slower")
   hangUp(f)
   ok(spoken.stopped, "hanging up stops the voice")
+  -- everyone sounds different: more voices to share out, and each person's own pitch and pace
+  C_VoiceChat.GetTtsVoices = function() return { { voiceID = 0, name = "Microsoft David - English (United States)" },
+    { voiceID = 1, name = "Microsoft Zira - English (United States)" }, { voiceID = 2, name = "Microsoft Mark - English (United States)" },
+    { voiceID = 3, name = "Microsoft Guy Online (Natural) - English (United States)" } } end
+  local sounds, again = {}, nil
+  GetPlayerInfoByGUID = function() return "Warrior", "WARRIOR", "Human", "Human", 2 end
+  for _, who in ipairs({ "Aldo-Forever", "Bren-Forever", "Cade-Forever", "Dorn-Forever", "Evan-Forever", "Finn-Forever", "Aldo-Forever" }) do
+    spoken = {}
+    whisper("Hello there.", who); onUpdate(f, 3.1)
+    local s1 = spoken[1] or {}
+    local key = tostring(s1.id) .. "/" .. tostring(s1.rate) .. "/" .. tostring(s1.text and s1.text:match('absmiddle="(%-?%d+)"'))
+    if who == "Aldo-Forever" and sounds[key] then again = true end
+    sounds[key] = true
+    ok(s1.id == 0 or s1.id == 2 or s1.id == 3, who .. " speaks in one of the men's voices")
+    hangUp(f)
+  end
+  local distinct = 0
+  for _ in pairs(sounds) do distinct = distinct + 1 end
+  ok(distinct >= 4, "six men, at least four different-sounding voices (" .. distinct .. ")")
+  ok(again, "the same person sounds the same the next time")
   db.codec.voice = false; spoken = {}
   whisper("Quiet.", "Brom-Forever"); onUpdate(f, 3.1)
   ok(#spoken == 0, "reading aloud switched off: silent")

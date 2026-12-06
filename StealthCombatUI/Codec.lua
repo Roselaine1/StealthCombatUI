@@ -19,8 +19,9 @@
 -- (the game tells the addon each caller's race and sex) as a black silhouette, or in full colour
 -- with "Silhouettes for faraway callers" off. Whoever is speaking moves as they talk.
 -- Voices: their words are read aloud with the game's own text-to-speech (Windows voices; install
--- more in Windows to get better ones). Men in a measured, deep, commanding tone; women brisk and
--- confident; each race shifts the pitch and pace (a tauren deep and slow, a gnome high and quick).
+-- more in Windows for more variety). Men in a measured, deep, commanding tone; women brisk and
+-- confident; each race shifts the pitch and pace (a tauren deep and slow, a gnome high and quick),
+-- and each person gets their own voice and their own touch of pitch and pace, always the same.
 -- /stealthui codec voices lists the voices you have; /stealthui codec voice male|female <number>.
 -- Font: Orbitron (SIL Open Font License, Fonts\OFL.txt).
 
@@ -191,20 +192,43 @@ local function Matches(name, words)
     return false
 end
 
--- The voice for "male" or "female": the one you picked, otherwise the first that sounds right (English first).
-local function VoiceFor(kind)
+-- The voices for "male" or "female": the one you picked, otherwise all that sound right (English
+-- ones, if you have any), otherwise every voice you have.
+local function VoicesFor(kind)
     local list = Voices()
     local picked = DB()[kind == "female" and "voiceFemale" or "voiceMale"]
-    for _, v in ipairs(list) do if picked and v.name == picked then return v.voiceID end end
+    for _, v in ipairs(list) do if picked and v.name == picked then return { v.voiceID } end end
     local words = kind == "female" and FEMALE or MALE
-    local best
+    local english, any = {}, {}
     for _, v in ipairs(list) do
         if Matches(v.name, words) then
-            if (v.name or ""):lower():find("english") then return v.voiceID end
-            best = best or v.voiceID
+            table.insert(any, v.voiceID)
+            if (v.name or ""):lower():find("english") then table.insert(english, v.voiceID) end
         end
     end
-    return best or (list[1] and list[1].voiceID)
+    if #english > 0 then return english end
+    if #any > 0 then return any end
+    local all = {}
+    for _, v in ipairs(list) do table.insert(all, v.voiceID) end
+    return all
+end
+
+-- Everyone sounds like themselves: a number from their name picks their voice and nudges its
+-- pitch (-3 .. 3) and pace (-2 .. 2), on top of their race. Always the same for the same person.
+local function Personal(key)
+    key = Plain(key)
+    if not key or key == "" then return 0, 0, 0 end
+    key = tostring(key):lower()
+    local h = 5381
+    for i = 1, #key do h = (h * 33 + key:byte(i)) % 2147483647 end
+    return (h % 7) - 3, (math.floor(h / 7) % 5) - 2, math.floor(h / 35)
+end
+ns.CodecPersonal = Personal
+
+local function VoiceFor(kind, pick)
+    local list = VoicesFor(kind)
+    if #list == 0 then return nil end
+    return list[(pick or 0) % #list + 1]
 end
 
 local function Clean(text) -- item links read as their names; no colour codes, icons or raid marks
@@ -223,11 +247,12 @@ local function Speak(text, who)
     text = Clean(text)
     if not text:find("%w") then return nil end
     local kind = who.sex == 3 and "female" or "male"
-    local voice = VoiceFor(kind)
+    local myPitch, myRate, pick = Personal(who.bnet and who.bnetID or who.sender)
+    local voice = VoiceFor(kind, pick)
     if not voice then return nil end
     local base, race = BASE[kind], RACE_VOICE[who.race or ""] or { 0, 0 }
-    local rate = Clamp(base.rate + race[1] + (db.voiceRate or 0))
-    local pitch = Clamp(base.pitch + race[2])
+    local rate = Clamp(base.rate + race[1] + myRate + (db.voiceRate or 0))
+    local pitch = Clamp(base.pitch + race[2] + myPitch)
     local said = ('<pitch absmiddle="%d">%s</pitch>'):format(pitch, Escape(text))
     local volume = math.floor((db.voiceVolume or 1) * 100 + 0.5)
     local ok = pcall(C_VoiceChat.SpeakText, voice, said, rate, volume, false)
@@ -878,14 +903,16 @@ ns.Command("codec", function(rest)
     elseif cmd == "voices" then
         local list = Voices()
         if #list == 0 then ns.Print("Codec: no text-to-speech voices found (add them in Windows: Settings, Time & language, Speech).") return end
-        ns.Print(("Codec voices (men: %s, women: %s):"):format(tostring(VoiceFor("male")), tostring(VoiceFor("female"))))
+        ns.Print(("Codec voices: men share %d, women %d (each caller keeps one of them, with their own pitch and pace):"):format(
+            #VoicesFor("male"), #VoicesFor("female")))
         for _, v in ipairs(list) do print(("  %d. %s"):format(v.voiceID, v.name or "?")) end
-        print("  |cffffd100/stealthui codec voice male <number>|r or |cffffd100female <number>|r picks one.")
+        print("  |cffffd100/stealthui codec voice male <number>|r or |cffffd100female <number>|r: everyone of that sex in one voice")
+        print("  (still with their own pitch and pace); |cffffd100/stealthui codec voice male|r alone shares them out again.")
     elseif cmd == "voice" then
         local kind, num = (rest or ""):lower():match("^%S+%s+(%a+)%s*(%d*)")
         if kind ~= "male" and kind ~= "female" then ns.Print("Use: /stealthui codec voice male|female <number> (see /stealthui codec voices).") return end
         local key = kind == "female" and "voiceFemale" or "voiceMale"
-        if num == "" then db[key] = nil; ns.Print(("Codec: %s voice picked by itself again."):format(kind)) return end
+        if num == "" then db[key] = nil; ns.Print(("Codec: %s callers share out all the voices again."):format(kind)) return end
         for _, v in ipairs(Voices()) do
             if v.voiceID == tonumber(num) then db[key] = v.name; ns.Print(("Codec: %s voice is now %s."):format(kind, v.name)) return end
         end
