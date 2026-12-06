@@ -1707,9 +1707,12 @@ do
   ok(music == nil, "knocked out of stealth: the stealth music stops")
   UnitAffectingCombat = oldCombat
   -- your own file
+  local oldPSF0 = PlaySoundFile
+  PlaySoundFile = function(path) table.insert(played, path); return true, 1 end -- the file is there
   SlashCmdList.STEALTHUI("stealthmusic file my_stealth.mp3")
   stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
   ok(music and music:find("my_stealth.mp3"), "your own file plays instead")
+  PlaySoundFile = oldPSF0
   stealthNow = false; fire("UPDATE_STEALTH")
   db.stealthMusic.file = "stealth.ogg"
   db.stealthMusic.enabled = false
@@ -1748,6 +1751,26 @@ do
   local listed = 0
   for _, opt in ipairs(ns.ModuleOptions("StealthMusic")) do if opt[1]:find("alert") then listed = listed + 1 end end
   ok(listed == 2, "alert switches in the settings window")
+  -- your files are found by themselves; a missing file is reported
+  local there = { ["my_stealth.mp3"] = true, ["stealth.ogg"] = true }
+  PlaySoundFile = function(path) local name = path:match("([^\\]+)$"); return there[name] or false, 1 end
+  StopSound = StopSound or function() end
+  db.stealthMusic.file = "stealth.ogg"; printed = {}
+  ns.FindStealthFiles()
+  ok(db.stealthMusic.file == "my_stealth.mp3" and table.concat(printed, " "):find("using your"), "my_stealth.mp3 in the Sounds folder: used without a command")
+  db.stealthMusic.file = "my_stealhh.ogg"; printed = {}
+  clock = clock + 5
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  ok(table.concat(printed, " "):find("can't find") and music and music:find("stealth.ogg"), "a misspelt file: says so, and the included track plays")
+  stealthNow = false; fire("UPDATE_STEALTH")
+  cvars.Sound_EnableMusic = "1"; cvars.Sound_EnableAllSound = "1"; cvars.Sound_MusicVolume = "0.5"
+  printed = {}; SlashCmdList.STEALTHUI("stealthmusic check")
+  local said = table.concat(printed, "\n")
+  ok(said:find("Stealth music check") and said:find("Music is on"), "/stealthui stealthmusic check reports each link: " .. said:sub(1, 80))
+  cvars.Sound_MusicVolume = "0"; printed = {}; SlashCmdList.STEALTHUI("stealthmusic check")
+  ok(table.concat(printed, " "):find("volume is at 0"), "and spots the Music volume at 0")
+  cvars.Sound_MusicVolume = nil; cvars.Sound_EnableMusic = nil; cvars.Sound_EnableAllSound = nil
+  db.stealthMusic.file = "stealth.ogg"; PlaySoundFile = oldPSF
 end
 -- reputation turn-ins
 do

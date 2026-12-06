@@ -40,15 +40,70 @@ local function InCombat()
     return not ns.IsSecret(v) and v and true or false
 end
 
+-- Is a sound file there? The game says whether it found a file when asked to play it, so it's
+-- started and stopped at once (too short to hear).
+local function FileThere(name)
+    if not (name and name ~= "") then return false end
+    local ok, willPlay, handle = pcall(PlaySoundFile, FOLDER .. name, "Master")
+    if ok and handle and StopSound then pcall(StopSound, handle, 0) end
+    return ok and willPlay and true or false
+end
+ns.StealthFileThere = FileThere
+
+-- Why you might not hear it: the game's own sound settings.
+local function SoundProblem()
+    if not GetCVar then return nil end
+    if GetCVar("Sound_EnableAllSound") == "0" then return "all sound is off in the game's Sound settings" end
+    if GetCVar("Sound_EnableMusic") == "0" then return "Music is off in the game's Sound settings" end
+    if tonumber(GetCVar("Sound_MusicVolume") or "1") == 0 then return "the Music volume is at 0 in the game's Sound settings" end
+    return nil
+end
+
+local checked = {} -- [file name] = true once it's been looked for this session
 local function Start()
     if playing then return end
+    local file = DB().file or "stealth.ogg"
+    if not checked[file] then
+        checked[file] = true
+        if not FileThere(file) then
+            ns.Print(("Stealth music: can't find Sounds\\%s, so the included track plays instead. Check the file's name, and fully restart the game after adding files (/stealthui stealthmusic check)."):format(file))
+            file = "stealth.ogg"
+        end
+    elseif not FileThere(file) then
+        file = "stealth.ogg"
+    end
     playing, alerting = true, false
-    PlayMusic(FOLDER .. (DB().file or "stealth.ogg"))
-    if not warnedMusicOff and GetCVar and GetCVar("Sound_EnableMusic") == "0" then
-        warnedMusicOff = true
-        ns.Print("Stealth soundtrack: music is off in the game's Sound settings, so you won't hear it.")
+    PlayMusic(FOLDER .. file)
+    if not warnedMusicOff then
+        local problem = SoundProblem()
+        if problem then
+            warnedMusicOff = true
+            ns.Print("Stealth music: " .. problem .. ", so you won't hear it.")
+        end
     end
 end
+
+-- Your own files are found by themselves: my_stealth, my_alert and my_alertphase, as .ogg or .mp3.
+local function FindYourFiles()
+    local db = DB()
+    local function pick(key, base, default)
+        if db[key] and db[key] ~= default and FileThere(db[key]) then return end -- you chose one and it's there
+        for _, ext in ipairs({ ".ogg", ".mp3" }) do
+            if FileThere(base .. ext) then
+                if db[key] ~= base .. ext then
+                    db[key] = base .. ext
+                    ns.Print(("Stealth music: using your Sounds\\%s."):format(base .. ext))
+                end
+                return
+            end
+        end
+    end
+    pick("file", "my_stealth", "stealth.ogg")
+    pick("alertFile", "my_alert", "my_alert.ogg")
+    pick("alertMusicFile", "my_alertphase", "my_alertphase.ogg")
+end
+ns.FindStealthFiles = FindYourFiles
+ns.On("PLAYER_LOGIN", function() C_Timer.After(3, FindYourFiles) end)
 
 local function Stop()
     if not playing then return end
@@ -129,12 +184,27 @@ ns.Command("stealthmusic", function(rest)
         elseif a == "on" then db.alertMusic = true; ns.Print("Alert music on.")
         elseif secs then db.alertLength = secs; ns.Print(("Alert music plays for %d seconds."):format(secs))
         else db.alertMusicFile = arg; db.alertMusic = true; ns.Print(("Alert music: Sounds\\%s."):format(arg)) end
+    elseif cmd == "check" then
+        FindYourFiles()
+        local file = db.file or "stealth.ogg"
+        local yes, no = "|cff66ff66", "|cffff6666"
+        ns.Print("Stealth music check:")
+        print(("  Module: %s"):format(db.enabled and (yes .. "on|r") or (no .. "off|r (turn it on in /stealthui options)")))
+        print(("  Music file: Sounds\\%s — %s"):format(file, FileThere(file) and (yes .. "found|r")
+            or (no .. "not found|r: check the name; new files need a full game restart")))
+        local problem = SoundProblem()
+        print("  Game sound: " .. (problem and (no .. problem .. "|r") or (yes .. "Music is on|r")))
+        print(("  Stealthed right now: %s"):format(Stealthed() and (yes .. "yes|r") or "no"))
+        print(("  Alert: %s — Sounds\\%s %s, Sounds\\%s %s"):format(ns.OnOff(db.alert), db.alertFile or "?",
+            FileThere(db.alertFile) and (yes .. "found|r") or (no .. "not found|r"), db.alertMusicFile or "?",
+            FileThere(db.alertMusicFile) and (yes .. "found|r") or (no .. "not found|r")))
     elseif cmd == "testalert" then
         Alert()
     elseif cmd == "test" then
         if playing then Stop(); ns.Print("Stopped.") else Start(); ns.Print("Playing the stealth music. /stealthui stealthmusic test again to stop.") end
     else
         ns.Print(("Stealth soundtrack: %s. Music: Sounds\\%s."):format(ns.OnOff(db.enabled), db.file or "stealth.ogg"))
+        print("  |cffffd100/stealthui stealthmusic check|r — find out why you don't hear it")
         print("  |cffffd100/stealthui stealthmusic test|r — hear it now (again to stop)")
         print("  |cffffd100/stealthui stealthmusic file <name>|r — your own music from the Sounds folder (name it my_...)")
         print(("  Alert: %s, sound Sounds\\%s, then Sounds\\%s for %ds."):format(ns.OnOff(db.alert), db.alertFile or "?",
