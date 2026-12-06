@@ -73,6 +73,7 @@ local OPTIONS = {
     { "intel.enabled", "Intel call on your target", "A briefing on the enemy you target: Sap and Pick Pocket, caster, level range, where it lives, the quests it's part of and your progress. Right-click to close; Shift-drag to move." },
     { "intel.stealthOnly", "Only while stealthed", "Off: the briefing also appears when you target an enemy out of stealth (never in a fight)." },
     { "intel.sound", "Intel click", "A soft click when the briefing appears." },
+    { "intel.foreverDB", "Use ForeverDB if installed", "ForeverDB is a free data addon for WoW: Forever (CurseForge, or github.com/foreverfraddons/forever-db). With it, the briefing shows Forever's own coin per kill, drop and skinning chances counted on Forever, respawn times and tips. It's loaded the first time a briefing needs it, never in a fight." },
     { "codec.enabled", "Codec calls for whispers", "Whispers arrive as a codec call: left-click to reply, right-click to hang up, Shift-drag to move. Try it: /stealthui codec test" },
     { "codec.sound", "Codec sounds", "The ring when a call comes in (Sounds\\codec.ogg, or your own my_codec.ogg), and your own my_codec_open.ogg when it opens and my_codec_close.ogg when you hang up." },
     { "codec.silhouette", "Silhouettes for faraway callers", "Someone nearby or in your group shows their real face. Anyone else shows their race and sex as a black silhouette that talks; turn this off to see their race in full colour." },

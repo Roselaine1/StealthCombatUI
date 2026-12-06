@@ -2156,6 +2156,64 @@ do
   for k, v in pairs(saved) do _G[k] = v end
   stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
 end
+-- intel with ForeverDB installed: Forever's own numbers win
+do
+  local saved = { UnitExists = UnitExists, UnitGUID = UnitGUID, UnitName = UnitName, UnitLevel = UnitLevel,
+    UnitClassification = UnitClassification, UnitCreatureType = UnitCreatureType, UnitCanAttack = UnitCanAttack,
+    UnitIsPlayer = UnitIsPlayer, UnitIsDead = UnitIsDead, UnitPowerType = UnitPowerType, UnitFactionGroup = UnitFactionGroup, C_AddOns = C_AddOns }
+  UnitExists = function(u) return u == "player" or u == "target" end
+  UnitGUID = function(u) return u == "target" and "Creature-0-1-0-1-589-0000F00D" or "Player-1-ME" end
+  UnitName = function(u) return u == "target" and "Defias Pillager" or "Rose" end
+  UnitLevel = function(u) return u == "target" and 15 or 60 end
+  UnitClassification = function() return "normal" end
+  UnitCreatureType = function(u) if u == "target" then return "Humanoid", 7 end end
+  UnitCanAttack = function(a, b) return b == "target" end
+  UnitIsPlayer = function(u) return u == "player" end
+  UnitIsDead = function() return false end
+  UnitPowerType = function() return 0 end
+  UnitFactionGroup = function() return "Alliance" end
+  -- a small ForeverDB, laid out like the real one
+  local fake = {
+    npc = { [589] = { "Defias Pillager", "Brotherhood Raider", 13, 16, 0 } },
+    item = { [2589] = { "Linen Cloth", 1 }, [818] = { "Tigerseye", 2 }, [2318] = { "Light Leather", 1 } },
+    drop = { [2589] = { 116, 2000, 589, 4120 }, [818] = { 589, 90 } },
+    skin = { [2318] = { 589, 5000 } },
+    gold = { [589] = { 22, 15, 31, 340 } },
+    resp = { ["c589"] = 300 },
+    note = { ["c589"] = "Camps by the Molsen farm." },
+  }
+  local loads = 0
+  C_AddOns = { LoadAddOn = function(name) if name == "ForeverDB" then loads = loads + 1; ForeverDB = fake end return true end }
+  ns.IntelForeverDBReset(); ForeverDB = nil
+  -- never loaded in a fight
+  combat = true
+  ok(ns.IntelForeverDB() == nil and loads == 0, "ForeverDB isn't loaded in a fight")
+  combat = false
+  ns.IntelForeverDBReset()
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  fire("PLAYER_TARGET_CHANGED")
+  local f = SCUI_Intel
+  local body = f.body.text or ""
+  ok(loads == 1, "ForeverDB is loaded the first time a briefing needs it")
+  ok(f.title.text == "<Brotherhood Raider>" and (f.sub.text or ""):find("(13–16)", 1, true), "Forever's own title and level range")
+  ok(body:find("Carries about", 1, true) and body:find("340 kills on Forever", 1, true), "Forever's coin per kill, from counted kills")
+  ok(body:find("Linen Cloth", 1, true) and body:find("41%", 1, true) and body:find("Tigerseye", 1, true), "Forever's drop chances")
+  ok(body:find("Skinning:", 1, true) and body:find("Light Leather", 1, true), "Forever's skinning")
+  ok(body:find("Respawns in about 5m 0s", 1, true) and body:find("Camps by the Molsen farm", 1, true), "respawn time and a tip")
+  ok(body:find("Hits 15–21", 1, true) and body:find("Fireball", 1, true), "the classic database still gives its stats and spells")
+  if ns.CLASS == "ROGUE" then ok(body:find("Pockets:", 1, true), "and its pickpocket table (ForeverDB has none)") end
+  ok(body:find("ForeverDB (counted on Forever)", 1, true), "and says where each part came from")
+  fire("PLAYER_TARGET_CHANGED")
+  ok(loads == 1, "loaded only once")
+  -- switched off: back to the classic database only
+  db.intel.foreverDB = false; ns.IntelForeverDBReset(); ForeverDB = nil
+  fire("PLAYER_TARGET_CHANGED")
+  ok(not (f.body.text or ""):find("on Forever", 1, true) and loads == 1, "\"Use ForeverDB\" off: not loaded, classic numbers")
+  db.intel.foreverDB = true
+  for k, v in pairs(saved) do _G[k] = v end
+  ForeverDB = nil; ns.IntelForeverDBReset()
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
+end
 -- codec calls for whispers
 do
   local oldPSF = PlaySoundFile

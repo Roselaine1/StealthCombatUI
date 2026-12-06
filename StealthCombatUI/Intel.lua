@@ -9,6 +9,9 @@
 --   · from the classic world database (MobStatsData.lua, cMaNGOS): how hard and fast it hits, its
 --     armor, what it's immune to (stun, Sap, Gouge, bleeds, Kick, poisons...), the spells it casts,
 --     the coin it carries, and its pickpocket, loot and skinning tables with drop chances
+--   · from ForeverDB, if you have it installed (a free data addon for WoW: Forever, loaded only when
+--     needed): Forever's own titles, levels and ranks, coin per kill, drop and skinning chances
+--     counted on Forever, respawn times and hand-checked tips. Forever's data wins where it has any.
 --   · what you've seen yourself: every pickpocket and every corpse you loot is remembered per kind
 --     of mob (account-wide), so the briefing gets truer to Forever the more you play
 -- It goes away when you change or clear your target, when a fight starts, or on right-click.
@@ -33,6 +36,11 @@ local HUMANOID = 7
 local YES, NO = "|cff66ff66yes|r", "|cffff6666no|r"
 
 local function Plain(v) if ns.IsSecret(v) then return nil end return v end
+local function InFight()
+    if InCombatLockdown() then return true end
+    local v = UnitAffectingCombat("player")
+    return not ns.IsSecret(v) and v and true or false
+end
 local function DB() return ns.db.intel end
 local function Learned() ns.db.intelLearned = ns.db.intelLearned or {}; return ns.db.intelLearned end
 
@@ -56,8 +64,9 @@ local function Pct(tenths)
     return ("%.1f%%"):format(tenths / 10)
 end
 local QUALITY_HEX = { [0] = "9d9d9d", [1] = "ffffff", [2] = "1eff00", [3] = "0070dd", [4] = "a335ee", [5] = "ff8000" }
+local FDB = nil -- ForeverDB, once loaded
 local function ItemText(id)
-    local it = ns.MOB_STAT_ITEMS and ns.MOB_STAT_ITEMS[id]
+    local it = ns.MOB_STAT_ITEMS and ns.MOB_STAT_ITEMS[id] or (FDB and FDB.item and FDB.item[id])
     local name = it and it[1] or (C_Item and C_Item.GetItemNameByID and Plain(C_Item.GetItemNameByID(id))) or ("item " .. id)
     return ("|cff%s%s|r"):format(QUALITY_HEX[it and it[2] or 1] or "ffffff", name)
 end
@@ -67,6 +76,68 @@ local function ItemList(list, n)
     for i = 1, math.min(#list, n * 2), 2 do out[#out + 1] = ItemText(list[i]) .. " " .. Pct(list[i + 1]) end
     return table.concat(out, "  ·  ")
 end
+-- === FOREVERDB (optional) =====================================================
+-- A big LoadOnDemand data addon: loaded the first time a briefing needs it (never in a fight), then
+-- an index from each mob to its drops and skinning is built once.
+local fdbTried, fdbIndex = false, nil
+local function ForeverData()
+    if FDB then return FDB end
+    if fdbTried or not DB().foreverDB or InFight() then return nil end
+    fdbTried = true
+    local D = rawget(_G, "ForeverDB")
+    if not (D and D.npc) then
+        local load = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
+        if load then pcall(load, "ForeverDB") end
+        D = rawget(_G, "ForeverDB")
+    end
+    if not (D and D.npc) then return nil end
+    FDB = D
+    fdbIndex = {}
+    for key, tbl in pairs({ d = D.drop, s = D.skin }) do
+        for itemID, list in pairs(tbl or {}) do
+            for i = 1, #list - 1, 2 do
+                local npc, chance = list[i], list[i + 1]
+                if type(npc) == "number" then
+                    local e = fdbIndex[npc] or {}
+                    fdbIndex[npc] = e
+                    e[key] = e[key] or {}
+                    table.insert(e[key], { itemID, chance })
+                end
+            end
+        end
+    end
+    return FDB
+end
+ns.IntelForeverDB = ForeverData
+ns.IntelForeverDBReset = function() FDB, fdbTried, fdbIndex = nil, false, nil end -- for the tests
+
+-- ForeverDB's drops (or skinning) for a mob, as { itemID, tenths of a %, ... } for ItemList.
+local function ForeverList(npc, key, n, minTenths, keep)
+    local e = fdbIndex and fdbIndex[npc]
+    local list = e and e[key]
+    if not list then return nil end
+    local sorted = {}
+    for _, d in ipairs(list) do
+        local tenths = d[2] / 10 -- per 10000 -> tenths of a percent
+        if tenths >= minTenths and (not keep or keep(d[1])) then sorted[#sorted + 1] = { d[1], tenths } end
+    end
+    table.sort(sorted, function(a, b) return a[2] > b[2] end)
+    local out = {}
+    for i = 1, math.min(n, #sorted) do out[#out + 1] = sorted[i][1]; out[#out + 1] = sorted[i][2] end
+    return #out > 0 and out or nil
+end
+local function Quality(itemID)
+    local it = FDB and FDB.item and FDB.item[itemID]
+    return it and it[2] or 1
+end
+
+local function Duration(secs)
+    secs = math.floor(secs + 0.5)
+    if secs >= 3600 then return ("%dh %dm"):format(secs / 3600, (secs % 3600) / 60) end
+    if secs >= 60 then return ("%dm %ds"):format(secs / 60, secs % 60) end
+    return secs .. "s"
+end
+
 local function SpellName(id)
     local ok, name = pcall(function()
         if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
@@ -80,11 +151,6 @@ local function Safe(fn, ...) local ok, a, b, c = pcall(fn, ...) if ok then retur
 local function Stealthed()
     local ok, v = pcall(IsStealthed)
     return ok and not ns.IsSecret(v) and v and true or false
-end
-local function InFight()
-    if InCombatLockdown() then return true end
-    local v = UnitAffectingCombat("player")
-    return not ns.IsSecret(v) and v and true or false
 end
 
 -- The creature's ID from its GUID ("Creature-0-1234-0-5678-<npcID>-<spawn>").
@@ -148,16 +214,21 @@ function ns.IntelFor(unit)
     local function add(text) table.insert(out.lines, text) end
     local id = NPCID(unit)
     local info = id and ns.MOB_INTEL and ns.MOB_INTEL[id]
+    local F = id and ForeverData()
+    local fnpc = F and F.npc and F.npc[id]
 
     -- level, rank, health
     local level = Safe(UnitLevel, unit)
     local class = Safe(UnitClassification, unit)
-    local rank = CLASSIFICATION[class or ""] or (info and RANKS[info[3]])
+    local rank = CLASSIFICATION[class or ""] or (fnpc and RANKS[fnpc[5] or 0]) or (info and RANKS[info[3]])
     local lvl = (not level or level < 0) and "??" or tostring(level)
-    if info and info[2] and info[2] > info[1] then lvl = lvl .. (" (%d–%d)"):format(info[1], info[2]) end
+    local lo, hi = fnpc and fnpc[3], fnpc and fnpc[4]
+    if not (lo and hi) and info then lo, hi = info[1], info[2] end
+    if lo and hi and hi > lo then lvl = lvl .. (" (%d–%d)"):format(lo, hi) end
     local hp = Safe(UnitHealthMax, unit)
     out.sub = ("Level %s%s%s"):format(lvl, rank and (" " .. rank) or "", hp and hp > 0 and ("  ·  %s health"):format(BreakUpLargeNumbers and BreakUpLargeNumbers(hp) or hp) or "")
-    if info and info[6] then out.title = "<" .. info[6] .. ">" end
+    local title = (fnpc and fnpc[2]) or (info and info[6])
+    if title then out.title = "<" .. title .. ">" end
 
     -- what it is, and what you can do to it
     local typeName, typeID = Safe(UnitCreatureType, unit)
@@ -204,11 +275,41 @@ function ns.IntelFor(unit)
             end
             if #names > 0 then add("|cff88bbffCasts: " .. table.concat(names, ", ") .. "  (keep Kick ready)|r") end
         end
-        if (stats[6] or 0) > 0 then add("Carries " .. Coin(stats[5]) .. " – " .. Coin(stats[6])) end
-        if stats[11] and ns.IsClass and ns.IsClass("ROGUE") then add("|cffffd100Pockets:|r " .. ItemList(stats[11], 3)) end
-        if stats[12] then add("|cffffd100Drops:|r " .. ItemList(stats[12], 4)) end
-        if stats[13] then add("|cffffd100Skinning:|r " .. ItemList(stats[13], 2)) end
     end
+
+    -- what it carries: Forever's own counts (ForeverDB) where there are any, else the classic database
+    local fromForever = false
+    local gold = F and F.gold and F.gold[id]
+    if gold then
+        fromForever = true
+        add(("Carries about %s  |cff888888(%s – %s, %d kills on Forever)|r"):format(Coin(gold[1]), Coin(gold[2]), Coin(gold[3]), gold[4] or 0))
+    elseif stats and (stats[6] or 0) > 0 then
+        add("Carries " .. Coin(stats[5]) .. " – " .. Coin(stats[6]))
+    end
+    if stats and stats[11] and ns.IsClass and ns.IsClass("ROGUE") then add("|cffffd100Pockets:|r " .. ItemList(stats[11], 3)) end
+    local fdrops
+    if F then
+        local good = ForeverList(id, "d", 4, 3, function(it) return Quality(it) >= 2 end)
+        local common = ForeverList(id, "d", 3, 80, function(it) return Quality(it) <= 1 end)
+        if good or common then
+            fdrops = {}
+            for _, l in ipairs({ good or {}, common or {} }) do for _, v in ipairs(l) do fdrops[#fdrops + 1] = v end end
+        end
+    end
+    if fdrops then fromForever = true; add("|cffffd100Drops:|r " .. ItemList(fdrops, 7))
+    elseif stats and stats[12] then add("|cffffd100Drops:|r " .. ItemList(stats[12], 4)) end
+    local fskin = F and ForeverList(id, "s", 2, 20)
+    if fskin then fromForever = true; add("|cffffd100Skinning:|r " .. ItemList(fskin, 2))
+    elseif stats and stats[13] then add("|cffffd100Skinning:|r " .. ItemList(stats[13], 2)) end
+    local resp = F and F.resp and F.resp["c" .. (id or 0)]
+    if resp then add("Respawns in about " .. Duration(resp)) end
+    local rare = F and F.rare and F.rare[id]
+    if rare and (rare.n or 0) > 0 then
+        add(("|cffff9933Rare: seen %d time%s on Forever%s|r"):format(rare.n, rare.n == 1 and "" or "s",
+            rare.gap and ("; about " .. Duration(rare.gap) .. " between sightings") or ""))
+    end
+    local note = F and F.note and F.note["c" .. (id or 0)]
+    if note then add("|cffbbbbbbTip: " .. note .. "|r") end
 
     -- what you've seen yourself
     local seen = id and Learned()[id]
@@ -262,8 +363,12 @@ function ns.IntelFor(unit)
             end
         end
     end
-    if not info and not stats then add("|cff888888Nothing in the databases about it.|r") end
-    if stats then add("|cff666666Stats and loot: classic database; Forever may differ.|r") end
+    if not info and not stats and not fnpc then add("|cff888888Nothing in the databases about it.|r") end
+    if fromForever then
+        add("|cff666666Loot and coin: ForeverDB (counted on Forever). Stats and pockets: classic database.|r")
+    elseif stats then
+        add("|cff666666Stats and loot: classic database; Forever may differ." .. (F and "" or " Install ForeverDB for Forever's own numbers.") .. "|r")
+    end
     return out
 end
 

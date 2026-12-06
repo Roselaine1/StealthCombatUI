@@ -117,6 +117,7 @@ ns.DEFAULTS = {
         enabled     = true,       -- a briefing on the enemy you target (Intel.lua)
         stealthOnly = true,       -- only while you're stealthed
         sound       = true,       -- a soft click when it appears
+        foreverDB   = true,       -- use ForeverDB (a separate data addon) if it's installed
     },
     codec = {
         enabled  = true,          -- whispers arrive as a codec call (Codec.lua)
