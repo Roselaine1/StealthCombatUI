@@ -80,6 +80,24 @@ end
 -- A big LoadOnDemand data addon: loaded the first time a briefing needs it (never in a fight), then
 -- an index from each mob to its drops and skinning is built once.
 local fdbTried, fdbIndex = false, nil
+local fdbWrong = false -- an addon called ForeverDB is there, but it isn't the data library
+
+-- What the game says about the addon in the ForeverDB folder: installed?, its title and notes, why it can't load.
+local function ForeverAddOn()
+    local ok, name, title, notes, loadable, reason = pcall(function()
+        if C_AddOns and C_AddOns.GetAddOnInfo then return C_AddOns.GetAddOnInfo("ForeverDB") end
+        if GetAddOnInfo then return GetAddOnInfo("ForeverDB") end
+    end)
+    if not ok or not name or reason == "MISSING" then return nil end
+    return { title = Plain(title), notes = Plain(notes), loadable = loadable, reason = reason }
+end
+-- The data library is by Fatedfr and describes itself as a database; foreverdb.net's addon of the
+-- same name is a quest helper.
+local function LooksLikeLibrary(a)
+    local notes = (a and a.notes or ""):lower()
+    return notes:find("database", 1, true) ~= nil and not notes:find("quest helper", 1, true)
+end
+
 local function ForeverData()
     if FDB then return FDB end
     if fdbTried or not DB().foreverDB or InFight() then return nil end
@@ -90,7 +108,14 @@ local function ForeverData()
         if load then pcall(load, "ForeverDB") end
         D = rawget(_G, "ForeverDB")
     end
-    if not (D and D.npc) then return nil end
+    if not (D and D.npc) then
+        local a = ForeverAddOn()
+        if a and not (D and D.npc) then
+            fdbWrong = true
+            ns.Print("Intel: the addon installed as ForeverDB isn't the ForeverDB data library (it may be foreverdb.net's quest helper, which has the same name). /stealthui intel says more.")
+        end
+        return nil
+    end
     FDB = D
     fdbIndex = {}
     for key, tbl in pairs({ d = D.drop, s = D.skin }) do
@@ -600,15 +625,21 @@ ns.Command("intel", function(rest)
         if FDB then
             state = "|cff66ff66loaded|r" .. (FDB.meta and FDB.meta.build and (" (data from " .. FDB.meta.build .. ")") or "")
         else
-            local ok, name, _, _, loadable, reason = pcall(function()
-                if C_AddOns and C_AddOns.GetAddOnInfo then return C_AddOns.GetAddOnInfo("ForeverDB") end
-                if GetAddOnInfo then return GetAddOnInfo("ForeverDB") end
-            end)
-            local missing = not ok or not name or reason == "MISSING"
-            state = missing and "|cffaaaaaanot installed|r (optional: see the README)"
-                or (not db.foreverDB and "installed, switched off in the Intel settings")
-                or (loadable == false and ("installed, can't load: " .. tostring(reason)))
-                or "installed, loads with the first briefing"
+            local a = ForeverAddOn()
+            if not a then
+                state = "|cffaaaaaanot installed|r (optional: see the README)"
+            elseif not db.foreverDB then
+                state = "installed, switched off in the Intel settings"
+            elseif fdbWrong or not LooksLikeLibrary(a) then
+                state = ("|cffff6666the addon in your ForeverDB folder is \"%s\"|r: %s. That isn't the ForeverDB data library the intel reads "
+                    .. "(foreverdb.net's quest helper has the same name). The data library is github.com/foreverfraddons/forever-db, "
+                    .. "or forever-db on CurseForge; its notes start \"World of Warcraft: Forever database\"."):format(
+                    tostring(a.title or "?"), tostring(a.notes or "no description"))
+            elseif a.loadable == false then
+                state = "installed, can't load: " .. tostring(a.reason) .. " (is it enabled in the AddOns list?)"
+            else
+                state = "installed, loads with the first briefing"
+            end
         end
         print("  ForeverDB: " .. state)
         print("  |cffffd100/stealthui intel show|r — brief me on my target now")

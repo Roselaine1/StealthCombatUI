@@ -2212,6 +2212,18 @@ do
   C_AddOns.GetAddOnInfo = function(name) return name, name, "", false, "MISSING" end
   printed = {}; SlashCmdList.STEALTHUI("intel")
   ok(table.concat(printed, " "):find("ForeverDB: |cffaaaaaanot installed", 1, true), "and when it isn't installed")
+  -- the other addon called ForeverDB (foreverdb.net's quest helper): said so plainly
+  db.intel.foreverDB = true; ns.IntelForeverDBReset()
+  ForeverDB = { settings = {} } -- its own global: no npc table
+  C_AddOns.LoadAddOn = function() return true end
+  C_AddOns.GetAddOnInfo = function(name) return name, "ForeverDB", "Quest helper, dungeon run plans, gear upgrades", true, nil end
+  printed = {}
+  fire("PLAYER_TARGET_CHANGED")
+  ok(table.concat(printed, " "):find("isn't the ForeverDB data library", 1, true), "the wrong ForeverDB: a chat line says so once")
+  printed = {}; SlashCmdList.STEALTHUI("intel")
+  ok(table.concat(printed, " "):find("Quest helper, dungeon run plans", 1, true) and table.concat(printed, " "):find("forever-db", 1, true),
+    "/stealthui intel names what's installed and where the right one is")
+  ForeverDB = nil; db.intel.foreverDB = false
   fire("PLAYER_TARGET_CHANGED")
   ok(not (f.body.text or ""):find("on Forever", 1, true) and loads == 1, "\"Use ForeverDB\" off: not loaded, classic numbers")
   db.intel.foreverDB = true
