@@ -416,6 +416,51 @@ do
   mounted = false
   for k = 1, 3 do clock = 40210 + k; tick(0.3) end
 end
+-- the Equipped set: your battle gear, checked by itself
+do
+  local W = ns.charDB.wardrobe
+  ok(W.sets.equipped and not next(W.sets.equipped.items), "an Equipped set, empty to start with")
+  mounted = false; clock = clock + 5; tick(0.3); clock = clock + 1; tick(0.3)
+  local n = ns.WardrobeSaveEquipped()
+  ok(n == 3 and W.sets.equipped.items[10] == combatGloves and W.sets.equipped.items[8] == myBoots and W.sets.equipped.items[13] == myTrinket,
+    "\"Use what I'm wearing\" saves your gear (" .. tostring(n) .. " pieces)")
+  -- riding: the Travel set still wins its slots
+  mounted = true; clock = clock + 5; tick(0.3); clock = clock + 1; tick(0.3)
+  ok(equipped[10] == rideGloves and equipped[8] == spurBoots, "riding: Travel set on, as before")
+  -- the dismount goes wrong and the Wardrobe forgets what you had on (the Ironforge case)
+  wipe(W.originals)
+  mounted = false; clock = clock + 5; tick(0.3); clock = clock + 1; tick(0.3)
+  ok(equipped[10] == combatGloves and equipped[8] == myBoots and equipped[13] == myTrinket,
+    "off the mount, your battle gear comes back even though nothing remembered it")
+  ok(next(W.originals) == nil, "and nothing is left waiting to be given back")
+  -- the Wardrobe's own swaps aren't taken for yours
+  mounted = true; clock = clock + 5; tick(0.3)
+  fire("PLAYER_EQUIPMENT_CHANGED", 10, true); runTimers()
+  ok(W.sets.equipped.items[10] == combatGloves, "its own swaps don't change the Equipped set")
+  mounted = false; clock = clock + 5; tick(0.3); clock = clock + 1; tick(0.3)
+  -- you put on an upgrade yourself: it becomes the Equipped piece, not swapped back
+  local newGloves = L(7009, 930)
+  bagLinks[9] = nil
+  equipped[10] = newGloves; bagLinks[9] = combatGloves
+  clock = clock + 5
+  fire("PLAYER_EQUIPMENT_CHANGED", 10, true); runTimers()
+  ok(W.sets.equipped.items[10] == newGloves, "an upgrade you put on yourself becomes your Equipped gloves")
+  for k = 1, 4 do clock = clock + 1; tick(0.3) end
+  ok(equipped[10] == newGloves, "and stays on")
+  -- you take a piece off yourself: it leaves the set
+  equipped[13] = nil; bagLinks[10] = myTrinket
+  clock = clock + 5
+  fire("PLAYER_EQUIPMENT_CHANGED", 13, false); runTimers()
+  ok(W.sets.equipped.items[13] == nil, "a piece you take off yourself leaves the set")
+  for k = 1, 4 do clock = clock + 1; tick(0.3) end
+  ok(equipped[13] == nil, "and isn't put back")
+  -- clean up for the tests below: back to the old gear, Equipped set empty
+  W.sets.equipped.items = {}
+  equipped[10], equipped[13] = combatGloves, myTrinket
+  for k, v in pairs(bagLinks) do if v == combatGloves or v == myTrinket then bagLinks[k] = nil end end
+  bagLinks[9] = newGloves
+  clock = clock + 5; tick(0.3)
+end
 -- skinning: pointing at a skinnable corpse
 UnitExists = function(u) return u == "player" or u == "mouseover" end
 UnitIsDead = function(u) return u == "mouseover" end

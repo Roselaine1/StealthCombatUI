@@ -9,7 +9,14 @@
 --   Swimming    while you swim
 --   Pickpocket  stealthed and out of combat
 --   Stealth     stealthed (Stealth or Prowl)
---   Travel      mounted                                           (lowest priority)
+--   Travel      mounted
+--   Argent Dawn in the Plaguelands and the Scourge's instances
+--   Equipped    always: your battle gear, wherever no set above needs the slot (lowest priority)
+--
+-- The Equipped set checks itself: any slot that isn't wearing its piece (and isn't needed by
+-- another set) gets it put back, so your gear comes back even if something interrupted a swap.
+-- It follows you: whatever you put on yourself becomes its piece for that slot, and a piece you
+-- take off yourself leaves it.
 --
 -- A set only needs the pieces that change (say, gloves and a trinket); every other slot is
 -- left alone. Higher sets win a slot when two situations happen at once.
@@ -51,6 +58,9 @@ local SETS = {
     { key = "argent",     name = "Argent Dawn", icon = "Interface\\Icons\\INV_Jewelry_Talisman_07",
       hint = "Plaguelands, Scholomance, Stratholme, Naxxramas",
       tip = "Scourgestones only drop while you wear the Argent Dawn Commission. Your Argent Dawn Commission is added here by itself when it's in your bags. While you ride, your Travel set still comes first." },
+    { key = "equipped",   name = "Equipped",   icon = "Interface\\Icons\\INV_Sword_04",
+      hint = "Always: your battle gear",
+      tip = "Your own gear. Wherever no other set needs a slot, this is what's worn, and the Wardrobe keeps checking: if a piece isn't on, it goes back on. Fill it with \"Use what I'm wearing\". Anything you put on yourself becomes part of it; a piece you take off yourself leaves it." },
 }
 local SET_BY_KEY = {}
 for i, s in ipairs(SETS) do s.priority = i; SET_BY_KEY[s.key] = s end
@@ -233,6 +243,7 @@ local function IsActive(set)
     if set.key == "pickpocket" then return Stealthed() and not UnitAffectingCombat("player") end
     if set.key == "stealth" then return Stealthed() end
     if set.key == "argent" then return inScourgeLands end
+    if set.key == "equipped" then return true end -- always: wherever no set above needs the slot
     -- gathering and fishing sets come off in a fight (a pole or a skinning knife isn't for
     -- fighting; weapons can change mid-fight, so your own go straight back on)
     if UnitAffectingCombat("player") then return false end
@@ -320,8 +331,13 @@ local function CheckAttempts()
     end
 end
 
+-- Equipment changes the Wardrobe makes itself (so they aren't taken for yours).
+local ourSwap = {} -- [slot] = time until which a change in that slot is the Wardrobe's own
+local function Ours(...) for i = 1, select("#", ...) do ourSwap[(select(i, ...))] = GetTime() + 3 end end
+
 -- Move a bag item into an equipment slot; whatever was there lands where the item was.
 local function EquipFromBag(bag, bagSlot, invSlot)
+    Ours(invSlot)
     ClearCursor()
     C_Container.PickupContainerItem(bag, bagSlot)
     PickupInventoryItem(invSlot)
@@ -332,6 +348,7 @@ end
 local function Unequip(invSlot)
     local bag, slot = FreeBagSlot()
     if not bag then return false end
+    Ours(invSlot)
     ClearCursor()
     PickupInventoryItem(invSlot)
     C_Container.PickupContainerItem(bag, slot)
@@ -340,6 +357,7 @@ end
 
 -- Swap the items in two equipment slots (main hand <-> off hand, say).
 local function SwapEquipped(a, b)
+    Ours(a, b)
     ClearCursor()
     PickupInventoryItem(a)
     PickupInventoryItem(b)
@@ -371,15 +389,17 @@ local function Reconcile()
             -- armor in combat: leave it for after the fight
         else
         local wornInPair = pair and EquippedKey(pair) == key
+        local base = from[slot] == "Equipped" -- your own battle gear: nothing to give back later
         if EquippedKey(slot) == key then
             failures[slot] = nil -- it's on: any earlier trouble is over
+            if base then data.originals[slot] = nil end
         elseif wornInPair and EITHER_SIDE[slot] and want[pair] ~= key then
             -- a ring/trinket worn in its other slot counts: no shuffling, no unique-item errors
         elseif not GaveUp(slot, key) then
             if wornInPair and not EITHER_SIDE[slot] then
                 -- a weapon in the wrong hand: switch hands
                 if want[pair] == nil or EquippedKey(slot) == ItemKey(want[pair]) then
-                    Remember(data, slot); Remember(data, pair)
+                    if not base then Remember(data, slot); Remember(data, pair) end
                     SwapEquipped(pair, slot)
                     Tried(slot, key, link)
                     changed[from[slot]] = true
@@ -387,7 +407,7 @@ local function Reconcile()
             else
                 local bag, bagSlot = FindInBags(key)
                 if bag then
-                    Remember(data, slot)
+                    if not base then Remember(data, slot) end
                     EquipFromBag(bag, bagSlot, slot)
                     Tried(slot, key, link)
                     changed[from[slot]] = true
@@ -602,6 +622,62 @@ for _, ev in ipairs({ "PLAYER_MOUNT_DISPLAY_CHANGED", "UPDATE_STEALTH", "UPDATE_
     end)
 end
 ns.On("PLAYER_EQUIPMENT_CHANGED", function() waitUntil = 0 end)
+
+-- === THE EQUIPPED SET =========================================================
+
+-- Fill it with what you wear now (for a slot another set has taken, the gear it replaced).
+function ns.WardrobeSaveEquipped()
+    local data = Data()
+    local want, from = Wanted()
+    local items, n = {}, 0
+    for slot = 1, 19 do
+        local link
+        if want[slot] and from[slot] ~= "Equipped" then
+            link = data.originals[slot] or nil -- false: the slot was empty
+        else
+            link = EquippedLink(slot)
+        end
+        if link then items[slot] = link; n = n + 1 end
+    end
+    local def = data.sets.equipped
+    def.items, def.enabled = items, true
+    waitUntil = 0
+    Print(("Equipped set saved: %d pieces. Wherever no other set needs a slot, these go back on by themselves."):format(n))
+    if ns.RefreshWardrobe then ns.RefreshWardrobe() end
+    if ns.UpdateBagMarks then ns.UpdateBagMarks() end
+    return n
+end
+
+-- It follows you: a piece you put on yourself becomes its piece for that slot; a piece you
+-- take off yourself leaves it. Changes the Wardrobe makes, and slots another set is using
+-- right now, don't count.
+local function Learn(slot)
+    if type(slot) ~= "number" or not ns.charDB then return end
+    local def = Data().sets.equipped
+    if not (def and def.enabled and next(def.items)) then return end
+    if (ourSwap[slot] or 0) > GetTime() then return end
+    local want, from = Wanted()
+    if want[slot] and from[slot] ~= "Equipped" then return end
+    local link = EquippedLink(slot)
+    local name = SLOT_FULL_NAME[slot] or ("slot " .. slot)
+    if not link then
+        if def.items[slot] then
+            def.items[slot] = nil
+            Print(("Equipped set: nothing in %s now (you took it off)."):format(name))
+        end
+    elseif not (def.items[slot] and ItemKey(def.items[slot]) == ItemKey(link)) then
+        def.items[slot] = link
+        Print(("Equipped set: %s is now your %s."):format(link, name))
+    else
+        return
+    end
+    if ns.RefreshWardrobe then ns.RefreshWardrobe() end
+end
+ns.WardrobeLearn = Learn
+ns.On("PLAYER_EQUIPMENT_CHANGED", function(_, slot)
+    -- a moment later: a ring or trinket shuffle changes two slots, one after the other
+    C_Timer.After(0.2, function() pcall(Learn, slot) end)
+end)
 
 -- === ADDING ITEMS TO SETS =====================================================
 
@@ -1055,8 +1131,36 @@ local function BuildRow(parent, set, index)
     end)
     row.switch:SetPoint("RIGHT", -12, 0)
 
-    -- Pieces sit right after the text column, left to right.
     row.slots = {}
+    if set.key == "equipped" then
+        -- Too many pieces for a row of slots: a button to fill it, and a summary to hover.
+        local save = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        save:SetSize(170, 24)
+        save:SetPoint("LEFT", row, "LEFT", 236, 0)
+        save:SetText("Use what I'm wearing")
+        save:SetScript("OnClick", function() ns.WardrobeSaveEquipped() end)
+        row.save = save
+        local summary = CreateFrame("Frame", nil, row)
+        summary:SetSize(150, 24)
+        summary:SetPoint("LEFT", save, "RIGHT", 12, 0)
+        summary.text = summary:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        summary.text:SetPoint("LEFT")
+        summary:EnableMouse(true)
+        summary:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("Equipped set")
+            local items = Data().sets.equipped.items
+            for slot = 1, 19 do
+                if items[slot] then GameTooltip:AddDoubleLine(SLOT_FULL_NAME[slot], items[slot]) end
+            end
+            if not next(items) then GameTooltip:AddLine("Empty: click \"Use what I'm wearing\".", 0.8, 0.8, 0.8) end
+            GameTooltip:Show()
+        end)
+        summary:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        row.summary = summary
+        return row
+    end
+    -- Pieces sit right after the text column, left to right.
     for p = 1, MAX_PIECES do
         local b = MakeSlot(row, set)
         b:SetPoint("LEFT", row, "LEFT", 236 + (p - 1) * (SLOT + SLOT_GAP), 0)
@@ -1154,6 +1258,12 @@ function ns.RefreshWardrobe()
         row.name:SetTextColor(def.enabled and 1 or 0.5, def.enabled and 0.82 or 0.5, def.enabled and 0 or 0.5)
         row.status:SetText(active and "|cff66ccffON NOW|r" or (def.enabled and "" or "|cff777777off|r"))
 
+        if row.summary then
+            local n = 0
+            for _ in pairs(def.items) do n = n + 1 end
+            row.summary.text:SetText(n > 0 and (n .. " pieces  ·  hover to see") or "|cff888888empty|r")
+            if set.key == "equipped" then row.status:SetText(active and "|cff66ccffALWAYS|r" or (def.enabled and "" or "|cff777777off|r")) end
+        end
         local slots = {}
         for slot in pairs(def.items) do table.insert(slots, slot) end
         table.sort(slots)
@@ -1265,6 +1375,8 @@ ns.Command("wardrobe", function(rest)
         for slot, f in pairs(failures) do
             if f.count >= 3 then print(("  %s: gave up after 3 tries (tries again within a minute)."):format(SLOT_FULL_NAME[slot] or slot)) end
         end
+    elseif sub == "save" then
+        ns.WardrobeSaveEquipped()
     elseif sub == "on" or sub == "off" then
         ns.db.wardrobe.enabled = (sub == "on")
         waitUntil = 0
@@ -1272,5 +1384,5 @@ ns.Command("wardrobe", function(rest)
     else
         ns.ToggleWardrobe()
     end
-end, "Gear sets that swap automatically (status, check, on, off)", 57)
+end, "Gear sets that swap automatically (status, check, save, on, off)", 57)
 end)
