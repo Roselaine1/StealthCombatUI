@@ -66,6 +66,7 @@ local OPTIONS = {
     { "stealthMusic.enabled", "Stealth soundtrack", "Music while you're stealthed (Sounds\\stealth.ogg, or your own: /stealthui stealthmusic). Music must be on in the game's Sound settings; set how loud below." },
     { "stealthMusic.alert", "Alert when knocked out of stealth", "Your alert sound (Sounds\\my_alert.ogg) when something knocks you out of stealth into a fight. Opening on a mob yourself plays nothing. Without the file, nothing plays." },
     { "stealthMusic.alertMusic", "Alert music", "Then your alert music (Sounds\\my_alertphase.ogg) until you drop combat, then the zone music." },
+    { "stealthMusic.evasion", "Evasion theme", "Use Evasion and your theme (Sounds\\my_evasion.ogg) plays, looping, until the fight ends; it takes over from the alert music. Only while Evasion lasts: /stealthui stealthmusic evasion buff. Hear it: /stealthui stealthmusic testevasion" },
     { "stealthMusic.volume", "Volume of these sounds", "The stealth music, the alert and the AFK music. While one plays, the game's Music volume is set to this, and put back when it stops. Hear it with /stealthui stealthmusic test.",
         function() if ns.ApplyOurVolume then ns.ApplyOurVolume() end end, { 0.00, 1.00, 0.05 } },
     { "codec.enabled", "Codec calls for whispers", "Whispers arrive as a codec call: left-click to reply, right-click to hang up, Shift-drag to move. Try it: /stealthui codec test" },

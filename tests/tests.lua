@@ -1930,6 +1930,55 @@ do
   end
   PlaySoundFile, UnitAffectingCombat = oldPSF, oldCombat
 end
+-- your Evasion theme
+do
+  local oldPSF, oldCombat = PlaySoundFile, UnitAffectingCombat
+  PlaySoundFile = function(path) table.insert(played, path); return true, 1 end -- your files are there
+  db.stealthMusic.evasionFile = "my_evasion.ogg"
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers(); runTimers()
+  music = nil
+  local fighting = true
+  UnitAffectingCombat = function() return fighting end
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 1752) -- Sinister Strike: nothing
+  ok(music == nil, "other spells: no theme")
+  ns.StealthAlert() -- spotted: alert music
+  ok(music and music:find("my_alertphase"), "(alert music playing)")
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-2", 5277) -- Evasion
+  ok(music and music:find("my_evasion.ogg"), "Evasion: your theme takes over from the alert music")
+  runTimers() -- Evasion itself runs out...
+  ok(music and music:find("my_evasion.ogg"), "...but the fight goes on, so the theme does too")
+  fighting = false; fire("PLAYER_REGEN_ENABLED")
+  ok(music == nil and not ns.StealthEvasionPlaying(), "the fight ends: the zone music again")
+  -- the higher rank, and someone else's Evasion
+  fighting = true
+  fire("UNIT_SPELLCAST_SUCCEEDED", "target", "cast-3", 26669)
+  ok(music == nil, "someone else's Evasion: nothing")
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-4", 26669)
+  ok(music and music:find("my_evasion.ogg"), "Evasion rank 2 works too")
+  -- Vanish during it: the stealth music takes over
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  ok(music and not music:find("my_evasion") and not ns.StealthEvasionPlaying(), "stealth: the stealth music takes over")
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers(); runTimers()
+  -- "buff" mode: only while Evasion lasts
+  SlashCmdList.STEALTHUI("stealthmusic evasion buff")
+  music = nil
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-5", 5277)
+  ok(music and music:find("my_evasion.ogg"), "buff mode: the theme plays")
+  runTimers()
+  ok(music == nil, "buff mode: it ends with Evasion, even mid-fight")
+  SlashCmdList.STEALTHUI("stealthmusic evasion fight")
+  -- switched off
+  SlashCmdList.STEALTHUI("stealthmusic evasion off")
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-6", 5277)
+  ok(music == nil, "switched off: no theme")
+  SlashCmdList.STEALTHUI("stealthmusic evasion on")
+  -- without the file: nothing
+  PlaySoundFile = function(path) table.insert(played, path); return not path:find("my_evasion"), 1 end
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-7", 5277)
+  ok(music == nil, "no my_evasion file: nothing changes")
+  fighting = false; fire("PLAYER_REGEN_ENABLED"); runTimers()
+  PlaySoundFile, UnitAffectingCombat = oldPSF, oldCombat
+end
 -- codec calls for whispers
 do
   local oldPSF = PlaySoundFile

@@ -4,6 +4,9 @@
 --
 -- The alert: if something knocks you out of stealth into a fight (not when you open on a mob
 -- yourself), your alert sound plays, then your alert music until you drop combat, then the zone music.
+--
+-- Evasion: use the rogue's Evasion and your theme (my_evasion.ogg) plays, looping, until the fight
+-- ends (or only while Evasion lasts: /stealthui stealthmusic evasion buff), then the zone music.
 -- The addon doesn't include alert sounds: put your own in the Sounds folder as my_alert.ogg and
 -- my_alertphase.ogg (or set other names). Without them, nothing plays.
 --
@@ -72,6 +75,8 @@ local generation = 0       -- cancels a pending start when stealth changes again
 local ownActionAt, brokeAt = -100, nil
 local warnedMusicOff = false
 local alertToken = 0       -- which alert the volume is held for
+local evading = false      -- your Evasion theme is playing
+local evasionToken = 0
 
 local function DB() return ns.db.stealthMusic end
 
@@ -122,6 +127,7 @@ local function Start()
     end
     playing, alerting = true, false
     alertToken = alertToken + 1; ns.OurMusicVolume("alert", false) -- back in stealth (Vanish): the alert is over
+    if evading then evading = false; evasionToken = evasionToken + 1; ns.OurMusicVolume("evasion", false) end
     ns.OurMusicVolume("stealth", true)
     PlayMusic(FOLDER .. file)
     if not warnedMusicOff then
@@ -151,6 +157,7 @@ local function FindYourFiles()
     pick("file", "my_stealth", "stealth.ogg")
     pick("alertFile", "my_alert", "my_alert.ogg")
     pick("alertMusicFile", "my_alertphase", "my_alertphase.ogg")
+    pick("evasionFile", "my_evasion", "my_evasion.ogg")
 end
 ns.FindStealthFiles = FindYourFiles
 ns.On("PLAYER_LOGIN", function() C_Timer.After(3, FindYourFiles) end)
@@ -193,6 +200,58 @@ local function Alert()
     end
 end
 ns.On("PLAYER_REGEN_ENABLED", function() if alerting then StopAlert() end end)
+
+-- === EVASION ==================================================================
+-- Your theme while you dodge everything: from the moment you use Evasion until the fight ends
+-- (or, in "buff" mode, while Evasion lasts). It takes over from the alert music.
+local EVASION_IDS = { [5277] = true, [26669] = true }
+local evasionName = nil
+local function IsEvasion(spellID)
+    if ns.IsSecret(spellID) or not spellID then return false end
+    if EVASION_IDS[spellID] then return true end
+    if not evasionName then
+        local ok, name = pcall(function() return C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(5277) or (GetSpellInfo and GetSpellInfo(5277)) end)
+        evasionName = ok and not ns.IsSecret(name) and name or "Evasion"
+    end
+    local ok, name = pcall(function() return C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID) or (GetSpellInfo and GetSpellInfo(spellID)) end)
+    return ok and not ns.IsSecret(name) and name == evasionName or false
+end
+
+-- How long Evasion lasts, from its description ("... for 15 sec."); 15 if it can't be read.
+local function EvasionSeconds(spellID)
+    local ok, text = pcall(function() return C_Spell and C_Spell.GetSpellDescription and C_Spell.GetSpellDescription(spellID) or (GetSpellDescription and GetSpellDescription(spellID)) end)
+    local secs = ok and not ns.IsSecret(text) and type(text) == "string" and tonumber(text:match("(%d+) sec")) or nil
+    return secs or 15
+end
+
+local function StopEvasion()
+    if not evading then return end
+    evading = false
+    evasionToken = evasionToken + 1
+    StopMusic() -- the zone music comes back by itself
+    ns.OurMusicVolume("evasion", false)
+end
+
+local function StartEvasion(spellID)
+    local db = DB()
+    if not (db.evasion and db.evasionFile and db.evasionFile ~= "" and FileThere(db.evasionFile)) then return end
+    if alerting then alerting = false; alertToken = alertToken + 1; ns.OurMusicVolume("alert", false) end -- it takes over
+    evading = true
+    evasionToken = evasionToken + 1
+    local mine = evasionToken
+    ns.OurMusicVolume("evasion", true)
+    PlayMusic(FOLDER .. db.evasionFile) -- loops by itself
+    -- In "buff" mode it ends with Evasion; otherwise when the fight does (or with Evasion, if no fight comes).
+    C_Timer.After(EvasionSeconds(spellID or 5277), function()
+        if mine == evasionToken and (db.evasionUntil == "buff" or not InCombat()) then StopEvasion() end
+    end)
+end
+ns.StealthEvasion, ns.StealthEvasionPlaying = StartEvasion, function() return evading end
+
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+    if unit == "player" and IsEvasion(spellID) then StartEvasion(spellID) end
+end)
+ns.On("PLAYER_REGEN_ENABLED", function() if evading and DB().evasionUntil ~= "buff" then StopEvasion() end end)
 ns.StealthAlert = Alert
 
 -- What happened the last time stealth ended, for /stealthui stealthmusic why.
@@ -248,7 +307,7 @@ ns.On("PLAYER_REGEN_DISABLED", function() if brokeAt and GetTime() - brokeAt <= 
 ns.CheckStealthMusic = Check
 -- Something else played music over ours (the AFK screen): start ours again if still stealthed.
 ns.ResumeStealthMusic = function() playing = false; Check() end
-ns.StealthMusicPlaying = function() return playing, alerting end
+ns.StealthMusicPlaying = function() return playing, alerting, evading end
 
 -- Anything you do yourself (an opener, any spell, starting to swing) counts as you breaking stealth.
 local function OwnAction(_, unit) if unit == nil or unit == "player" then ownActionAt = GetTime() end end
@@ -278,6 +337,15 @@ ns.Command("stealthmusic", function(rest)
         elseif a == "on" then db.alertMusic = true; ns.Print("Alert music on.")
         elseif secs then db.alertLength = secs; ns.Print(("Alert music in a test (testalert) plays for %d seconds; in a fight it plays until combat ends."):format(secs))
         else db.alertMusicFile = arg; db.alertMusic = true; ns.Print(("Alert music: Sounds\\%s."):format(arg)) end
+    elseif cmd == "evasion" and arg ~= "" then
+        local a = arg:lower()
+        if a == "off" then db.evasion = false; StopEvasion(); ns.Print("Evasion theme off.")
+        elseif a == "on" then db.evasion = true; ns.Print("Evasion theme on.")
+        elseif a == "buff" then db.evasionUntil = "buff"; ns.Print("Evasion theme: only while Evasion lasts.")
+        elseif a == "fight" then db.evasionUntil = "fight"; ns.Print("Evasion theme: from Evasion until the fight ends.")
+        else db.evasionFile = arg; db.evasion = true; ns.Print(("Evasion theme: Sounds\\%s."):format(arg)) end
+    elseif cmd == "testevasion" then
+        if evading then StopEvasion(); ns.Print("Stopped.") else StartEvasion(5277); ns.Print("Playing your Evasion theme (15 seconds, or /stealthui stealthmusic testevasion again to stop).") end
     elseif cmd == "check" then
         FindYourFiles()
         local file = db.file or "stealth.ogg"
@@ -308,6 +376,8 @@ ns.Command("stealthmusic", function(rest)
         print(("  Alert: %s, sound Sounds\\%s, then Sounds\\%s until the fight ends."):format(ns.OnOff(db.alert), db.alertFile or "?",
             db.alertMusicFile or "?"))
         print("  |cffffd100/stealthui stealthmusic alert <name>||on||off|r, |cffffd100alertmusic <name>||<seconds>||on||off|r, |cffffd100testalert|r")
+        print(("  Evasion theme: %s, Sounds\\%s, %s. |cffffd100evasion <name>||on||off||fight||buff|r, |cffffd100testevasion|r"):format(
+            ns.OnOff(db.evasion), db.evasionFile or "?", db.evasionUntil == "buff" and "while Evasion lasts" or "until the fight ends"))
     end
 end, "music while you're stealthed, and your alert when you're knocked out of it", 6)
 

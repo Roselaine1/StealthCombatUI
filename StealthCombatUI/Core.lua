@@ -91,6 +91,9 @@ ns.DEFAULTS = {
         alertMusic = true,        -- ...then your alert music until combat drops (alertLength seconds in a test)
         alertMusicFile = "my_alertphase.ogg",
         alertLength = 21,
+        evasion   = true,         -- use Evasion: your theme (my_evasion.ogg), looping...
+        evasionFile = "my_evasion.ogg",
+        evasionUntil = "fight",   -- ...until the fight ends ("buff": only while Evasion lasts)
     },
     pvpSounds = {
         enabled = true,           -- play your own sound files on honorable kills and PvP deaths
