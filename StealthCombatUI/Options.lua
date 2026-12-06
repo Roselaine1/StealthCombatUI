@@ -87,6 +87,8 @@ local OPTIONS = {
     { "rareAlert.enabled", "Rare alerts", "A pop-up, chat line and sound when a rare or rare elite shows up. Turn on enemy nameplates (V) so they're seen as soon as they're on screen." },
     { "rareAlert.sound", "Rare alert sound", "Play a warning sound with the alert." },
     { "rareAlert.flash", "Flash the taskbar", "Flash the game's taskbar icon when a rare shows up while you're tabbed out." },
+    { "questClean.enabled", "Quest item cleanup", "Finds leftover quest items and lists them for you to delete (/stealthui questclean). Never deletes on its own." },
+    { "questClean.notify", "Tell me about leftovers", "After you turn in or abandon a quest, a line in chat says if leftover quest items are waiting." },
     { "turnIns.enabled", "Auto turn-ins", "Hands in reputation turn-ins at quest givers. Hold Shift while talking to do it by hand." },
     { "turnIns.cloth", "Cloth donations", "Wool, silk, mageweave and runecloth for reputation with each capital, including the repeatable Additional Runecloth." },
     { "turnIns.motes", "Motes of Unstable Magic", "Unstable Magic and More Unstable Magic for Archmage Celindra in Dalaran (Nuara Tremorhoof for the Horde)." },
@@ -131,7 +133,7 @@ local PATH_MODULE = {
     uiScale = "UIScale", portraitFX = "PortraitFX", hud = "HUD", interrupt = "Interrupt", cooldowns = "Cooldowns",
     spellFX = "SpellFX", kit = "ClassKit", buffs = "Buffs", sparkles = "Cursor", wisp = "Wisp", pvpSounds = "PvPSounds", stealthMusic = "StealthMusic", afkScreen = "AFKScreen",
     wardrobe = "Wardrobe", bags = "Bags", toasts = "Toasts", lure = "Lure", lockpick = "Lockpick", restock = "Restock",
-    warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns", rareAlert = "RareAlert",
+    warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns", questClean = "QuestClean", rareAlert = "RareAlert",
 }
 local PATH_EXCEPTIONS = { ["hud.finisher"] = "Finisher", ["sparkles.npcs"] = "Wisp" }
 local SEGMENT_MODULE = { kit = "ClassKit", hud = "HUD", lure = "Lure", toasts = "Toasts", farm = "FarmTracker",

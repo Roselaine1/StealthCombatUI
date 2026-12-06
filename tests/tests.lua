@@ -1798,6 +1798,78 @@ do
   db.stealthMusic.file = "stealth.ogg"; PlaySoundFile = oldPSF
   PlaySoundFile = oldPSFAll
 end
+-- quest item cleanup
+do
+  -- bags: a murloc fin (needed: an objective), a sealed letter (needed: the quest text mentions it),
+  -- an old idol (no quest needs it), a starter for a quest not done yet, a starter for a done quest,
+  -- and a dagger (not a quest item at all)
+  local QI = { [9001] = "Murloc Fin", [9002] = "Sealed Letter", [9003] = "Dusty Idol", [9004] = "Worn Map", [9005] = "Old Badge" }
+  local oldInstant, oldBags = C_Item.GetItemInfoInstant, bags
+  C_Item.GetItemInfoInstant = function(id)
+    if QI[id] then return id, "Quest", "Quest", "", 134400 + id, 12, 0 end
+    return oldInstant(id)
+  end
+  C_Item.GetItemNameByID = function(id) return QI[id] or "Dagger" end
+  bags = { [1] = { itemID = 9001, stackCount = 3 }, [2] = { itemID = 9002 }, [3] = { itemID = 9003, stackCount = 2 },
+           [4] = { itemID = 9004 }, [5] = { itemID = 9005 }, [6] = { itemID = 2092 }, [7] = { itemID = 9003 } }
+  C_Container.GetContainerItemQuestInfo = function(bag, slot)
+    if bags[slot] and bags[slot].itemID == 9004 then return { isQuestItem = true, questID = 501, isActive = false } end
+    if bags[slot] and bags[slot].itemID == 9005 then return { isQuestItem = true, questID = 502, isActive = false } end
+    return { isQuestItem = bags[slot] and QI[bags[slot].itemID] ~= nil }
+  end
+  local selected
+  C_QuestLog = C_QuestLog or {}
+  C_QuestLog.GetNumQuestLogEntries = function() return 2 end
+  C_QuestLog.GetInfo = function(i) return ({ { questID = 101 }, { questID = 102 } })[i] end
+  C_QuestLog.GetQuestObjectives = function(q) if q == 101 then return { { text = "Murloc Fin: 3/8" } } end return {} end
+  C_QuestLog.GetSelectedQuest = function() return selected end
+  C_QuestLog.SetSelectedQuest = function(q) selected = q end
+  C_QuestLog.IsQuestFlaggedCompleted = function(q) return q == 502 end
+  GetQuestLogQuestText = function()
+    if selected == 102 then return "Take this Sealed Letter to the guard captain in Lakeshire.", "Deliver the letter." end
+    return "", ""
+  end
+  selected = 101
+  local list = ns.QuestLeftovers()
+  local names = {}
+  for _, it in ipairs(list) do names[it.name] = it.count end
+  ok(names["Dusty Idol"] == 3, "a quest item nothing needs is a leftover (both stacks: 3)")
+  ok(names["Old Badge"] == 1, "a quest starter for a quest you've already done is a leftover")
+  ok(not names["Murloc Fin"], "kept: a quest objective needs it")
+  ok(not names["Sealed Letter"], "kept: the quest's text mentions it (a letter to deliver)")
+  ok(not names["Worn Map"], "kept: it starts a quest you haven't done")
+  ok(not names["Dagger"], "only quest items are ever looked at")
+  ok(selected == 101, "the quest you had selected in your log is selected again afterwards")
+  -- the window, and deleting
+  ns.ShowQuestClean()
+  local win = SCUI_QuestClean
+  ok(win and win:IsShown() and win.delete.text == "Delete 2", "the list shows the 2 leftovers, nothing deleted yet")
+  local deleted = {}
+  local oldPickup, oldClear, oldDelete = C_Container.PickupContainerItem, ClearCursor, DeleteCursorItem
+  C_Container.PickupContainerItem = function(bag, slot) cursorItem = bags[slot] and bags[slot].itemID; cursorSlot = slot end
+  ClearCursor = function() cursorItem = nil end
+  DeleteCursorItem = function() table.insert(deleted, cursorItem); bags[cursorSlot] = nil; cursorItem = nil end
+  ns.QuestDeleteItem(9003)
+  ok(#deleted == 2 and not bags[3] and not bags[7] and bags[5], "deleting the idol removes both its stacks and nothing else")
+  -- the cursor holds something else (it moved): nothing is deleted
+  deleted = {}
+  C_Container.PickupContainerItem = function(bag, slot) cursorItem = 2092 end
+  ns.QuestDeleteItem(9005)
+  ok(#deleted == 0, "if the cursor doesn't hold that exact item, nothing is deleted")
+  -- always keep
+  ns.charDB.questKeep[9005] = true
+  list = ns.QuestLeftovers()
+  ok(#list == 0, "an item you marked always keep isn't offered")
+  ns.charDB.questKeep = {}
+  -- after turning in a quest: a line in chat, only when there's something
+  printed = {}; db.questClean.notify = true
+  fire("QUEST_TURNED_IN"); runTimers()
+  ok(table.concat(printed, " "):find("1 leftover quest item"), "after a turn-in: tells you leftovers are waiting")
+  win:Hide()
+  C_Item.GetItemInfoInstant = oldInstant; C_Item.GetItemNameByID = nil; bags = oldBags
+  C_Container.PickupContainerItem, ClearCursor, DeleteCursorItem = oldPickup, oldClear, oldDelete; cursorItem = nil
+  C_Container.GetContainerItemQuestInfo = nil; GetQuestLogQuestText = nil
+end
 -- reputation turn-ins
 do
   -- a pretend cloth quartermaster: Additional Runecloth takes 20 runecloth each time
