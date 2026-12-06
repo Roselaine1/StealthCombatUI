@@ -42,6 +42,7 @@ StealthMusic.lua
 AFK.lua
 Codec.lua
 MobIntelData.lua
+MobStatsData.lua
 Intel.lua
 Options.lua
 Modules.lua

@@ -2083,7 +2083,14 @@ do
   ok(body:find("Kill for|r Overmaster Pyron", 1, true) and body:find("0/1", 1, true), "your quest to kill it, with your progress")
   ok(body:find("Fiery Plate Gauntlets", 1, true) and body:find("Essence of Fire", 1, true), "a quest item it drops, and what for (from the database)")
   ok(not body:find("Disharmony of Flame", 1, true) and not body:find("The Last Element", 1, true), "the other faction's quests are left out")
-  ok(body:find("Casts spells", 1, true), "a caster: keep Kick ready")
+  ok(body:find("keep Kick ready", 1, true), "a caster: keep Kick ready")
+  -- from the classic world database
+  ok(body:find("Hits 310–400 every 1.2s", 1, true), "how hard and how fast it hits")
+  ok(body:find("Immune:", 1, true) and body:find("Stun", 1, true) and body:find("Bleeds", 1, true) and body:find("Kick", 1, true) and body:find("Fire", 1, true),
+    "what it's immune to (stun, bleeds, Kick, fire)")
+  ok(body:find("Casts:", 1, true), "the spells it casts")
+  ok(body:find("Drops:", 1, true) and body:find("%", 1, true), "its loot with drop chances")
+  ok(body:find("classic database", 1, true), "and where that came from")
   if ns.CLASS == "ROGUE" then
     ok(body:find("Sap |cffff6666no", 1, true) and body:find("Pick Pocket |cffff6666no", 1, true), "an elemental: no Sap, no Pick Pocket")
   end
@@ -2091,11 +2098,39 @@ do
   tgt = { guid = "Creature-0-1-0-1-999999-0000BBBB", name = "Some Bandit", level = 58, class = "normal", type = { "Humanoid", 7 }, power = 1 }
   fire("PLAYER_TARGET_CHANGED")
   body = f.body.text or ""
-  ok(f:IsShown() and body:find("Nothing in the quest database", 1, true), "an unknown mob: says so")
+  ok(f:IsShown() and body:find("Nothing in the databases", 1, true), "an unknown mob: says so")
   if ns.CLASS == "ROGUE" then
     ok(body:find("Sap |cff66ff66yes", 1, true) and body:find("Pick Pocket |cff66ff66yes", 1, true), "a humanoid: Sap yes, Pick Pocket yes")
     ns.OnPickPocket(); fire("PLAYER_TARGET_CHANGED")
     ok((f.body.text or ""):find("already picked", 1, true), "after you pick its pocket: already picked")
+  end
+  -- it learns as you play: a pickpocket and a looted corpse, per kind of mob
+  do
+    local keep = { GetNumLootItems = GetNumLootItems, GetLootSourceInfo = GetLootSourceInfo, GetLootSlotLink = GetLootSlotLink,
+      GetLootSlotInfo = GetLootSlotInfo, GetMoney = GetMoney }
+    local money, src = 1000, "Creature-0-1-0-1-589-0000ABCD"
+    GetMoney = function() return money end
+    GetNumLootItems = function() return 2 end
+    GetLootSourceInfo = function() return src, 1 end
+    GetLootSlotLink = function(slot) if slot == 1 then return "|cffffffff|Hitem:2589::::::::|h[Linen Cloth]|h|r" end end
+    GetLootSlotInfo = function() return nil, "Linen Cloth", 2 end
+    clock = clock + 100
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "pp-1", 921)          -- Pick Pocket
+    fire("LOOT_OPENED"); money = 1250; fire("LOOT_CLOSED"); runTimers()
+    fire("LOOT_OPENED"); fire("LOOT_CLOSED"); runTimers()              -- the same pocket again: counts once
+    local L = db.intelLearned[589]
+    ok(L and L.p and L.p.n == 1 and L.p.i[2589] == 2 and L.p.c == 250, "a pickpocket is remembered once: items and coin")
+    clock = clock + 10
+    src = "Creature-0-1-0-1-589-0000EEEE"                               -- another Pillager, killed and looted
+    fire("LOOT_OPENED"); money = 1300; fire("LOOT_CLOSED"); runTimers()
+    ok(L.k and L.k.n == 1 and L.k.i[2589] == 2, "a looted corpse too, separately")
+    for k, v in pairs(keep) do _G[k] = v end
+    tgt = { guid = "Creature-0-1-0-1-589-0000FFFF", name = "Defias Pillager", level = 15, class = "normal", type = { "Humanoid", 7 }, power = 0 }
+    fire("PLAYER_TARGET_CHANGED")
+    local b = f.body.text or ""
+    ok(b:find("Your picks (1):", 1, true) and b:find("Linen Cloth", 1, true) and b:find("Your loot (1):", 1, true),
+      "the briefing shows what you've seen yourself")
+    if ns.CLASS == "ROGUE" then ok(b:find("Pockets:", 1, true), "and the database's pickpocket table") end
   end
   -- right-click closes it for this target
   scripts[f].OnClick(f, "RightButton")

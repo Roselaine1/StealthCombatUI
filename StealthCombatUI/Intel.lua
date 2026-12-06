@@ -6,6 +6,11 @@
 --     many spawn points it has there, the quests that need it killed, the quest items it drops and
 --     what for, and drops that start a quest
 --   · for quests in your log, your progress ("Defias Pillager slain: 3/10")
+--   · from the classic world database (MobStatsData.lua, cMaNGOS): how hard and fast it hits, its
+--     armor, what it's immune to (stun, Sap, Gouge, bleeds, Kick, poisons...), the spells it casts,
+--     the coin it carries, and its pickpocket, loot and skinning tables with drop chances
+--   · what you've seen yourself: every pickpocket and every corpse you loot is remembered per kind
+--     of mob (account-wide), so the briefing gets truer to Forever the more you play
 -- It goes away when you change or clear your target, when a fight starts, or on right-click.
 -- Shift-drag moves it; Ctrl-scroll sizes it. "Only while stealthed" can be turned off.
 
@@ -27,8 +32,49 @@ local SAPPABLE_NAME = { Beast = true, Dragonkin = true, Demon = true, Humanoid =
 local HUMANOID = 7
 local YES, NO = "|cff66ff66yes|r", "|cffff6666no|r"
 
-local function DB() return ns.db.intel end
 local function Plain(v) if ns.IsSecret(v) then return nil end return v end
+local function DB() return ns.db.intel end
+local function Learned() ns.db.intelLearned = ns.db.intelLearned or {}; return ns.db.intelLearned end
+
+-- Mechanic immunities a rogue cares about (bit n-1 of the database's mask), and magic schools.
+local IMMUNE = { { 12, "Stun" }, { 30, "Sap" }, { 14, "Gouge" }, { 15, "Bleeds" }, { 26, "Kick" }, { 11, "Slows" }, { 3, "Disarm" } }
+local SCHOOLS = { { 2, "Holy" }, { 4, "Fire" }, { 8, "Nature (poisons)" }, { 16, "Frost" }, { 32, "Shadow" }, { 64, "Arcane" } }
+local function HasBit(mask, value) return math.floor((mask or 0) / value) % 2 == 1 end
+local function Mech(mask, n) return HasBit(mask, 2 ^ (n - 1)) end
+
+local function Coin(copper)
+    copper = math.floor(copper or 0)
+    local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+    local parts = {}
+    if g > 0 then parts[#parts + 1] = g .. "|cffffd700g|r" end
+    if s > 0 then parts[#parts + 1] = s .. "|cffc7c7cfs|r" end
+    if c > 0 or #parts == 0 then parts[#parts + 1] = c .. "|cffeda55fc|r" end
+    return table.concat(parts, " ")
+end
+local function Pct(tenths)
+    if tenths >= 100 then return ("%d%%"):format(math.floor(tenths / 10 + 0.5)) end
+    return ("%.1f%%"):format(tenths / 10)
+end
+local QUALITY_HEX = { [0] = "9d9d9d", [1] = "ffffff", [2] = "1eff00", [3] = "0070dd", [4] = "a335ee", [5] = "ff8000" }
+local function ItemText(id)
+    local it = ns.MOB_STAT_ITEMS and ns.MOB_STAT_ITEMS[id]
+    local name = it and it[1] or (C_Item and C_Item.GetItemNameByID and Plain(C_Item.GetItemNameByID(id))) or ("item " .. id)
+    return ("|cff%s%s|r"):format(QUALITY_HEX[it and it[2] or 1] or "ffffff", name)
+end
+-- "Thieves' Tools 9% · Flash Powder 3.7%" from { id, tenths, id, tenths, ... }
+local function ItemList(list, n)
+    local out = {}
+    for i = 1, math.min(#list, n * 2), 2 do out[#out + 1] = ItemText(list[i]) .. " " .. Pct(list[i + 1]) end
+    return table.concat(out, "  ·  ")
+end
+local function SpellName(id)
+    local ok, name = pcall(function()
+        if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
+        return GetSpellInfo and GetSpellInfo(id)
+    end)
+    name = ok and Plain(name) or nil
+    return name or (ns.MOB_SPELL_NAMES and ns.MOB_SPELL_NAMES[id])
+end
 local function Safe(fn, ...) local ok, a, b, c = pcall(fn, ...) if ok then return Plain(a), Plain(b), Plain(c) end end
 
 local function Stealthed()
@@ -119,17 +165,19 @@ function ns.IntelFor(unit)
     local humanoid = typeID == HUMANOID or (not typeID and typeName == "Humanoid")
     local guid = Safe(UnitGUID, unit)
     local picked = guid and ns.WasPickpocketed and ns.WasPickpocketed(guid)
+    local stats = id and ns.MOB_STATS and ns.MOB_STATS[id]
+    if stats and Mech(stats[8], 30) then sap = false end -- immune to Sap
     local can = { (typeName or "Unknown type") }
     if ns.IsClass and ns.IsClass("ROGUE") then
         table.insert(can, "Sap " .. (sap and YES or NO))
-        table.insert(can, "Pick Pocket " .. (humanoid and (picked and "|cffaaaaaaalready picked|r" or YES) or NO))
+        local pocket = humanoid and (picked and "|cffaaaaaaalready picked|r" or (stats and not stats[11] and "|cffaaaaaaempty pockets|r") or YES) or NO
+        table.insert(can, "Pick Pocket " .. pocket)
     end
     add(table.concat(can, "  ·  "))
     local power = Safe(UnitPowerType, unit)
     local mana = power == 0 and (Safe(UnitPowerMax, unit, 0) or 0) > 0
-    if mana then add("|cff88bbffCasts spells: keep Kick ready|r") end
+    if mana and not (stats and stats[10]) then add("|cff88bbffCasts spells: keep Kick ready|r") end
     if Safe(UnitIsTapDenied, unit) then add("|cffaaaaaaTagged by someone else|r") end
-
     -- where it lives
     if info and info[4] and info[4] > 0 then
         local zone = ns.MOB_ZONES and ns.MOB_ZONES[info[4]]
@@ -137,6 +185,48 @@ function ns.IntelFor(unit)
             add(("Lives in %s%s"):format(zone, (info[5] or 0) > 1 and (" (%d spawn points)"):format(info[5]) or ""))
         end
     end
+
+    -- from the classic world database: how it fights, what it shrugs off, what it casts, what it carries
+    if stats then
+        if (stats[2] or 0) > 0 then
+            add(("Hits %d–%d every %.1fs  ·  Armor %s"):format(stats[1], stats[2], (stats[3] or 20) / 10,
+                BreakUpLargeNumbers and BreakUpLargeNumbers(stats[4] or 0) or (stats[4] or 0)))
+        end
+        local immune = {}
+        for _, m in ipairs(IMMUNE) do if Mech(stats[8], m[1]) then immune[#immune + 1] = m[2] end end
+        for _, sc in ipairs(SCHOOLS) do if HasBit(stats[9], sc[1]) then immune[#immune + 1] = sc[2] end end
+        if #immune > 0 then add("|cffff6666Immune: " .. table.concat(immune, ", ") .. "|r") end
+        if stats[10] then
+            local names, seenName = {}, {}
+            for _, sid in ipairs(stats[10]) do
+                local n = SpellName(sid)
+                if n and not seenName[n] and #names < 5 then seenName[n] = true; names[#names + 1] = n end
+            end
+            if #names > 0 then add("|cff88bbffCasts: " .. table.concat(names, ", ") .. "  (keep Kick ready)|r") end
+        end
+        if (stats[6] or 0) > 0 then add("Carries " .. Coin(stats[5]) .. " – " .. Coin(stats[6])) end
+        if stats[11] and ns.IsClass and ns.IsClass("ROGUE") then add("|cffffd100Pockets:|r " .. ItemList(stats[11], 3)) end
+        if stats[12] then add("|cffffd100Drops:|r " .. ItemList(stats[12], 4)) end
+        if stats[13] then add("|cffffd100Skinning:|r " .. ItemList(stats[13], 2)) end
+    end
+
+    -- what you've seen yourself
+    local seen = id and Learned()[id]
+    local function Mine(rec, label)
+        if not (rec and (rec.n or 0) > 0) then return end
+        local list = {}
+        for itemID, count in pairs(rec.i or {}) do list[#list + 1] = { itemID, count } end
+        table.sort(list, function(a, b) return a[2] > b[2] end)
+        local parts = {}
+        for i = 1, math.min(3, #list) do parts[#parts + 1] = ItemText(list[i][1]) .. " ×" .. list[i][2] end
+        local coin = (rec.cn or 0) > 0 and (" avg " .. Coin((rec.c or 0) / rec.cn)) or ""
+        add(("|cff66ccff%s (%d):|r%s%s%s"):format(label, rec.n, coin, #parts > 0 and "  ·  " or "", table.concat(parts, ", ")))
+    end
+    if seen then
+        Mine(seen.p, "Your picks")
+        Mine(seen.k, "Your loot")
+    end
+
 
     -- quests: yours first, with progress; then others it's wanted for
     local yours, others, seen = {}, {}, {}
@@ -172,9 +262,82 @@ function ns.IntelFor(unit)
             end
         end
     end
-    if not info then add("|cff888888Nothing in the quest database about it.|r") end
+    if not info and not stats then add("|cff888888Nothing in the databases about it.|r") end
+    if stats then add("|cff666666Stats and loot: classic database; Forever may differ.|r") end
     return out
 end
+
+-- === LEARNING AS YOU PLAY =====================================================
+-- Every pickpocket and every corpse you loot, per kind of mob: how often, what coin, what items.
+local PICK_POCKET = 921
+local lastPick = -100
+local recorded = {}  -- [kind .. guid] = true: each corpse or pocket counts once
+local open = nil     -- the loot window being watched: { kind, npc, money }
+
+local function NoteLoot()
+    local kind = GetTime() - lastPick < 3 and "p" or "k"
+    local sources, firstNpc = {}, nil
+    for slot = 1, GetNumLootItems() or 0 do
+        local ok, guid = pcall(GetLootSourceInfo, slot)
+        guid = ok and Plain(guid) or nil
+        local npc = guid and guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)")
+        npc = tonumber(npc)
+        if npc then
+            sources[guid] = npc
+            firstNpc = firstNpc or npc
+            local key = kind .. guid
+            if not recorded[key] then
+                local link = Plain(GetLootSlotLink(slot))
+                local itemID = link and ns.ItemIDFromLink(link)
+                if itemID then
+                    local _, _, qty = GetLootSlotInfo(slot)
+                    local mob = Learned()[npc] or {}
+                    Learned()[npc] = mob
+                    mob[kind] = mob[kind] or { n = 0, i = {} }
+                    mob[kind].i[itemID] = (mob[kind].i[itemID] or 0) + (Plain(qty) or 1)
+                end
+            end
+        end
+    end
+    local count = 0
+    for guid, npc in pairs(sources) do
+        local key = kind .. guid
+        if not recorded[key] then
+            recorded[key] = true
+            local mob = Learned()[npc] or {}
+            Learned()[npc] = mob
+            mob[kind] = mob[kind] or { n = 0, i = {} }
+            mob[kind].n = mob[kind].n + 1
+        end
+        count = count + 1
+    end
+    -- coin: only when the loot came from one creature (otherwise there's no telling whose it was)
+    if count == 1 then open = { kind = kind, npc = firstNpc, money = GetMoney() } else open = nil end
+end
+ns.IntelNoteLoot = NoteLoot
+
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+    if unit ~= "player" or ns.IsSecret(spellID) or not spellID then return end
+    if spellID == PICK_POCKET then lastPick = GetTime() return end
+    local ok, name, pick = pcall(function()
+        local get = C_Spell and C_Spell.GetSpellName or GetSpellInfo
+        return get and get(spellID), get and get(PICK_POCKET)
+    end)
+    if ok and name and not ns.IsSecret(name) and name == pick then lastPick = GetTime() end
+end)
+ns.On("LOOT_OPENED", function() pcall(NoteLoot) end)
+ns.On("LOOT_CLOSED", function()
+    local o = open
+    open = nil
+    if not o then return end
+    C_Timer.After(0.3, function()
+        local gained = GetMoney() - o.money
+        if gained > 0 then
+            local rec = Learned()[o.npc] and Learned()[o.npc][o.kind]
+            if rec then rec.c, rec.cn = (rec.c or 0) + gained, (rec.cn or 0) + 1 end
+        end
+    end)
+end)
 
 -- === THE PANEL ================================================================
 
