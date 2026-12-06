@@ -1760,6 +1760,26 @@ do
   runTimers()
   ok(music == nil, "after 21 seconds, the zone music again")
   UnitAffectingCombat = oldCombat
+  -- a mob's aura reveals you; its damage (the fight) starts a second later; no music playing at all
+  clock = clock + 5
+  music = nil
+  stealthNow = true; fire("UPDATE_STEALTH")         -- no runTimers: the music never started
+  played = {}
+  stealthNow = false; fire("UPDATE_STEALTH")
+  clock = clock + 1.2
+  UnitAffectingCombat = function() return true end
+  fire("PLAYER_REGEN_DISABLED")
+  ok(table.concat(played, " "):find("my_alert.ogg"), "revealed by an aura, the fight 1.2 s later, music not even playing: the alert still plays")
+  printed = {}; SlashCmdList.STEALTHUI("stealthmusic why")
+  ok(table.concat(printed, " "):find("alert played"), "/stealthui stealthmusic why says what happened")
+  runTimers(); runTimers()
+  UnitAffectingCombat = oldCombat
+  -- stepping out with no fight: why says so
+  clock = clock + 5
+  stealthNow = true; fire("UPDATE_STEALTH")
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers(); runTimers()
+  printed = {}; SlashCmdList.STEALTHUI("stealthmusic why")
+  ok(table.concat(printed, " "):find("no fight started"), "no fight: no alert, and why says so")
   -- your files aren't there: nothing plays, the zone music is left alone
   alertFileThere = false
   clock = clock + 5

@@ -18,7 +18,7 @@ ns.Define("StealthMusic", function() -- runs only while this module is on (see C
 local FOLDER = "Interface\\AddOns\\StealthCombatUI\\Sounds\\"
 local START_DELAY = 0.3   -- a quick stealth/unstealth doesn't start the music
 
-local SPOTTED_WINDOW = 0.4 -- in a fight this soon after stealth ends, and not by your doing: spotted
+local SPOTTED_WINDOW = 3   -- a fight starting this soon after stealth ends, not by your doing: spotted
 local OWN_ACTION = 1.0     -- an action of yours this soon before stealth ended: you broke it
 
 local playing = false
@@ -130,12 +130,30 @@ local function Alert()
 end
 ns.StealthAlert = Alert
 
-local function Decide()
+-- What happened the last time stealth ended, for /stealthui stealthmusic why.
+local lastBreak = nil
+local wasStealthed = false
+
+-- Stealth ended at brokeAt. Called when a fight starts, and once more when the window closes.
+local function Decide(final)
     local at = brokeAt
-    brokeAt = nil
-    if not at or Stealthed() or not InCombat() then return end
-    if ownActionAt >= at - OWN_ACTION then return end -- you attacked: no alert
-    Alert()
+    if not at then return end
+    if Stealthed() then brokeAt = nil; lastBreak.result = "you went back into stealth" return end
+    if ownActionAt >= at - OWN_ACTION then
+        brokeAt = nil; lastBreak.result = "you broke stealth yourself (a spell or an attack just before): no alert" return
+    end
+    if InCombat() then
+        brokeAt = nil
+        local db = DB()
+        if not db.alert then lastBreak.result = "knocked out of stealth, but the alert is switched off" return end
+        if not FileThere(db.alertFile) then
+            lastBreak.result = ("knocked out of stealth, but Sounds\\%s wasn't found"):format(db.alertFile or "?") return
+        end
+        lastBreak.result = "knocked out of stealth into a fight: alert played"
+        Alert()
+        return
+    end
+    if final then brokeAt = nil; lastBreak.result = "no fight started within 3 seconds: no alert" end
 end
 
 local function Check()
@@ -143,17 +161,25 @@ local function Check()
     generation = generation + 1
     local mine = generation
     if Stealthed() then
+        wasStealthed = true
         brokeAt = nil
         if playing then return end
         C_Timer.After(START_DELAY, function()
             if mine == generation and Stealthed() then Start() end
         end)
-    elseif playing then
-        Stop() -- out of stealth: the music stops at once
-        brokeAt = GetTime()
-        C_Timer.After(SPOTTED_WINDOW, function() if mine == generation then Decide() end end)
+    else
+        if playing then Stop() end -- out of stealth: the music stops at once
+        if wasStealthed then
+            wasStealthed = false
+            brokeAt = GetTime()
+            lastBreak = { at = brokeAt, result = "still deciding" }
+            C_Timer.After(0.3, function() if mine == generation then Decide(false) end end)
+            C_Timer.After(SPOTTED_WINDOW, function() if mine == generation then Decide(true) end end)
+        end
     end
 end
+-- A fight starting just after stealth ended: decide straight away.
+ns.On("PLAYER_REGEN_DISABLED", function() if brokeAt and GetTime() - brokeAt <= SPOTTED_WINDOW then Decide(false) end end)
 ns.CheckStealthMusic = Check
 -- Something else played music over ours (the AFK screen): start ours again if still stealthed.
 ns.ResumeStealthMusic = function() playing = false; Check() end
@@ -201,6 +227,9 @@ ns.Command("stealthmusic", function(rest)
         print(("  Alert: %s — Sounds\\%s %s, Sounds\\%s %s"):format(ns.OnOff(db.alert), db.alertFile or "?",
             FileThere(db.alertFile) and (yes .. "found|r") or (no .. "not found|r"), db.alertMusicFile or "?",
             FileThere(db.alertMusicFile) and (yes .. "found|r") or (no .. "not found|r")))
+    elseif cmd == "why" then
+        if not lastBreak then ns.Print("You haven't left stealth since the last reload.") return end
+        ns.Print(("Last time you left stealth (%d seconds ago): %s."):format(math.floor(GetTime() - lastBreak.at), lastBreak.result))
     elseif cmd == "testalert" then
         Alert()
     elseif cmd == "test" then
@@ -208,6 +237,7 @@ ns.Command("stealthmusic", function(rest)
     else
         ns.Print(("Stealth soundtrack: %s. Music: Sounds\\%s."):format(ns.OnOff(db.enabled), db.file or "stealth.ogg"))
         print("  |cffffd100/stealthui stealthmusic check|r — find out why you don't hear it")
+        print("  |cffffd100/stealthui stealthmusic why|r — what happened the last time you left stealth")
         print("  |cffffd100/stealthui stealthmusic test|r — hear it now (again to stop)")
         print("  |cffffd100/stealthui stealthmusic file <name>|r — your own music from the Sounds folder (name it my_...)")
         print(("  Alert: %s, sound Sounds\\%s, then Sounds\\%s for %ds."):format(ns.OnOff(db.alert), db.alertFile or "?",
