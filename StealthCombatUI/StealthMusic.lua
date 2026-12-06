@@ -254,6 +254,108 @@ end)
 ns.On("PLAYER_REGEN_ENABLED", function() if evading and DB().evasionUntil ~= "buff" then StopEvasion() end end)
 ns.StealthAlert = Alert
 
+-- === SPOTTED: THE RED "!" =====================================================
+-- Knocked out of stealth into a fight: a red "!" pops over each mob that has you targeted
+-- (on its nameplate; turn enemy nameplates on with V). In a fight the game may hide who a
+-- mob is targeting from addons; then that yes/no is handed straight to the game to show or
+-- hide the "!" (SetAlphaFromBoolean). No nameplates: one "!" over your character.
+local MARK_FONT = "Fonts\\FRIZQT__.TTF"
+local marks = {}         -- pool of "!" frames
+local markFor = {}       -- [nameplate] = its "!" for the current spotting
+
+local function NewMark()
+    local m = CreateFrame("Frame", nil, UIParent)
+    m:SetSize(40, 64)
+    m:SetFrameStrata("HIGH")
+    local inner = CreateFrame("Frame", nil, m) -- shown or hidden by "is it targeting you?"
+    inner:SetAllPoints()
+    local white = inner:CreateFontString(nil, "ARTWORK")
+    white:SetFont(MARK_FONT, 54, "THICKOUTLINE")
+    white:SetText("!"); white:SetTextColor(1, 1, 1)
+    white:SetPoint("BOTTOM", 0, 0)
+    local red = inner:CreateFontString(nil, "OVERLAY")
+    red:SetFont(MARK_FONT, 48, "THICKOUTLINE")
+    red:SetText("!"); red:SetTextColor(0.95, 0.07, 0.04)
+    red:SetPoint("BOTTOM", 0, 3)
+    m.inner = inner
+    -- pop up past full size, settle, hold, fade
+    local ag = m:CreateAnimationGroup()
+    local grow = ag:CreateAnimation("Scale")
+    if grow.SetScaleFrom then grow:SetScaleFrom(0.2, 0.2); grow:SetScaleTo(1.35, 1.35) end
+    grow:SetDuration(0.12); grow:SetOrder(1)
+    if grow.SetOrigin then grow:SetOrigin("BOTTOM", 0, 0) end
+    local settle = ag:CreateAnimation("Scale")
+    if settle.SetScaleFrom then settle:SetScaleFrom(1.35, 1.35); settle:SetScaleTo(1, 1) end
+    settle:SetDuration(0.1); settle:SetOrder(2)
+    if settle.SetOrigin then settle:SetOrigin("BOTTOM", 0, 0) end
+    local fade = ag:CreateAnimation("Alpha")
+    if fade.SetFromAlpha then fade:SetFromAlpha(1); fade:SetToAlpha(0) end
+    fade:SetStartDelay(1.3); fade:SetDuration(0.4); fade:SetOrder(3)
+    ag:SetScript("OnFinished", function() m:Hide() end)
+    m.pop = ag
+    m:Hide()
+    return m
+end
+
+local function FreeMark()
+    local taken = {}
+    for _, m in pairs(markFor) do taken[m] = true end -- still this spotting's, even once faded
+    for _, m in ipairs(marks) do if not m:IsShown() and not taken[m] then return m end end
+    local m = NewMark()
+    table.insert(marks, m)
+    return m
+end
+
+local function Pop(m, token)
+    m.popToken = token
+    m:SetAlpha(1)
+    m:Show()
+    m.pop:Stop(); m.pop:Play()
+    C_Timer.After(2, function() if m.popToken == token then m:Hide() end end) -- in case the animation can't finish
+end
+
+local spotToken = 0
+-- Mark the mobs targeting you; again a moment later for any that turn on you just after.
+local function Spotted(again)
+    if not DB().exclaim then return end
+    if not again then spotToken = spotToken + 1; wipe(markFor) end
+    local token = spotToken
+    local plates = C_NamePlate and C_NamePlate.GetNamePlates and select(2, pcall(C_NamePlate.GetNamePlates)) or nil
+    local shown = 0
+    if type(plates) == "table" then
+        for _, plate in ipairs(plates) do
+            local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+            local forbidden = plate.IsForbidden and plate:IsForbidden()
+            if unit and not forbidden then
+                local ok, onYou = pcall(UnitIsUnit, unit .. "target", "player")
+                if ok and (ns.IsSecret(onYou) or onYou) then
+                    local m = markFor[plate]
+                    local fresh = not m
+                    if fresh then m = FreeMark(); markFor[plate] = m end
+                    m:ClearAllPoints()
+                    m:SetPoint("BOTTOM", plate, "TOP", 0, 2)
+                    if ns.IsSecret(onYou) then
+                        if m.inner.SetAlphaFromBoolean then pcall(m.inner.SetAlphaFromBoolean, m.inner, onYou, 1, 0) end
+                    else
+                        m.inner:SetAlpha(1)
+                    end
+                    if fresh then Pop(m, token) end
+                    shown = shown + 1
+                end
+            end
+        end
+    end
+    if shown == 0 and not again then -- no nameplates to go on: one over your character
+        local m = FreeMark()
+        m:ClearAllPoints()
+        m:SetPoint("BOTTOM", UIParent, "CENTER", 0, 90)
+        m.inner:SetAlpha(1)
+        Pop(m, token)
+    end
+    if not again then C_Timer.After(0.5, function() if token == spotToken then Spotted(true) end end) end
+end
+ns.StealthSpotted = Spotted
+
 -- What happened the last time stealth ended, for /stealthui stealthmusic why.
 local lastBreak = nil
 local wasStealthed = false
@@ -269,6 +371,7 @@ local function Decide(final)
     if InCombat() then
         brokeAt = nil
         local db = DB()
+        Spotted()
         if not db.alert then lastBreak.result = "knocked out of stealth, but the alert is switched off" return end
         if not FileThere(db.alertFile) then
             lastBreak.result = ("knocked out of stealth, but Sounds\\%s wasn't found"):format(db.alertFile or "?") return
@@ -364,6 +467,7 @@ ns.Command("stealthmusic", function(rest)
         if not lastBreak then ns.Print("You haven't left stealth since the last reload.") return end
         ns.Print(("Last time you left stealth (%d seconds ago): %s."):format(math.floor(GetTime() - lastBreak.at), lastBreak.result))
     elseif cmd == "testalert" then
+        Spotted()
         Alert()
     elseif cmd == "test" then
         if playing then Stop(); ns.Print("Stopped.") else Start(); ns.Print("Playing the stealth music. /stealthui stealthmusic test again to stop.") end

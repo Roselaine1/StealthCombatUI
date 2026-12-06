@@ -1930,6 +1930,62 @@ do
   end
   PlaySoundFile, UnitAffectingCombat = oldPSF, oldCombat
 end
+-- the red "!" over the mobs that spotted you
+do
+  local oldIsUnit = UnitIsUnit
+  local p1, p2, p3 = Frame(), Frame(), Frame()
+  p1.namePlateUnitToken, p2.namePlateUnitToken, p3.namePlateUnitToken = "nameplate1", "nameplate2", "nameplate3"
+  platesList = { p1, p2, p3 }
+  UnitIsUnit = function(a, b)
+    if a == "nameplate1target" and b == "player" then return true end
+    if a == "nameplate3target" and b == "player" then return SECRET end -- hidden in a fight
+    return a == b
+  end
+  runTimers(); runTimers() -- any earlier "!" gone
+  ns.StealthSpotted()
+  local function markOn(plate)
+    for i = 1, #allFrames do
+      local f = allFrames[i]
+      local a = f.anchors and f.anchors[#f.anchors]
+      if f.shown and f.inner and a and a[2] == plate then return f end
+    end
+  end
+  local m1, m2, m3 = markOn(p1), markOn(p2), markOn(p3)
+  ok(m1 and m1.inner.alpha == 1, "a red ! over the mob that has you targeted")
+  ok(not m2, "none over a mob that doesn't")
+  ok(m3, "a mob whose target the game hides: the ! is there, shown or hidden by the game itself")
+  -- a moment later, another mob turns on you: it gets one too; the first isn't popped twice
+  UnitIsUnit = function(a, b) return (a == "nameplate1target" or a == "nameplate2target") and b == "player" or a == b end
+  local popped = m1.pop.playing
+  m1.pop.playing = false
+  runTimers()
+  ok(markOn(p2), "a mob that turns on you just after gets one too")
+  ok(m1.pop.playing == false, "the first one isn't popped again")
+  runTimers(); runTimers()
+  -- no nameplates: one over you
+  platesList = {}
+  local n = #allFrames
+  ns.StealthSpotted()
+  local overYou
+  for _, f in ipairs(allFrames) do
+    local a = f.anchors and f.anchors[#f.anchors]
+    if f.shown and f.inner and a and a[2] == UIParent then overYou = true end
+  end
+  ok(overYou, "no nameplates: one ! over your character")
+  runTimers(); runTimers()
+  -- switched off
+  db.stealthMusic.exclaim = false
+  platesList = { p1 }
+  local shownBefore = 0
+  for _, f in ipairs(allFrames) do if f.inner and f.shown then shownBefore = shownBefore + 1 end end
+  ns.StealthSpotted()
+  local shownAfter = 0
+  for _, f in ipairs(allFrames) do if f.inner and f.shown then shownAfter = shownAfter + 1 end end
+  ok(shownAfter == shownBefore, "switched off: no !")
+  db.stealthMusic.exclaim = true
+  platesList = nil
+  UnitIsUnit = oldIsUnit
+end
 -- your Evasion theme
 do
   local oldPSF, oldCombat = PlaySoundFile, UnitAffectingCombat
