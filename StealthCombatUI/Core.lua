@@ -116,7 +116,7 @@ ns.DEFAULTS = {
     intel = {
         enabled     = true,       -- a briefing on the enemy you target (Intel.lua)
         stealthOnly = true,       -- only while you're stealthed
-        sound       = true,       -- a soft click when it appears
+        sound       = true,       -- the codec opening and hang-up sounds (no ring)
         foreverDB   = true,       -- use ForeverDB (a separate data addon) if it's installed
     },
     codec = {

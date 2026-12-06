@@ -2074,10 +2074,17 @@ do
     IsQuestFlaggedCompleted = function() return false end,
     GetQuestObjectives = function(q) if q == 4262 then return { { text = "Overmaster Pyron slain: 0/1", numFulfilled = 0, numRequired = 1, finished = false } } end return {} end,
   }
+  -- your own codec sounds are in Sounds; the ring never plays here
+  local oldPSF, heard = PlaySoundFile, {}
+  local mine = { ["my_codec_open.ogg"] = true, ["my_codec_close.ogg"] = true, ["my_codec.ogg"] = true }
+  PlaySoundFile = function(path) local n = path:match("([^\\]+)$"); heard[n] = (heard[n] or 0) + 1; return mine[n] or false, 1 end
+  local function Heard(n) return heard[n] ~= nil end
+  local function Rang() return Heard("my_codec.ogg") or Heard("my_codec.mp3") or Heard("codec.ogg") end
   stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
   fire("PLAYER_TARGET_CHANGED")
   local f = SCUI_Intel
   ok(f and f:IsShown(), "stealthed, an enemy targeted: the intel panel appears")
+  ok(heard["my_codec_open.ogg"] == 1 and not Rang(), "it opens with the codec opening sound, and no ring")
   local body = f.body.text or ""
   ok(f.name.text == "Overmaster Pyron" and (f.sub.text or ""):find("Level 52 Elite"), "its name, level and rank: " .. tostring(f.sub.text))
   ok(body:find("Kill for|r Overmaster Pyron", 1, true) and body:find("0/1", 1, true), "your quest to kill it, with your progress")
@@ -2090,13 +2097,15 @@ do
     "what it's immune to (stun, bleeds, Kick, fire)")
   ok(body:find("Casts:", 1, true), "the spells it casts")
   ok(body:find("Drops:", 1, true) and body:find("%", 1, true), "its loot with drop chances")
-  ok(body:find("classic database", 1, true), "and where that came from")
+  ok(not body:find("classic database", 1, true), "no line at the bottom naming the sources")
   if ns.CLASS == "ROGUE" then
     ok(body:find("Sap |cffff6666no", 1, true) and body:find("Pick Pocket |cffff6666no", 1, true), "an elemental: no Sap, no Pick Pocket")
   end
   -- a humanoid the database doesn't know
   tgt = { guid = "Creature-0-1-0-1-999999-0000BBBB", name = "Some Bandit", level = 58, class = "normal", type = { "Humanoid", 7 }, power = 1 }
+  heard = {}; clock = clock + 5
   fire("PLAYER_TARGET_CHANGED")
+  ok(not Heard("my_codec_open.ogg") and not Heard("my_codec_close.ogg"), "a new target while it's open: no sounds, it just updates")
   body = f.body.text or ""
   ok(f:IsShown() and body:find("Nothing in the databases", 1, true), "an unknown mob: says so")
   if ns.CLASS == "ROGUE" then
@@ -2133,12 +2142,36 @@ do
     if ns.CLASS == "ROGUE" then ok(b:find("Pockets:", 1, true), "and the database's pickpocket table") end
   end
   -- right-click closes it for this target
+  heard = {}; clock = clock + 5
   scripts[f].OnClick(f, "RightButton")
   fire("PLAYER_TARGET_CHANGED")
   ok(not f:IsShown(), "right-click: closed for this target")
+  ok(heard["my_codec_close.ogg"] == 1 and not Rang(), "with the hang-up sound, once")
   tgt = { guid = "Creature-0-1-0-1-9026-0000CCCC", name = "Overmaster Pyron", level = 52, class = "elite", type = { "Elemental", 4 }, power = 0 }
+  heard = {}; clock = clock + 5
   fire("PLAYER_TARGET_CHANGED")
   ok(f:IsShown(), "a new target: it's back")
+  ok(heard["my_codec_open.ogg"] == 1, "with the opening sound again")
+  -- target cleared: the hang-up sound
+  local pyron = tgt
+  heard = {}; clock = clock + 5
+  tgt = nil; fire("PLAYER_TARGET_CHANGED")
+  ok(not f:IsShown() and Heard("my_codec_close.ogg"), "target cleared: gone, with the hang-up sound")
+  -- without your own codec files: a soft click to open, nothing to close
+  mine = {}; soundsPlayed = {}; heard = {}; clock = clock + 5
+  tgt = pyron; fire("PLAYER_TARGET_CHANGED")
+  ok(f:IsShown() and #soundsPlayed == 1, "no opening sound of yours: a soft click instead")
+  tgt = nil; fire("PLAYER_TARGET_CHANGED")
+  ok(#soundsPlayed == 1, "and no click when it closes")
+  -- sounds off: nothing
+  db.intel.sound = false; soundsPlayed = {}; heard = {}; mine = { ["my_codec_open.ogg"] = true, ["my_codec_close.ogg"] = true }
+  clock = clock + 5
+  tgt = pyron; fire("PLAYER_TARGET_CHANGED"); clock = clock + 5
+  tgt = nil; fire("PLAYER_TARGET_CHANGED")
+  ok(next(heard) == nil and #soundsPlayed == 0, "\"Intel sounds\" off: silent")
+  db.intel.sound = true
+  tgt = pyron; fire("PLAYER_TARGET_CHANGED")
+  ok(f:IsShown(), "and back for the rest")
   -- a fight: gone
   combat = true; fire("PLAYER_REGEN_DISABLED")
   ok(not f:IsShown(), "a fight starts: it goes away")
@@ -2154,6 +2187,7 @@ do
   tgt = nil; fire("PLAYER_TARGET_CHANGED")
   ok(not f:IsShown(), "no target: gone")
   for k, v in pairs(saved) do _G[k] = v end
+  PlaySoundFile = oldPSF
   stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
 end
 -- intel with ForeverDB installed: Forever's own numbers win
@@ -2202,7 +2236,7 @@ do
   ok(body:find("Respawns in about 5m 0s", 1, true) and body:find("Camps by the Molsen farm", 1, true), "respawn time and a tip")
   ok(body:find("Hits 15–21", 1, true) and body:find("Fireball", 1, true), "the classic database still gives its stats and spells")
   if ns.CLASS == "ROGUE" then ok(body:find("Pockets:", 1, true), "and its pickpocket table (ForeverDB has none)") end
-  ok(body:find("ForeverDB (counted on Forever)", 1, true), "and says where each part came from")
+  ok(not body:find("counted on Forever", 1, true) and not body:find("classic database", 1, true), "and no source line at the bottom")
   fire("PLAYER_TARGET_CHANGED")
   ok(loads == 1, "loaded only once")
   printed = {}; SlashCmdList.STEALTHUI("intel")

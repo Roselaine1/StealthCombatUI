@@ -15,6 +15,7 @@
 --   · what you've seen yourself: every pickpocket and every corpse you loot is remembered per kind
 --     of mob (account-wide), so the briefing gets truer to Forever the more you play
 -- It goes away when you change or clear your target, when a fight starts, or on right-click.
+-- It opens and closes with the codec's opening and hang-up sounds (yours, in Sounds), never the ring.
 -- Shift-drag moves it; Ctrl-scroll sizes it. "Only while stealthed" can be turned off.
 
 local _, ns = ...
@@ -322,10 +323,8 @@ function ns.IntelFor(unit)
     end
 
     -- what it carries: Forever's own counts (ForeverDB) where there are any, else the classic database
-    local fromForever = false
     local gold = F and F.gold and F.gold[id]
     if gold then
-        fromForever = true
         add(("Carries about %s  |cff888888(%s – %s, %d kills on Forever)|r"):format(Coin(gold[1]), Coin(gold[2]), Coin(gold[3]), gold[4] or 0))
     elseif stats and (stats[6] or 0) > 0 then
         add("Carries " .. Coin(stats[5]) .. " – " .. Coin(stats[6]))
@@ -340,10 +339,10 @@ function ns.IntelFor(unit)
             for _, l in ipairs({ good or {}, common or {} }) do for _, v in ipairs(l) do fdrops[#fdrops + 1] = v end end
         end
     end
-    if fdrops then fromForever = true; add("|cffffd100Drops:|r " .. ItemList(fdrops, 7))
+    if fdrops then add("|cffffd100Drops:|r " .. ItemList(fdrops, 7))
     elseif stats and stats[12] then add("|cffffd100Drops:|r " .. ItemList(stats[12], 4)) end
     local fskin = F and ForeverList(id, "s", 2, 20)
-    if fskin then fromForever = true; add("|cffffd100Skinning:|r " .. ItemList(fskin, 2))
+    if fskin then add("|cffffd100Skinning:|r " .. ItemList(fskin, 2))
     elseif stats and stats[13] then add("|cffffd100Skinning:|r " .. ItemList(stats[13], 2)) end
     local resp = F and F.resp and F.resp["c" .. (id or 0)]
     if resp then add("Respawns in about " .. Duration(resp)) end
@@ -408,11 +407,6 @@ function ns.IntelFor(unit)
         end
     end
     if not info and not stats and not fnpc then add("|cff888888Nothing in the databases about it.|r") end
-    if fromForever then
-        add("|cff666666Loot and coin: ForeverDB (counted on Forever). Stats and pockets: classic database.|r")
-    elseif stats then
-        add("|cff666666Stats and loot: classic database; Forever may differ." .. (F and "" or " Install ForeverDB for Forever's own numbers.") .. "|r")
-    end
     return out
 end
 
@@ -490,7 +484,37 @@ end)
 
 -- === THE PANEL ================================================================
 
-local panel, lastSound = nil, -100
+local panel, lastOpen, lastClose = nil, -100, -100
+
+-- The codec's own opening and hang-up sounds (your my_codec_open and my_codec_close files in
+-- Sounds), never the ring. Without an opening sound of yours, a soft click.
+local SOUNDS = "Interface\\AddOns\\StealthCombatUI\\Sounds\\"
+local function PlayFirst(names)
+    for _, name in ipairs(names) do
+        local ok, willPlay = pcall(PlaySoundFile, SOUNDS .. name, "Master")
+        if ok and willPlay then return true end
+    end
+    return false
+end
+local function OpenSound()
+    if not DB().sound or GetTime() - lastOpen < 1 then return end
+    lastOpen = GetTime()
+    if not PlayFirst({ "my_codec_open.ogg", "my_codec_open.mp3" }) then
+        PlaySound((SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) or 856, "SFX")
+    end
+end
+local function CloseSound()
+    if not DB().sound or GetTime() - lastClose < 1 then return end
+    lastClose = GetTime()
+    PlayFirst({ "my_codec_close.ogg", "my_codec_close.mp3" })
+end
+-- Every way it goes away comes through here, so the hang-up sound plays once.
+local function Close()
+    if panel and panel:IsShown() then
+        panel:Hide()
+        CloseSound()
+    end
+end
 
 local function Tex(parent, layer, c)
     local t = parent:CreateTexture(nil, layer or "ARTWORK")
@@ -561,7 +585,7 @@ local function Build()
 
     f:RegisterForClicks("RightButtonUp")
     f:RegisterForDrag("LeftButton")
-    f:SetScript("OnClick", function(self) self:Hide(); self.dismissed = Safe(UnitGUID, "target") end)
+    f:SetScript("OnClick", function(self) self.dismissed = Safe(UnitGUID, "target"); Close() end)
     f:SetScript("OnDragStart", function(self) if IsShiftKeyDown() then self:StartMoving() end end)
     f:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
@@ -586,7 +610,7 @@ end
 
 local function Refresh()
     if not Wanted() then
-        if panel then panel:Hide() end
+        Close()
         return
     end
     if not panel then Build() end
@@ -594,7 +618,7 @@ local function Refresh()
     if panel.dismissed and panel.dismissed == guid then return end -- you closed it for this one
     panel.dismissed = nil
     local intel = ns.IntelFor("target")
-    if not intel then panel:Hide() return end
+    if not intel then Close() return end
     local wasShown = panel:IsShown()
     panel.name:SetText(intel.name)
     panel.title:SetText(intel.title or "")
@@ -606,16 +630,13 @@ local function Refresh()
     panel.model:SetUnit("target")
     if panel.model.SetPortraitZoom then panel.model:SetPortraitZoom(0.9) end
     panel.guid = guid
-    if not wasShown and DB().sound and GetTime() - lastSound > 3 then
-        lastSound = GetTime()
-        PlaySound((SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) or 856, "SFX")
-    end
+    if not wasShown then OpenSound() end
 end
 ns.IntelRefresh = Refresh
 
 ns.On("PLAYER_TARGET_CHANGED", Refresh)
 ns.On("UPDATE_STEALTH", function() C_Timer.After(0.1, Refresh) end)
-ns.On("PLAYER_REGEN_DISABLED", function() if panel then panel:Hide() end end)
+ns.On("PLAYER_REGEN_DISABLED", Close)
 ns.On("PLAYER_REGEN_ENABLED", function() C_Timer.After(0.5, Refresh) end)
 ns.On("QUEST_LOG_UPDATE", function() if panel and panel:IsShown() then Refresh() end end)
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit)
