@@ -41,5 +41,7 @@ PvPSounds.lua
 StealthMusic.lua
 AFK.lua
 Codec.lua
+MobIntelData.lua
+Intel.lua
 Options.lua
 Modules.lua

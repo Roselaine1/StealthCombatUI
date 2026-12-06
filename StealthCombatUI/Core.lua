@@ -94,7 +94,7 @@ ns.DEFAULTS = {
         exclaim   = true,         -- a red "!" over the mobs that spotted you
         evasion   = true,         -- use Evasion: your theme (my_evasion.ogg), looping...
         evasionFile = "my_evasion.ogg",
-        evasionUntil = "fight",   -- ...until the fight ends ("buff": only while Evasion lasts)
+        evasionUntil = "buff",    -- ...while Evasion lasts ("fight": until the fight ends)
     },
     pvpSounds = {
         enabled = true,           -- play your own sound files on honorable kills and PvP deaths
@@ -112,6 +112,11 @@ ns.DEFAULTS = {
     },
     lockpick = {
         enabled = true,           -- one-click lockpicking window when a lockbox is in your bags
+    },
+    intel = {
+        enabled     = true,       -- a briefing on the enemy you target (Intel.lua)
+        stealthOnly = true,       -- only while you're stealthed
+        sound       = true,       -- a soft click when it appears
     },
     codec = {
         enabled  = true,          -- whispers arrive as a codec call (Codec.lua)
@@ -367,9 +372,9 @@ ns.SEGMENT_LABELS = {
     kit = "Class tools bar", hud = "Health / power HUD", lure = "Lure button", toasts = "Loot pop-ups",
     wardrobe = "Wardrobe window", lockpick = "Lockpicking window", ledger = "Shadow Ledger",
     farm = "Farming tracker", restock = "Restock list", cooldowns = "Cooldown strip", settings = "Settings window",
-    codec = "Codec window",
+    codec = "Codec window", intel = "Intel panel",
 }
-ns.SEGMENT_ORDER = { "cooldowns", "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger", "codec" }
+ns.SEGMENT_ORDER = { "cooldowns", "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger", "codec", "intel" }
 local MIN_SIZE, MAX_SIZE = 0.5, 2.0
 
 local function SegmentScale(key) return (ns.db and ns.db.scales[key]) or 1 end
@@ -474,6 +479,7 @@ ns.MODULE_INFO = {
     { key = "Wisp",        cat = "social",    label = "Wisps",               desc = "A floating wisp over people you often play with, and glints over friendly NPCs.", setting = "wisp.enabled" },
     { key = "AFKScreen",   cat = "social",    label = "AFK screen",          desc = "Go AFK and the interface fades: the camera circles your character, and a screen in your class's style shows your class's effect, a line in its voice and what your class keeps track of.", setting = "afkScreen.enabled" },
     { key = "StealthMusic", cat = "social",   label = "Stealth soundtrack",  desc = "Music while you're stealthed, in place of the zone music. It stops the moment you leave stealth. Use the included track or your own.", setting = "stealthMusic.enabled" },
+    { key = "Intel",       cat = "combat",    label = "Intel call",          desc = "Target an enemy while stealthed and a briefing appears: can you Sap it or pick its pocket, does it cast, its level range, where it lives, and every quest it's part of (kill it, quest items it drops), with your progress. From the quest database.", setting = "intel.enabled" },
     { key = "Codec",       cat = "social",    label = "Codec calls",         desc = "Whispers arrive as a codec call: a ring, the caller's face and yours, their own frequency, and their words typed out. Left-click to reply. Calls wait until a fight is over.", setting = "codec.enabled" },
     { key = "Language",    cat = "social",    label = "Darnassian",          desc = "Night Elf characters speak Darnassian when they log in." },
 }

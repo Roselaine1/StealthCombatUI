@@ -1995,6 +1995,19 @@ do
   music = nil
   local fighting = true
   UnitAffectingCombat = function() return fighting end
+  -- by default it stops when Evasion wears off, even mid-fight
+  db.stealthMusic.evasionUntil, db.stealthMusic.evasionUntilChosen = "fight", nil
+  fire("PLAYER_LOGIN")
+  ok(db.stealthMusic.evasionUntil == "buff", "stops with Evasion by default (an old 'fight' setting is switched over)")
+  music = nil
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-0", 5277)
+  ok(music and music:find("my_evasion.ogg"), "Evasion: your theme")
+  runTimers()
+  ok(music == nil, "Evasion wears off: the theme stops, mid-fight")
+  -- "fight" mode, from here on
+  SlashCmdList.STEALTHUI("stealthmusic evasion fight")
+  fire("PLAYER_LOGIN")
+  ok(db.stealthMusic.evasionUntil == "fight", "once you choose \"fight\", it stays chosen")
   fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 1752) -- Sinister Strike: nothing
   ok(music == nil, "other spells: no theme")
   ns.StealthAlert() -- spotted: alert music
@@ -2034,6 +2047,79 @@ do
   ok(music == nil, "no my_evasion file: nothing changes")
   fighting = false; fire("PLAYER_REGEN_ENABLED"); runTimers()
   PlaySoundFile, UnitAffectingCombat = oldPSF, oldCombat
+end
+-- the intel call on your target
+do
+  local saved = { UnitExists = UnitExists, UnitGUID = UnitGUID, UnitName = UnitName, UnitLevel = UnitLevel,
+    UnitClassification = UnitClassification, UnitCreatureType = UnitCreatureType, UnitCanAttack = UnitCanAttack,
+    UnitIsPlayer = UnitIsPlayer, UnitIsDead = UnitIsDead, UnitPowerType = UnitPowerType, UnitPowerMax = UnitPowerMax,
+    UnitHealthMax = UnitHealthMax, UnitFactionGroup = UnitFactionGroup, UnitIsTapDenied = UnitIsTapDenied, C_QuestLog = C_QuestLog }
+  local tgt = { guid = "Creature-0-1-0-1-9026-0000AAAA", name = "Overmaster Pyron", level = 52, class = "elite", type = { "Elemental", 4 }, power = 0 }
+  UnitExists = function(u) return u == "player" or (u == "target" and tgt ~= nil) end
+  UnitGUID = function(u) return u == "target" and tgt and tgt.guid or "Player-1-ME" end
+  UnitName = function(u) if u == "target" and tgt then return tgt.name end return "Rose" end
+  UnitLevel = function(u) return u == "target" and tgt and tgt.level or 60 end
+  UnitClassification = function(u) return u == "target" and tgt and tgt.class or "normal" end
+  UnitCreatureType = function(u) if u == "target" and tgt then return tgt.type[1], tgt.type[2] end end
+  UnitCanAttack = function(a, b) return b == "target" end
+  UnitIsPlayer = function(u) return u == "player" end
+  UnitIsDead = function() return false end
+  UnitPowerType = function(u) return u == "target" and tgt and tgt.power or 3 end
+  UnitPowerMax = function() return 1000 end
+  UnitHealthMax = function() return 9000 end
+  UnitFactionGroup = function() return "Alliance" end
+  UnitIsTapDenied = function() return false end
+  C_QuestLog = {
+    GetLogIndexForQuestID = function(q) if q == 4262 then return 3 end end,
+    IsQuestFlaggedCompleted = function() return false end,
+    GetQuestObjectives = function(q) if q == 4262 then return { { text = "Overmaster Pyron slain: 0/1", numFulfilled = 0, numRequired = 1, finished = false } } end return {} end,
+  }
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  fire("PLAYER_TARGET_CHANGED")
+  local f = SCUI_Intel
+  ok(f and f:IsShown(), "stealthed, an enemy targeted: the intel panel appears")
+  local body = f.body.text or ""
+  ok(f.name.text == "Overmaster Pyron" and (f.sub.text or ""):find("Level 52 Elite"), "its name, level and rank: " .. tostring(f.sub.text))
+  ok(body:find("Kill for|r Overmaster Pyron", 1, true) and body:find("0/1", 1, true), "your quest to kill it, with your progress")
+  ok(body:find("Fiery Plate Gauntlets", 1, true) and body:find("Essence of Fire", 1, true), "a quest item it drops, and what for (from the database)")
+  ok(not body:find("Disharmony of Flame", 1, true) and not body:find("The Last Element", 1, true), "the other faction's quests are left out")
+  ok(body:find("Casts spells", 1, true), "a caster: keep Kick ready")
+  if ns.CLASS == "ROGUE" then
+    ok(body:find("Sap |cffff6666no", 1, true) and body:find("Pick Pocket |cffff6666no", 1, true), "an elemental: no Sap, no Pick Pocket")
+  end
+  -- a humanoid the database doesn't know
+  tgt = { guid = "Creature-0-1-0-1-999999-0000BBBB", name = "Some Bandit", level = 58, class = "normal", type = { "Humanoid", 7 }, power = 1 }
+  fire("PLAYER_TARGET_CHANGED")
+  body = f.body.text or ""
+  ok(f:IsShown() and body:find("Nothing in the quest database", 1, true), "an unknown mob: says so")
+  if ns.CLASS == "ROGUE" then
+    ok(body:find("Sap |cff66ff66yes", 1, true) and body:find("Pick Pocket |cff66ff66yes", 1, true), "a humanoid: Sap yes, Pick Pocket yes")
+    ns.OnPickPocket(); fire("PLAYER_TARGET_CHANGED")
+    ok((f.body.text or ""):find("already picked", 1, true), "after you pick its pocket: already picked")
+  end
+  -- right-click closes it for this target
+  scripts[f].OnClick(f, "RightButton")
+  fire("PLAYER_TARGET_CHANGED")
+  ok(not f:IsShown(), "right-click: closed for this target")
+  tgt = { guid = "Creature-0-1-0-1-9026-0000CCCC", name = "Overmaster Pyron", level = 52, class = "elite", type = { "Elemental", 4 }, power = 0 }
+  fire("PLAYER_TARGET_CHANGED")
+  ok(f:IsShown(), "a new target: it's back")
+  -- a fight: gone
+  combat = true; fire("PLAYER_REGEN_DISABLED")
+  ok(not f:IsShown(), "a fight starts: it goes away")
+  combat = false; fire("PLAYER_REGEN_ENABLED"); runTimers()
+  ok(f:IsShown(), "and comes back after, if you're still stealthed with it targeted")
+  -- out of stealth: only while stealthed
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
+  ok(not f:IsShown(), "out of stealth: gone")
+  SlashCmdList.STEALTHUI("intel always")
+  ok(f:IsShown(), "\"always\": shown out of stealth too")
+  SlashCmdList.STEALTHUI("intel always")
+  -- no target: gone
+  tgt = nil; fire("PLAYER_TARGET_CHANGED")
+  ok(not f:IsShown(), "no target: gone")
+  for k, v in pairs(saved) do _G[k] = v end
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
 end
 -- codec calls for whispers
 do

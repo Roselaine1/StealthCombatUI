@@ -5,8 +5,8 @@
 -- The alert: if something knocks you out of stealth into a fight (not when you open on a mob
 -- yourself), your alert sound plays, then your alert music until you drop combat, then the zone music.
 --
--- Evasion: use the rogue's Evasion and your theme (my_evasion.ogg) plays, looping, until the fight
--- ends (or only while Evasion lasts: /stealthui stealthmusic evasion buff), then the zone music.
+-- Evasion: use the rogue's Evasion and your theme (my_evasion.ogg) plays, looping, while Evasion
+-- lasts (or until the fight ends: /stealthui stealthmusic evasion fight), then the zone music.
 -- The addon doesn't include alert sounds: put your own in the Sounds folder as my_alert.ogg and
 -- my_alertphase.ogg (or set other names). Without them, nothing plays.
 --
@@ -202,8 +202,8 @@ end
 ns.On("PLAYER_REGEN_ENABLED", function() if alerting then StopAlert() end end)
 
 -- === EVASION ==================================================================
--- Your theme while you dodge everything: from the moment you use Evasion until the fight ends
--- (or, in "buff" mode, while Evasion lasts). It takes over from the alert music.
+-- Your theme while you dodge everything: from the moment you use Evasion until it wears off
+-- (or, in "fight" mode, until the fight ends). It takes over from the alert music.
 local EVASION_IDS = { [5277] = true, [26669] = true }
 local evasionName = nil
 local function IsEvasion(spellID)
@@ -252,6 +252,8 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if unit == "player" and IsEvasion(spellID) then StartEvasion(spellID) end
 end)
 ns.On("PLAYER_REGEN_ENABLED", function() if evading and DB().evasionUntil ~= "buff" then StopEvasion() end end)
+-- The first version played it until the fight ended; now it stops with Evasion unless you've chosen otherwise.
+ns.On("PLAYER_LOGIN", function() local db = DB(); if not db.evasionUntilChosen then db.evasionUntil = "buff" end end)
 ns.StealthAlert = Alert
 
 -- === SPOTTED: THE RED "!" =====================================================
@@ -444,8 +446,8 @@ ns.Command("stealthmusic", function(rest)
         local a = arg:lower()
         if a == "off" then db.evasion = false; StopEvasion(); ns.Print("Evasion theme off.")
         elseif a == "on" then db.evasion = true; ns.Print("Evasion theme on.")
-        elseif a == "buff" then db.evasionUntil = "buff"; ns.Print("Evasion theme: only while Evasion lasts.")
-        elseif a == "fight" then db.evasionUntil = "fight"; ns.Print("Evasion theme: from Evasion until the fight ends.")
+        elseif a == "buff" then db.evasionUntil, db.evasionUntilChosen = "buff", true; ns.Print("Evasion theme: while Evasion lasts.")
+        elseif a == "fight" then db.evasionUntil, db.evasionUntilChosen = "fight", true; ns.Print("Evasion theme: from Evasion until the fight ends.")
         else db.evasionFile = arg; db.evasion = true; ns.Print(("Evasion theme: Sounds\\%s."):format(arg)) end
     elseif cmd == "testevasion" then
         if evading then StopEvasion(); ns.Print("Stopped.") else StartEvasion(5277); ns.Print("Playing your Evasion theme (15 seconds, or /stealthui stealthmusic testevasion again to stop).") end

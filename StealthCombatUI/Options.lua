@@ -67,9 +67,12 @@ local OPTIONS = {
     { "stealthMusic.alert", "Alert when knocked out of stealth", "Your alert sound (Sounds\\my_alert.ogg) when something knocks you out of stealth into a fight. Opening on a mob yourself plays nothing. Without the file, nothing plays." },
     { "stealthMusic.alertMusic", "Alert music", "Then your alert music (Sounds\\my_alertphase.ogg) until you drop combat, then the zone music." },
     { "stealthMusic.exclaim", "Red \"!\" when you're spotted", "Knocked out of stealth into a fight: a red ! pops over each mob that has you targeted (needs enemy nameplates: V), or over you if there are none. /stealthui stealthmusic testalert shows it." },
-    { "stealthMusic.evasion", "Evasion theme", "Use Evasion and your theme (Sounds\\my_evasion.ogg) plays, looping, until the fight ends; it takes over from the alert music. Only while Evasion lasts: /stealthui stealthmusic evasion buff. Hear it: /stealthui stealthmusic testevasion" },
+    { "stealthMusic.evasion", "Evasion theme", "Use Evasion and your theme (Sounds\\my_evasion.ogg) plays, looping, until Evasion wears off; it takes over from the alert music. Until the fight ends instead: /stealthui stealthmusic evasion fight. Hear it: /stealthui stealthmusic testevasion" },
     { "stealthMusic.volume", "Volume of these sounds", "The stealth music, the alert and the AFK music. While one plays, the game's Music volume is set to this, and put back when it stops. Hear it with /stealthui stealthmusic test.",
         function() if ns.ApplyOurVolume then ns.ApplyOurVolume() end end, { 0.00, 1.00, 0.05 } },
+    { "intel.enabled", "Intel call on your target", "A briefing on the enemy you target: Sap and Pick Pocket, caster, level range, where it lives, the quests it's part of and your progress. Right-click to close; Shift-drag to move." },
+    { "intel.stealthOnly", "Only while stealthed", "Off: the briefing also appears when you target an enemy out of stealth (never in a fight)." },
+    { "intel.sound", "Intel click", "A soft click when the briefing appears." },
     { "codec.enabled", "Codec calls for whispers", "Whispers arrive as a codec call: left-click to reply, right-click to hang up, Shift-drag to move. Try it: /stealthui codec test" },
     { "codec.sound", "Codec sounds", "The ring when a call comes in (Sounds\\codec.ogg, or your own my_codec.ogg), and your own my_codec_open.ogg when it opens and my_codec_close.ogg when you hang up." },
     { "codec.silhouette", "Silhouettes for faraway callers", "Someone nearby or in your group shows their real face. Anyone else shows their race and sex as a black silhouette that talks; turn this off to see their race in full colour." },
@@ -145,11 +148,11 @@ local PATH_MODULE = {
     uiScale = "UIScale", portraitFX = "PortraitFX", hud = "HUD", interrupt = "Interrupt", cooldowns = "Cooldowns",
     spellFX = "SpellFX", kit = "ClassKit", buffs = "Buffs", sparkles = "Cursor", wisp = "Wisp", pvpSounds = "PvPSounds", stealthMusic = "StealthMusic", afkScreen = "AFKScreen",
     wardrobe = "Wardrobe", bags = "Bags", toasts = "Toasts", lure = "Lure", lockpick = "Lockpick", restock = "Restock",
-    warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns", questClean = "QuestClean", rareAlert = "RareAlert", codec = "Codec",
+    warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns", questClean = "QuestClean", rareAlert = "RareAlert", codec = "Codec", intel = "Intel",
 }
 local PATH_EXCEPTIONS = { ["hud.finisher"] = "Finisher", ["sparkles.npcs"] = "Wisp" }
 local SEGMENT_MODULE = { kit = "ClassKit", hud = "HUD", lure = "Lure", toasts = "Toasts", farm = "FarmTracker",
-    restock = "Restock", wardrobe = "Wardrobe", lockpick = "Lockpick", ledger = "Ledger", cooldowns = "Cooldowns", codec = "Codec" }
+    restock = "Restock", wardrobe = "Wardrobe", lockpick = "Lockpick", ledger = "Ledger", cooldowns = "Cooldowns", codec = "Codec", intel = "Intel" }
 
 function ns.OptionModule(path)
     if PATH_EXCEPTIONS[path] then return PATH_EXCEPTIONS[path] end

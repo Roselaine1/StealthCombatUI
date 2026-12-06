@@ -12,6 +12,6 @@ SIL Open Font License 1.1 (Fonts/OFL.txt).
 
 honor.ogg and death.ogg are your own files; see README.txt.
 
-Quest item data (QuestItemData.lua): from QuestieDB (https://github.com/Questie/QuestieDB), which was built
+Quest item and mob intel data (QuestItemData.lua, MobIntelData.lua): from QuestieDB (https://github.com/Questie/QuestieDB), which was built
 from Questie (https://github.com/Questie/Questie), used under the GPLv3 terms their licence offers.
 Their licence notes that not every historic Questie contributor has agreed to the GPL; see their LICENSE.md.

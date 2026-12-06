@@ -261,6 +261,9 @@ local function RefreshCoins()
     end
 end
 
+-- Whether you've picked this one's pocket (this session).
+function ns.WasPickpocketed(guid) return guid and picked[guid] or false end
+
 -- Called by the ledger when Pick Pocket lands on your target.
 function ns.OnPickPocket()
     local guid = PlateGUID("target")
