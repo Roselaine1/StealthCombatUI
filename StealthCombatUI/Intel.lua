@@ -15,7 +15,8 @@
 --   · what you've seen yourself: every pickpocket and every corpse you loot is remembered per kind
 --     of mob (account-wide), so the briefing gets truer to Forever the more you play
 -- It goes away when you change or clear your target, when a fight starts, or on right-click.
--- It opens and closes with the codec's opening and hang-up sounds (yours, in Sounds), never the ring.
+-- It opens and closes with the codec's opening and hang-up sounds (yours, in Sounds), never the ring,
+-- and goes quietly when a fight starts.
 -- Shift-drag moves it; Ctrl-scroll sizes it. "Only while stealthed" can be turned off.
 
 local _, ns = ...
@@ -508,11 +509,13 @@ local function CloseSound()
     lastClose = GetTime()
     PlayFirst({ "my_codec_close.ogg", "my_codec_close.mp3" })
 end
--- Every way it goes away comes through here, so the hang-up sound plays once.
+-- Every way it goes away comes through here, so the hang-up sound plays once. Quiet when a fight
+-- starts; your opener breaks stealth a moment before the fight does, so wait a beat to tell.
 local function Close()
     if panel and panel:IsShown() then
         panel:Hide()
-        CloseSound()
+        if InFight() then return end
+        C_Timer.After(0.3, function() if not InFight() then CloseSound() end end)
     end
 end
 

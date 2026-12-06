@@ -2144,7 +2144,7 @@ do
   -- right-click closes it for this target
   heard = {}; clock = clock + 5
   scripts[f].OnClick(f, "RightButton")
-  fire("PLAYER_TARGET_CHANGED")
+  fire("PLAYER_TARGET_CHANGED"); runTimers()
   ok(not f:IsShown(), "right-click: closed for this target")
   ok(heard["my_codec_close.ogg"] == 1 and not Rang(), "with the hang-up sound, once")
   tgt = { guid = "Creature-0-1-0-1-9026-0000CCCC", name = "Overmaster Pyron", level = 52, class = "elite", type = { "Elemental", 4 }, power = 0 }
@@ -2155,31 +2155,45 @@ do
   -- target cleared: the hang-up sound
   local pyron = tgt
   heard = {}; clock = clock + 5
-  tgt = nil; fire("PLAYER_TARGET_CHANGED")
+  tgt = nil; fire("PLAYER_TARGET_CHANGED"); runTimers()
   ok(not f:IsShown() and Heard("my_codec_close.ogg"), "target cleared: gone, with the hang-up sound")
   -- without your own codec files: a soft click to open, nothing to close
   mine = {}; soundsPlayed = {}; heard = {}; clock = clock + 5
   tgt = pyron; fire("PLAYER_TARGET_CHANGED")
   ok(f:IsShown() and #soundsPlayed == 1, "no opening sound of yours: a soft click instead")
-  tgt = nil; fire("PLAYER_TARGET_CHANGED")
+  tgt = nil; fire("PLAYER_TARGET_CHANGED"); runTimers()
   ok(#soundsPlayed == 1, "and no click when it closes")
   -- sounds off: nothing
   db.intel.sound = false; soundsPlayed = {}; heard = {}; mine = { ["my_codec_open.ogg"] = true, ["my_codec_close.ogg"] = true }
   clock = clock + 5
   tgt = pyron; fire("PLAYER_TARGET_CHANGED"); clock = clock + 5
-  tgt = nil; fire("PLAYER_TARGET_CHANGED")
+  tgt = nil; fire("PLAYER_TARGET_CHANGED"); runTimers()
   ok(next(heard) == nil and #soundsPlayed == 0, "\"Intel sounds\" off: silent")
   db.intel.sound = true
   tgt = pyron; fire("PLAYER_TARGET_CHANGED")
   ok(f:IsShown(), "and back for the rest")
   -- a fight: gone
-  combat = true; fire("PLAYER_REGEN_DISABLED")
+  heard = {}; clock = clock + 5
+  combat = true; fire("PLAYER_REGEN_DISABLED"); runTimers()
   ok(not f:IsShown(), "a fight starts: it goes away")
+  ok(not Heard("my_codec_close.ogg"), "quietly: no hang-up sound when a fight starts")
   combat = false; fire("PLAYER_REGEN_ENABLED"); runTimers()
   ok(f:IsShown(), "and comes back after, if you're still stealthed with it targeted")
-  -- out of stealth: only while stealthed
+  -- your opener breaks stealth a moment before the fight starts: still quiet
+  heard = {}; clock = clock + 5
   stealthNow = false; fire("UPDATE_STEALTH"); runTimers()
+  ok(not f:IsShown(), "stealth broken by your opener: gone")
+  combat = true; fire("PLAYER_REGEN_DISABLED"); runTimers()
+  ok(not Heard("my_codec_close.ogg"), "and quiet, since the fight started right after")
+  combat = false; fire("PLAYER_REGEN_ENABLED"); runTimers()
+  stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
+  ok(f:IsShown(), "stealthed again: back")
+  -- leaving stealth with no fight: the hang-up sound
+  heard = {}; clock = clock + 5
+  -- out of stealth: only while stealthed
+  stealthNow = false; fire("UPDATE_STEALTH"); runTimers(); runTimers()
   ok(not f:IsShown(), "out of stealth: gone")
+  ok(Heard("my_codec_close.ogg"), "with the hang-up sound, since no fight started")
   SlashCmdList.STEALTHUI("intel always")
   ok(f:IsShown(), "\"always\": shown out of stealth too")
   SlashCmdList.STEALTHUI("intel always")
