@@ -7,7 +7,7 @@
 -- Move, or click the screen, and you're back. A fight ends it at once.
 --
 -- Music: your class's track plays while the screen is up, in place of the zone music, and stops
--- when you're back. Included: afk_rogue, afk_mage, afk_priest, afk_paladin, afk_druid. Your own
+-- when you're back. Included for every class but warlock (afk_rogue.ogg, afk_mage.ogg...). Your own
 -- Sounds\my_afk_<class>.ogg (or .mp3) wins over the included one; a class with neither stays quiet.
 --
 -- Only our own frame is shown (on the game world, not the interface), and the interface is

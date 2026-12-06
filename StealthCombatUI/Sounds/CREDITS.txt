@@ -3,7 +3,7 @@ Stealth soundtrack (stealth.ogg)
 Music: original, written for StealthCombatUI. tools/music/stealth_target.py in the repository makes it.
 Drum sounds: FluidR3 GM soundfont by Frank Wen, MIT licence.
 
-AFK music (afk_rogue.ogg, afk_mage.ogg, afk_priest.ogg, afk_paladin.ogg, afk_druid.ogg):
+AFK music (afk_rogue, afk_mage, afk_priest, afk_paladin, afk_druid, afk_warrior, afk_hunter, afk_shaman .ogg):
 made by Rose with an AI music generator for this addon; trimmed into loops.
 
 honor.ogg and death.ogg are your own files; see README.txt.
