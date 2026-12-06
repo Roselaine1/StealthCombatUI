@@ -115,9 +115,12 @@ ns.DEFAULTS = {
         flash   = true,           -- flash the game's taskbar icon if you're tabbed out
     },
     questClean = {
-        enabled = true,           -- find quest items nothing needs any more (/stealthui questclean)
-        notify  = true,           -- after turning in or abandoning a quest, say if leftovers are waiting
+        enabled  = true,          -- quest items: what they're for, and clearing out finished ones
+        tooltips = true,          -- quest item tooltips say which quest, who takes it and where
+        notify   = true,          -- after turning in or abandoning a quest, say if finished items are waiting
     },
+    questItems = {},              -- [itemID] = { [quest title] = { npc, zone, x, y, questID, turnin, repeatable, done } }
+    questItemNames = {},          -- the same by item name, until the item is seen in your bags
     turnIns = {
         enabled = true,           -- hand in reputation turn-ins at quest givers (hold Shift to skip)
         cloth   = true,           -- wool, silk, mageweave and runecloth donations in the capitals
@@ -445,7 +448,7 @@ ns.MODULE_INFO = {
     { key = "Ledger",      cat = "class",     label = "Shadow Ledger",       desc = "Counts what pickpocketing and lockboxes earn you, with gold per hour.", classes = { ROGUE = true } },
     { key = "Lockpick",    cat = "class",     label = "Lockpicking",         desc = "One-click lockpicking: a button that picks the lock, then opens the box.", requires = { "Ledger" }, classes = { ROGUE = true }, setting = "lockpick.enabled" },
     { key = "Wardrobe",    cat = "gear",      label = "Wardrobe",            desc = "Automatic gear swapping for each situation: gathering, fishing, swimming, running, stealth." },
-    { key = "QuestClean",  cat = "gear",      label = "Quest item cleanup",  desc = "Finds quest items in your bags that no quest in your log needs (and that don't start a quest you haven't done), and deletes them in one click after you check the list.", setting = "questClean.enabled" },
+    { key = "QuestClean",  cat = "gear",      label = "Quest items",         desc = "Quest item tooltips say which quest each is for, who takes it and where (learned as you play). Clears out items whose quests are finished, in one click after you check the list; repeatable turn-ins and unknown items are never offered.", setting = "questClean.enabled" },
     { key = "Bags",        cat = "gear",      label = "Bags",                desc = "Keeps your bags in a fixed order, and B opens the reagent bag too." },
     { key = "Merchant",    cat = "gear",      label = "Merchant",            desc = "Sells gray items and repairs your gear at vendors." },
     { key = "Lure",        cat = "gear",      label = "Lure button",         desc = "One click puts your best lure on your fishing pole.", setting = "lure.enabled" },

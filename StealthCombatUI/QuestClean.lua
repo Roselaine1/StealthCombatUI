@@ -1,13 +1,16 @@
--- StealthCombatUI — Quest item cleanup
--- Finds quest items in your bags that nothing needs any more, and lets you delete them in one
--- click. It never deletes on its own: you see the list first, untick anything to keep, and press
--- Delete. A quest item is kept when:
---   * a quest in your log needs it (an objective names it, the quest's text mentions it, or it's
---     the quest's usable item), or
---   * it starts a quest you haven't done yet, or
---   * you've told it to always keep that item (right-click it in the list).
--- After you turn in or abandon a quest, a line in chat says if leftovers are waiting.
--- Open it with /stealthui questclean. Only quest items are ever looked at.
+-- StealthCombatUI — Quest items
+-- Every quest item in your bags gets its story in the tooltip: which quest it's for, who takes it
+-- and where (zone and coordinates), whether that's a repeatable turn-in, or which quest it starts.
+-- That's learned as you play, for all your characters:
+--   * a quest giver asks you for it (a turn-in, repeatable or not): the quest, the NPC, the place
+--   * you accept a quest whose objective is the item: the quest, and where you picked it up
+--   * it's for a quest in your log, or it starts a quest: read straight from the game
+-- /stealthui questitems lists every quest item in your bags with what's known about it.
+--
+-- And it can clear out the dead ones, in one click after you check the list (/stealthui questclean).
+-- Only items known to be finished are ever offered: from a quest you abandoned or completed that
+-- isn't repeatable, or a quest starter for a quest you've done. Repeatable turn-ins, summoning
+-- items and anything whose purpose isn't known are never offered. Right-click to always keep one.
 
 local _, ns = ...
 ns.Define("QuestClean", function() -- runs only while this module is on (see Core.lua, MODULES)
@@ -16,67 +19,10 @@ local QUEST_CLASS = (Enum and Enum.ItemClass and Enum.ItemClass.Questitem) or 12
 
 local function Plain(v) if ns.IsSecret(v) then return nil end return v end
 local function Keep() return ns.charDB.questKeep end
+local function Known() return ns.db.questItems end          -- [itemID] = { [quest title] = info }
+local function KnownByName() return ns.db.questItemNames end -- [item name] = { [quest title] = info } until its ID is seen
 
--- === WHAT YOUR QUESTS NEED =====================================================
-
--- All the text of your quest log (objectives, descriptions) and the usable quest items.
-local function QuestNeeds()
-    local texts, ids = {}, {}
-    local function addText(t) if type(t) == "string" and not ns.IsSecret(t) and t ~= "" then table.insert(texts, t:lower()) end end
-    local Q = C_QuestLog
-    if Q and Q.GetNumQuestLogEntries and Q.GetInfo then
-        local selected = Q.GetSelectedQuest and Q.GetSelectedQuest()
-        for i = 1, Q.GetNumQuestLogEntries() or 0 do
-            local info = Q.GetInfo(i)
-            if info and not info.isHeader and info.questID then
-                for _, o in ipairs(Q.GetQuestObjectives and Q.GetQuestObjectives(info.questID) or {}) do addText(o.text) end
-                if Q.SetSelectedQuest and GetQuestLogQuestText then
-                    Q.SetSelectedQuest(info.questID)
-                    local desc, obj = GetQuestLogQuestText()
-                    addText(desc); addText(obj)
-                end
-                local link = GetQuestLogSpecialItemInfo and GetQuestLogSpecialItemInfo(i)
-                local id = type(link) == "string" and ns.ItemIDFromLink(link)
-                if id then ids[id] = true end
-            end
-        end
-        if Q.SetSelectedQuest and selected then Q.SetSelectedQuest(selected) end
-    elseif GetNumQuestLogEntries then -- the older quest log
-        local was = GetQuestLogSelection and GetQuestLogSelection()
-        for i = 1, GetNumQuestLogEntries() or 0 do
-            local _, _, _, isHeader = GetQuestLogTitle(i)
-            if not isHeader then
-                for j = 1, GetNumQuestLeaderBoards and GetNumQuestLeaderBoards(i) or 0 do addText((GetQuestLogLeaderBoard(j, i))) end
-                if SelectQuestLogEntry and GetQuestLogQuestText then
-                    SelectQuestLogEntry(i)
-                    local desc, obj = GetQuestLogQuestText()
-                    addText(desc); addText(obj)
-                end
-                local link = GetQuestLogSpecialItemInfo and GetQuestLogSpecialItemInfo(i)
-                local id = type(link) == "string" and ns.ItemIDFromLink(link)
-                if id then ids[id] = true end
-            end
-        end
-        if SelectQuestLogEntry and was and was > 0 then SelectQuestLogEntry(was) end
-    end
-    return texts, ids
-end
-
-local function Mentioned(name, texts)
-    local n = name:lower()
-    for _, t in ipairs(texts) do
-        if t:find(n, 1, true) then return true end
-    end
-    return false
-end
-
-local function QuestDone(questID)
-    local Q = C_QuestLog
-    if Q and Q.IsQuestFlaggedCompleted then return Q.IsQuestFlaggedCompleted(questID) and true or false end
-    return false
-end
-
--- === WHAT'S LEFT OVER ==========================================================
+local function Instant(id) return (C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant)(id) end
 
 local function ItemName(id)
     local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
@@ -84,31 +30,210 @@ local function ItemName(id)
     return Plain(name)
 end
 
--- { { id, name, icon, count }, ... }: quest items in your bags that nothing needs.
-local function Leftovers()
-    local texts, needIDs = QuestNeeds()
+-- === WHERE YOU ARE (to remember where a quest giver stands) ====================
+
+local function Here()
+    local M = C_Map
+    if not (M and M.GetBestMapForUnit) then return nil end
+    local map = M.GetBestMapForUnit("player")
+    if not map then return nil end
+    local info = M.GetMapInfo and M.GetMapInfo(map)
+    local pos = M.GetPlayerMapPosition and M.GetPlayerMapPosition(map, "player")
+    local x, y
+    if pos and pos.GetXY then x, y = pos:GetXY() end
+    x, y = Plain(x), Plain(y)
+    return { zone = info and Plain(info.name) or nil, x = x and math.floor(x * 1000 + 0.5) / 10, y = y and math.floor(y * 1000 + 0.5) / 10 }
+end
+
+local function Npc()
+    local name = UnitName and UnitName("npc")
+    return Plain(name)
+end
+
+-- === LEARNING ===================================================================
+
+local function Remember(store, key, title, info)
+    if not (key and title) then return end
+    store[key] = store[key] or {}
+    local old = store[key][title] or {}
+    for k, v in pairs(info) do old[k] = v end
+    store[key][title] = old
+end
+
+local function InLog(questID)
+    local Q = C_QuestLog
+    return questID and Q and Q.GetLogIndexForQuestID and Q.GetLogIndexForQuestID(questID) ~= nil or false
+end
+
+-- A quest giver asks for items: that's what they're for, and where.
+ns.On("QUEST_PROGRESS", function()
+    local title = Plain(GetTitleText())
+    if not title or not GetNumQuestItems then return end
+    local questID = GetQuestID and Plain(GetQuestID()) or nil
+    local here = Here() or {}
+    for i = 1, GetNumQuestItems() or 0 do
+        local link = GetQuestItemLink and GetQuestItemLink("required", i)
+        local id = type(link) == "string" and ns.ItemIDFromLink(link)
+        if id then
+            Remember(Known(), id, title, { npc = Npc(), zone = here.zone, x = here.x, y = here.y, questID = questID,
+                turnin = true, repeatable = not InLog(questID) or nil, done = false })
+        end
+    end
+end)
+
+-- You accept a quest: its item objectives are for it (by name until the item turns up).
+local function ObjectiveNames(questID)
+    local names = {}
+    for _, o in ipairs(C_QuestLog and C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(questID) or {}) do
+        local text = Plain(o.text)
+        if text and (o.type == "item" or o.type == nil) then
+            local name = text:match("^(.-):%s*%d+%s*/%s*%d+$") or text:match("^%d+%s*/%s*%d+%s+(.+)$")
+            if name then table.insert(names, name) end
+        end
+    end
+    return names
+end
+
+local function QuestTitle(questID)
+    local Q = C_QuestLog
+    return Q and Q.GetTitleForQuestID and Plain(Q.GetTitleForQuestID(questID)) or nil
+end
+
+ns.On("QUEST_ACCEPTED", function(_, a, b)
+    local questID = Plain(b or a) -- the client passes (questID) or (logIndex, questID)
+    if type(questID) ~= "number" then return end
+    local title = QuestTitle(questID) or Plain(GetTitleText and GetTitleText())
+    if not title then return end
+    local here = Here() or {}
+    for _, name in ipairs(ObjectiveNames(questID)) do
+        Remember(KnownByName(), name, title, { npc = Npc(), zone = here.zone, x = here.x, y = here.y, questID = questID, objective = true, done = false })
+    end
+end)
+
+-- A quest you turned in or abandoned: its items are finished with, unless it's repeatable.
+local function MarkDone(questID)
+    if type(questID) ~= "number" then return end
+    for _, store in ipairs({ Known(), KnownByName() }) do
+        for _, quests in pairs(store) do
+            for _, info in pairs(quests) do
+                if info.questID == questID and not info.repeatable then info.done = true end
+            end
+        end
+    end
+end
+ns.On("QUEST_TURNED_IN", function(_, questID) MarkDone(Plain(questID)) end)
+ns.On("QUEST_REMOVED", function(_, questID) C_Timer.After(0.5, function() if not InLog(questID) then MarkDone(Plain(questID)) end end) end)
+
+-- An item seen in your bags under a name we learned: file it under its ID from now on.
+local function Resolve(id)
+    local name = ItemName(id)
+    local byName = name and KnownByName()[name]
+    if byName then
+        for title, info in pairs(byName) do Remember(Known(), id, title, info) end
+        KnownByName()[name] = nil
+    end
+    return Known()[id]
+end
+
+-- === YOUR QUEST LOG RIGHT NOW ====================================================
+
+-- All the text of your quest log, and the titles of the quests whose text names each item.
+local function LogQuests()
+    local quests, ids = {}, {}
+    local function add(list, t) if type(t) == "string" and not ns.IsSecret(t) and t ~= "" then table.insert(list, t:lower()) end end
+    local Q = C_QuestLog
+    if Q and Q.GetNumQuestLogEntries and Q.GetInfo then
+        local selected = Q.GetSelectedQuest and Q.GetSelectedQuest()
+        for i = 1, Q.GetNumQuestLogEntries() or 0 do
+            local info = Q.GetInfo(i)
+            if info and not info.isHeader and info.questID then
+                local q = { title = Plain(info.title) or QuestTitle(info.questID) or "a quest", texts = {} }
+                for _, o in ipairs(Q.GetQuestObjectives and Q.GetQuestObjectives(info.questID) or {}) do add(q.texts, o.text) end
+                if Q.SetSelectedQuest and GetQuestLogQuestText then
+                    Q.SetSelectedQuest(info.questID)
+                    local desc, obj = GetQuestLogQuestText()
+                    add(q.texts, desc); add(q.texts, obj)
+                end
+                local link = GetQuestLogSpecialItemInfo and GetQuestLogSpecialItemInfo(i)
+                local id = type(link) == "string" and ns.ItemIDFromLink(link)
+                if id then ids[id] = q.title end
+                table.insert(quests, q)
+            end
+        end
+        if Q.SetSelectedQuest and selected then Q.SetSelectedQuest(selected) end
+    elseif GetNumQuestLogEntries then -- the older quest log
+        local was = GetQuestLogSelection and GetQuestLogSelection()
+        for i = 1, GetNumQuestLogEntries() or 0 do
+            local title, _, _, isHeader = GetQuestLogTitle(i)
+            if not isHeader then
+                local q = { title = Plain(title) or "a quest", texts = {} }
+                for j = 1, GetNumQuestLeaderBoards and GetNumQuestLeaderBoards(i) or 0 do add(q.texts, (GetQuestLogLeaderBoard(j, i))) end
+                if SelectQuestLogEntry and GetQuestLogQuestText then
+                    SelectQuestLogEntry(i)
+                    local desc, obj = GetQuestLogQuestText()
+                    add(q.texts, desc); add(q.texts, obj)
+                end
+                local link = GetQuestLogSpecialItemInfo and GetQuestLogSpecialItemInfo(i)
+                local id = type(link) == "string" and ns.ItemIDFromLink(link)
+                if id then ids[id] = q.title end
+                table.insert(quests, q)
+            end
+        end
+        if SelectQuestLogEntry and was and was > 0 then SelectQuestLogEntry(was) end
+    end
+    return quests, ids
+end
+
+local function LogQuestFor(id, name, quests, ids)
+    if ids[id] then return ids[id] end
+    if not name then return nil end
+    local n = name:lower()
+    for _, q in ipairs(quests) do
+        for _, t in ipairs(q.texts) do if t:find(n, 1, true) then return q.title end end
+    end
+end
+
+local function QuestDone(questID)
+    local Q = C_QuestLog
+    return Q and Q.IsQuestFlaggedCompleted and Q.IsQuestFlaggedCompleted(questID) and true or false
+end
+
+-- === WHAT EACH QUEST ITEM IS FOR ==================================================
+
+-- { id, name, icon, count, inLog = title, starts = questID, startsDone, known = { [title] = info }, state }
+-- state: "log" (a quest you're on), "starter", "turnin" (repeatable or still to hand in),
+-- "done" (known to be finished: safe to drop), "unknown"
+local function QuestItems()
+    local quests, ids = LogQuests()
     local found, order = {}, {}
     if not (C_Container and C_Container.GetContainerNumSlots) then return {} end
     for bag = 0, 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local id = C_Container.GetContainerItemID(bag, slot)
-            if id and not Keep()[id] and not needIDs[id] then
-                local _, _, _, _, icon, classID = (C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant)(id)
+            if id then
+                local _, _, _, _, icon, classID = Instant(id)
                 local q = C_Container.GetContainerItemQuestInfo and C_Container.GetContainerItemQuestInfo(bag, slot)
-                local isQuest = classID == QUEST_CLASS or (q and q.isQuestItem)
-                local starts = q and q.questID
-                local keepStarter = starts and (q.isActive or not QuestDone(starts))
-                if isQuest and not keepStarter then
-                    local name = ItemName(id)
-                    -- name unknown yet (not loaded): skip it this time rather than guess
-                    if name and not Mentioned(name, texts) then
-                        if not found[id] then
-                            found[id] = { id = id, name = name, icon = icon, count = 0 }
-                            table.insert(order, found[id])
-                        end
-                        local info = C_Container.GetContainerItemInfo(bag, slot)
-                        found[id].count = found[id].count + ((info and info.stackCount) or 1)
+                if classID == QUEST_CLASS or (q and (q.isQuestItem or q.questID)) or Known()[id] then
+                    if not found[id] then
+                        local name = ItemName(id)
+                        local it = { id = id, name = name or ("item " .. id), icon = icon, count = 0, known = Resolve(id) }
+                        it.inLog = LogQuestFor(id, name, quests, ids)
+                        if q and q.questID then it.starts = q.questID; it.startsDone = QuestDone(q.questID) and not q.isActive end
+                        if it.inLog then it.state = "log"
+                        elseif it.starts and not it.startsDone then it.state = "starter"
+                        elseif it.known then
+                            local allDone = true
+                            for _, info in pairs(it.known) do
+                                if info.repeatable or not info.done then allDone = false end
+                            end
+                            it.state = allDone and "done" or "turnin"
+                        elseif it.starts and it.startsDone then it.state = "done"
+                        else it.state = "unknown" end
+                        found[id] = it
+                        table.insert(order, it)
                     end
+                    local info = C_Container.GetContainerItemInfo(bag, slot)
+                    found[id].count = found[id].count + ((info and info.stackCount) or 1)
                 end
             end
         end
@@ -116,7 +241,64 @@ local function Leftovers()
     table.sort(order, function(a, b) return a.name < b.name end)
     return order
 end
+ns.QuestItems = QuestItems
+
+-- Only the ones known to be finished, and not on your always-keep list.
+local function Leftovers()
+    local list = {}
+    for _, it in ipairs(QuestItems()) do
+        if it.state == "done" and not Keep()[it.id] then table.insert(list, it) end
+    end
+    return list
+end
 ns.QuestLeftovers = Leftovers
+
+local function Where(info)
+    local parts = {}
+    if info.npc then table.insert(parts, info.npc) end
+    if info.zone then
+        table.insert(parts, info.zone .. ((info.x and info.y) and (" (%.1f, %.1f)"):format(info.x, info.y) or ""))
+    end
+    return table.concat(parts, ", ")
+end
+
+-- Lines describing an item, for the tooltip and the list.
+local function Describe(it)
+    local lines = {}
+    if it.inLog then table.insert(lines, "For a quest you're on: " .. it.inLog) end
+    if it.starts then
+        local t = QuestTitle(it.starts)
+        table.insert(lines, (it.startsDone and "Started a quest you've done" or "Starts a quest") .. (t and (": " .. t) or ""))
+    end
+    for title, info in pairs(it.known or {}) do
+        local how = info.turnin and (info.repeatable and "repeatable turn-in" or "turn in") or "objective"
+        local where = Where(info)
+        table.insert(lines, ("Quest: %s (%s)%s%s"):format(title, how, where ~= "" and (info.turnin and " to " or ", picked up at ") .. where or "",
+            info.done and not info.repeatable and ", done" or ""))
+    end
+    if #lines == 0 then table.insert(lines, "Not linked to a quest yet: it's learned when a quest giver asks for it") end
+    return lines
+end
+ns.QuestItemLines = Describe
+
+-- === TOOLTIPS =====================================================================
+
+if TooltipDataProcessor and Enum and Enum.TooltipDataType then
+    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+        pcall(function()
+            if not (ns.db.questClean.tooltips and data and data.id) or ns.IsSecret(data.id) then return end
+            local id = data.id
+            local _, _, _, _, _, classID = Instant(id)
+            if classID ~= QUEST_CLASS and not Known()[id] then return end
+            local it = { id = id, name = ItemName(id), known = Resolve(id) }
+            local quests, ids = LogQuests()
+            it.inLog = LogQuestFor(id, it.name, quests, ids)
+            for _, line in ipairs(Describe(it)) do tooltip:AddLine("|cffffd100" .. line .. "|r", 1, 1, 1, true) end
+        end)
+    end)
+end
+
+-- === DELETING (only after you press Delete) ======================================
 
 -- Deletes every stack of an item in your bags. Only ever deletes the item it picked up.
 local function DeleteItem(id)
@@ -140,14 +322,14 @@ local function DeleteItem(id)
 end
 ns.QuestDeleteItem = DeleteItem
 
--- === THE WINDOW ================================================================
+-- === THE WINDOW ====================================================================
 
 local win, rows = nil, {}
 local ROW = 26
 
 local function Build()
     win = CreateFrame("Frame", "SCUI_QuestClean", UIParent, "BackdropTemplate")
-    win:SetSize(340, 120)
+    win:SetSize(360, 120)
     win:SetPoint("CENTER", 0, 120)
     win:SetFrameStrata("DIALOG")
     win:EnableMouse(true); win:SetMovable(true); win:SetClampedToScreen(true)
@@ -163,11 +345,11 @@ local function Build()
     table.insert(UISpecialFrames, "SCUI_QuestClean")
     local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 14, -12)
-    title:SetText("Leftover quest items")
+    title:SetText("Finished quest items")
     local hint = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
     hint:SetTextColor(0.65, 0.65, 0.7)
-    hint:SetText("No quest in your log needs these. Untick to keep; right-click: always keep.")
+    hint:SetText("Their quests are done. Untick to keep; right-click: always keep.")
     local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -2, -2)
     win.delete = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
@@ -181,19 +363,21 @@ local function Build()
                 if DeleteItem(r.item.id) > 0 then n = n + 1 end
             end
         end
-        ns.Print(n > 0 and ("Deleted %d leftover quest item%s."):format(n, n == 1 and "" or "s") or "Nothing deleted.")
+        ns.Print(n > 0 and ("Deleted %d finished quest item%s."):format(n, n == 1 and "" or "s") or "Nothing deleted.")
         win:Hide()
     end)
     win.none = win:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     win.none:SetPoint("TOPLEFT", 14, -54)
-    win.none:SetText("Nothing left over: every quest item in your bags is needed.")
+    win.none:SetPoint("RIGHT", -14, 0)
+    win.none:SetJustifyH("LEFT")
+    win.none:SetText("Nothing known to be finished. Hover a quest item to see what it's for, or type /stealthui questitems.")
     win:Hide()
 end
 
 local function Row(i)
     if rows[i] then return rows[i] end
     local r = CreateFrame("Button", nil, win)
-    r:SetSize(316, ROW)
+    r:SetSize(336, ROW)
     r:SetPoint("TOPLEFT", 12, -48 - (i - 1) * ROW)
     r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     r.check = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
@@ -206,7 +390,7 @@ local function Row(i)
     r:SetScript("OnClick", function(self, mouse)
         if mouse == "RightButton" and self.item then
             Keep()[self.item.id] = true
-            ns.Print(("%s will always be kept. (/stealthui questclean keep to see the list)"):format(self.item.name))
+            ns.Print(("%s will always be kept."):format(self.item.name))
             ns.ShowQuestClean()
         else
             self.check:SetChecked(not self.check:GetChecked())
@@ -244,7 +428,7 @@ function ns.ShowQuestClean()
     return list
 end
 
--- === TELLING YOU ===============================================================
+-- === TELLING YOU ====================================================================
 
 local lastTold = -100
 local function Tell()
@@ -252,7 +436,7 @@ local function Tell()
     local n = #Leftovers()
     if n > 0 and GetTime() - lastTold > 60 then
         lastTold = GetTime()
-        ns.Print(("%d leftover quest item%s in your bags: |cffffd100/stealthui questclean|r to clear them out."):format(n, n == 1 and "" or "s"))
+        ns.Print(("%d finished quest item%s in your bags: |cffffd100/stealthui questclean|r to clear them out."):format(n, n == 1 and "" or "s"))
     end
 end
 ns.QuestCleanTell = Tell
@@ -264,6 +448,20 @@ local function Soon()
 end
 ns.On("QUEST_TURNED_IN", Soon)
 ns.On("QUEST_REMOVED", Soon)
+
+local LABEL = { log = "|cff66ff66on a quest|r", starter = "|cff66ccffstarts a quest|r", turnin = "|cffffd100turn-in|r",
+                done = "|cffff8866finished|r", unknown = "|cff999999not known yet|r" }
+ns.Command("questitems", function()
+    local list = QuestItems()
+    if #list == 0 then ns.Print("No quest items in your bags.") return end
+    ns.Print(("%d quest items in your bags:"):format(#list))
+    for _, it in ipairs(list) do
+        print(("  %s%s — %s"):format(it.name, it.count > 1 and (" x" .. it.count) or "", LABEL[it.state]))
+        for _, line in ipairs(Describe(it)) do
+            if it.state ~= "unknown" then print("      " .. line) end
+        end
+    end
+end, "every quest item in your bags and what it's for", 4)
 
 ns.Command("questclean", function(rest)
     local arg = (rest or ""):lower()
@@ -277,6 +475,6 @@ ns.Command("questclean", function(rest)
     else
         ns.ShowQuestClean()
     end
-end, "find quest items no quest needs any more, and delete them (you see the list first)", 4)
+end, "clear out quest items whose quests are finished (you see the list first)", 4)
 
 end)

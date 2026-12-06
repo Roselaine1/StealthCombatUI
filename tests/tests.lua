@@ -1798,12 +1798,10 @@ do
   db.stealthMusic.file = "stealth.ogg"; PlaySoundFile = oldPSF
   PlaySoundFile = oldPSFAll
 end
--- quest item cleanup
+-- quest items: what they're for, and clearing out finished ones
 do
-  -- bags: a murloc fin (needed: an objective), a sealed letter (needed: the quest text mentions it),
-  -- an old idol (no quest needs it), a starter for a quest not done yet, a starter for a done quest,
-  -- and a dagger (not a quest item at all)
-  local QI = { [9001] = "Murloc Fin", [9002] = "Sealed Letter", [9003] = "Dusty Idol", [9004] = "Worn Map", [9005] = "Old Badge" }
+  local QI = { [9001] = "Murloc Fin", [9002] = "Sealed Letter", [9003] = "Dusty Idol", [9004] = "Worn Map", [9005] = "Old Badge",
+               [9006] = "Minion's Scourgestone", [9007] = "Summoning Shard" }
   local oldInstant, oldBags = C_Item.GetItemInfoInstant, bags
   C_Item.GetItemInfoInstant = function(id)
     if QI[id] then return id, "Quest", "Quest", "", 134400 + id, 12, 0 end
@@ -1811,64 +1809,107 @@ do
   end
   C_Item.GetItemNameByID = function(id) return QI[id] or "Dagger" end
   bags = { [1] = { itemID = 9001, stackCount = 3 }, [2] = { itemID = 9002 }, [3] = { itemID = 9003, stackCount = 2 },
-           [4] = { itemID = 9004 }, [5] = { itemID = 9005 }, [6] = { itemID = 2092 }, [7] = { itemID = 9003 } }
+           [4] = { itemID = 9004 }, [5] = { itemID = 9005 }, [6] = { itemID = 2092 }, [7] = { itemID = 9006, stackCount = 40 },
+           [8] = { itemID = 9007 } }
   C_Container.GetContainerItemQuestInfo = function(bag, slot)
-    if bags[slot] and bags[slot].itemID == 9004 then return { isQuestItem = true, questID = 501, isActive = false } end
-    if bags[slot] and bags[slot].itemID == 9005 then return { isQuestItem = true, questID = 502, isActive = false } end
-    return { isQuestItem = bags[slot] and QI[bags[slot].itemID] ~= nil }
+    local id = bags[slot] and bags[slot].itemID
+    if id == 9004 then return { isQuestItem = true, questID = 501, isActive = false } end
+    if id == 9005 then return { isQuestItem = true, questID = 502, isActive = false } end
+    return { isQuestItem = QI[id] ~= nil }
   end
   local selected
+  local inLog = { [101] = 1, [102] = 2 }
   C_QuestLog = C_QuestLog or {}
   C_QuestLog.GetNumQuestLogEntries = function() return 2 end
-  C_QuestLog.GetInfo = function(i) return ({ { questID = 101 }, { questID = 102 } })[i] end
-  C_QuestLog.GetQuestObjectives = function(q) if q == 101 then return { { text = "Murloc Fin: 3/8" } } end return {} end
+  C_QuestLog.GetInfo = function(i) return ({ { questID = 101, title = "Fins for the Pot" }, { questID = 102, title = "A Letter for Lakeshire" } })[i] end
+  C_QuestLog.GetQuestObjectives = function(q)
+    if q == 101 then return { { text = "Murloc Fin: 3/8", type = "item" } } end
+    if q == 103 then return { { text = "Dusty Idol: 0/5", type = "item" } } end
+    return {}
+  end
   C_QuestLog.GetSelectedQuest = function() return selected end
   C_QuestLog.SetSelectedQuest = function(q) selected = q end
   C_QuestLog.IsQuestFlaggedCompleted = function(q) return q == 502 end
+  C_QuestLog.GetLogIndexForQuestID = function(q) return inLog[q] end
+  C_QuestLog.GetTitleForQuestID = function(q) return ({ [103] = "Idols of the Deep", [501] = "The Old Map" })[q] end
   GetQuestLogQuestText = function()
     if selected == 102 then return "Take this Sealed Letter to the guard captain in Lakeshire.", "Deliver the letter." end
     return "", ""
   end
+  C_Map = { GetBestMapForUnit = function() return 1423 end, GetMapInfo = function() return { name = "Eastern Plaguelands" } end,
+            GetPlayerMapPosition = function() return { GetXY = function() return 0.8137, 0.5981 end } end }
+  local oldUnitName = UnitName
+  UnitName = function(u) if u == "npc" then return "Duke Nicholas Zverenhoff" end return oldUnitName(u) end
   selected = 101
-  local list = ns.QuestLeftovers()
-  local names = {}
-  for _, it in ipairs(list) do names[it.name] = it.count end
-  ok(names["Dusty Idol"] == 3, "a quest item nothing needs is a leftover (both stacks: 3)")
-  ok(names["Old Badge"] == 1, "a quest starter for a quest you've already done is a leftover")
-  ok(not names["Murloc Fin"], "kept: a quest objective needs it")
-  ok(not names["Sealed Letter"], "kept: the quest's text mentions it (a letter to deliver)")
-  ok(not names["Worn Map"], "kept: it starts a quest you haven't done")
-  ok(not names["Dagger"], "only quest items are ever looked at")
-  ok(selected == 101, "the quest you had selected in your log is selected again afterwards")
+  -- nothing learned yet: nothing is offered (not the summoning shard, not the scourgestones, not the idol)
+  local function states() local s = {} for _, it in ipairs(ns.QuestItems()) do s[it.name] = it.state end return s end
+  local s = states()
+  ok(s["Murloc Fin"] == "log" and s["Sealed Letter"] == "log", "items for quests in your log: on a quest (objective, or named in the quest text)")
+  ok(s["Worn Map"] == "starter", "a quest starter for a quest you haven't done: starts a quest")
+  ok(s["Summoning Shard"] == "unknown" and s["Dusty Idol"] == "unknown" and s["Minion's Scourgestone"] == "unknown", "anything else: not known yet")
+  ok(s["Dagger"] == nil, "only quest items are looked at")
+  local left = {}
+  for _, it in ipairs(ns.QuestLeftovers()) do left[it.name] = true end
+  ok(left["Old Badge"] and not left["Summoning Shard"] and not left["Dusty Idol"] and not left["Minion's Scourgestone"],
+     "only items known to be finished are offered (the badge's quest is done); unknown items never are")
+  -- a repeatable turn-in: the NPC asks for scourgestones (not a quest in your log)
+  GetTitleText = function() return "Minion's Scourgestones" end
+  GetQuestID = function() return 5402 end
+  GetNumQuestItems = function() return 1 end
+  GetQuestItemLink = function(kind, i) return "|Hitem:9006::::|h[Minion's Scourgestone]|h" end
+  fire("QUEST_PROGRESS")
+  local stone
+  for _, it in ipairs(ns.QuestItems()) do if it.id == 9006 then stone = it end end
+  ok(stone.state == "turnin", "the scourgestones: learned as a turn-in")
+  local line = ns.QuestItemLines(stone)[1]
+  ok(line:find("Minion's Scourgestones") and line:find("repeatable turn%-in") and line:find("Duke Nicholas Zverenhoff") and line:find("Eastern Plaguelands %(81.4, 59.8%)"),
+     "its tooltip line: the quest, repeatable, who and where: " .. line)
+  -- the tooltip itself
+  local lines = {}
+  local tip = { AddLine = function(_, l) table.insert(lines, l) end, AddDoubleLine = function() end, GetItem = function() return nil, "|Hitem:9006|h" end }
+  tooltipPost(tip, { id = 9006 })
+  ok(table.concat(lines, " "):find("Duke Nicholas Zverenhoff"), "hovering it shows the same in the tooltip")
+  -- accepting a quest that wants idols, then abandoning it: the idols become finished
+  inLog[103] = 3
+  fire("QUEST_ACCEPTED", 103)
+  inLog[103] = nil
+  for _, it in ipairs(ns.QuestItems()) do if it.id == 9003 then s = it end end
+  ok(s.known and s.known["Idols of the Deep"], "accepting a quest learns which of your items it wants")
+  fire("QUEST_REMOVED", 103); runTimers()
+  left = {}
+  for _, it in ipairs(ns.QuestLeftovers()) do left[it.name] = it.count end
+  ok(left["Dusty Idol"] == 2, "abandon it: those items are finished, and offered (both stacks)")
+  ok(not left["Minion's Scourgestone"], "a repeatable turn-in is never offered, even after turning it in")
+  fire("QUEST_TURNED_IN", 5402); runTimers()
+  left = {}
+  for _, it in ipairs(ns.QuestLeftovers()) do left[it.name] = true end
+  ok(not left["Minion's Scourgestone"], "(still not after a turn-in)")
   -- the window, and deleting
   ns.ShowQuestClean()
   local win = SCUI_QuestClean
-  ok(win and win:IsShown() and win.delete.text == "Delete 2", "the list shows the 2 leftovers, nothing deleted yet")
+  ok(win and win:IsShown() and win.delete.text == "Delete 2", "the list shows the 2 finished items, nothing deleted yet")
   local deleted = {}
   local oldPickup, oldClear, oldDelete = C_Container.PickupContainerItem, ClearCursor, DeleteCursorItem
   C_Container.PickupContainerItem = function(bag, slot) cursorItem = bags[slot] and bags[slot].itemID; cursorSlot = slot end
   ClearCursor = function() cursorItem = nil end
   DeleteCursorItem = function() table.insert(deleted, cursorItem); bags[cursorSlot] = nil; cursorItem = nil end
   ns.QuestDeleteItem(9003)
-  ok(#deleted == 2 and not bags[3] and not bags[7] and bags[5], "deleting the idol removes both its stacks and nothing else")
-  -- the cursor holds something else (it moved): nothing is deleted
+  ok(#deleted == 1 and not bags[3] and bags[5], "deleting the idol removes it and nothing else")
   deleted = {}
   C_Container.PickupContainerItem = function(bag, slot) cursorItem = 2092 end
   ns.QuestDeleteItem(9005)
   ok(#deleted == 0, "if the cursor doesn't hold that exact item, nothing is deleted")
-  -- always keep
   ns.charDB.questKeep[9005] = true
-  list = ns.QuestLeftovers()
-  ok(#list == 0, "an item you marked always keep isn't offered")
+  ok(#ns.QuestLeftovers() == 0, "an item you marked always keep isn't offered")
   ns.charDB.questKeep = {}
-  -- after turning in a quest: a line in chat, only when there's something
-  printed = {}; db.questClean.notify = true
-  fire("QUEST_TURNED_IN"); runTimers()
-  ok(table.concat(printed, " "):find("1 leftover quest item"), "after a turn-in: tells you leftovers are waiting")
+  printed = {}; SlashCmdList.STEALTHUI("questitems")
+  local said = table.concat(printed, "\n")
+  ok(said:find("quest items in your bags") and said:find("Summoning Shard") and said:find("not known yet"), "/stealthui questitems lists them all, unknown ones included")
   win:Hide()
-  C_Item.GetItemInfoInstant = oldInstant; C_Item.GetItemNameByID = nil; bags = oldBags
+  C_Item.GetItemInfoInstant = oldInstant; C_Item.GetItemNameByID = nil; bags = oldBags; UnitName = oldUnitName
   C_Container.PickupContainerItem, ClearCursor, DeleteCursorItem = oldPickup, oldClear, oldDelete; cursorItem = nil
-  C_Container.GetContainerItemQuestInfo = nil; GetQuestLogQuestText = nil
+  C_Container.GetContainerItemQuestInfo = nil; GetQuestLogQuestText = nil; C_Map = nil
+  GetNumQuestItems = nil; GetQuestItemLink = nil; GetQuestID = nil
 end
 -- reputation turn-ins
 do
