@@ -510,6 +510,21 @@ local tl = {}
 tooltipPostAll = tooltipPostAll
 SlashCmdList.STEALTHUI("wardrobe status")
 ok(table.concat(printed, " "):find("Active now: none"), "status command")
+-- status explains a slot that hasn't gone back yet, and why
+do
+  mounted = true; clock = clock + 5; tick(0.3)
+  local oldHas = CursorHasItem
+  CursorHasItem = function() return true end   -- something held on the cursor: swaps wait
+  mounted = false; clock = clock + 1; tick(0.3)
+  printed = {}
+  SlashCmdList.STEALTHUI("wardrobe status")
+  local said = table.concat(printed, "\n")
+  ok(said:find("Mounted: no") and said:find("Waiting to swap: cursor") and said:find("Hands: your .- should go back on"),
+    "status says what's still swapped, and what it's waiting for: " .. said:gsub("\n", " | "):sub(1, 200))
+  CursorHasItem = oldHas
+  clock = clock + 1; tick(0.3); clock = clock + 1; tick(0.3)
+  ok(next(ns.charDB.wardrobe.originals) == nil, "and it goes back once nothing's in the way")
+end
 SlashCmdList.STEALTHUI("wardrobe off"); ok(db.wardrobe.enabled == false, "wardrobe off")
 SlashCmdList.STEALTHUI("wardrobe on")
 -- === Lure button ===

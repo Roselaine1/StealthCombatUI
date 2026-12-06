@@ -1238,11 +1238,33 @@ ns.Command("wardrobe", function(rest)
         for _, set in ipairs(SETS) do if IsActive(set) then table.insert(on, set.name) end end
         Print("Wardrobe: " .. ns.OnOff(ns.db.wardrobe.enabled) .. ". Active now: "
             .. (#on > 0 and table.concat(on, ", ") or "none (your own gear)") .. ".")
+        print(("  Mounted: %s. Moving: %s. Stealthed: %s. In combat: %s."):format(
+            IsMounted() and "yes" or "no", Moving() and "yes" or "no", Stealthed() and "yes" or "no",
+            UnitAffectingCombat("player") and "yes" or "no"))
         local waiting = Busy()
-        if waiting and next(want) then print("  Waiting to swap: " .. waiting .. ".") end
         local n = 0
         for _ in pairs(Data().originals) do n = n + 1 end
-        if n > 0 then print("  " .. n .. " of your own item(s) are in your bags while a set is on.") end
+        if waiting and (next(want) or n > 0) then print("  Waiting to swap: " .. waiting .. ".") end
+        if GetTime() < waitUntil then print("  Pausing a moment after the last swap.") end
+        -- every slot that isn't back to your own gear yet, and why
+        for slot, original in pairs(Data().originals) do
+            local name = SLOT_FULL_NAME[slot] or ("slot " .. slot)
+            local yours = original == false and "(empty)" or original
+            local why
+            if want[slot] then
+                why = "kept on: your " .. from[slot] .. " set wants this slot now"
+            elseif original == false then
+                why = "should come off (the slot was empty before)" .. (FreeBagSlot() and "" or ", but your bags are full")
+            elseif FindInBags(ItemKey(original)) then
+                why = "should go back on: it's in your bags"
+            else
+                why = "can't go back: it isn't in your bags"
+            end
+            print(("  %s: your %s — %s."):format(name, yours, why))
+        end
+        for slot, f in pairs(failures) do
+            if f.count >= 3 then print(("  %s: gave up after 3 tries (tries again within a minute)."):format(SLOT_FULL_NAME[slot] or slot)) end
+        end
     elseif sub == "on" or sub == "off" then
         ns.db.wardrobe.enabled = (sub == "on")
         waitUntil = 0
