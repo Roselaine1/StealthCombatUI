@@ -81,6 +81,7 @@ ns.DEFAULTS = {
         enabled   = true,         -- a screen in your class's style while you're AFK
         spin      = true,         -- the camera slowly circles your character
         spinSpeed = 0.035,
+        music     = true,         -- play Sounds\\my_afk_<class>.ogg while the screen is up, if you have one
     },
     stealthMusic = {
         enabled   = true,         -- music while stealthed (Sounds\\stealth.ogg, or your own my_ file)

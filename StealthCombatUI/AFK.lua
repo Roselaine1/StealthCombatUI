@@ -6,6 +6,9 @@
 -- hunter's pet and ammo, a mage's runes...).
 -- Move, or click the screen, and you're back. A fight ends it at once.
 --
+-- Music: if Sounds\my_afk_<class>.ogg (or .mp3) is there (my_afk_rogue.ogg, my_afk_mage.ogg...),
+-- it plays while the screen is up, in place of the zone music, and stops when you're back.
+--
 -- Only our own frame is shown (on the game world, not the interface), and the interface is
 -- faded rather than hidden, so nothing Blizzard owns is moved or changed.
 
@@ -316,6 +319,38 @@ local function Fill()
     screen.rowsShown = rows
 end
 
+-- === MUSIC ====================================================================
+
+local FOLDER = "Interface\\AddOns\\StealthCombatUI\\Sounds\\"
+local musicOn = false
+
+local function FileThere(name)
+    local ok, willPlay, handle = pcall(PlaySoundFile, FOLDER .. name, "Master")
+    if ok and handle and StopSound then pcall(StopSound, handle, 0) end
+    return ok and willPlay and true or false
+end
+
+local function ClassMusic()
+    local base = "my_afk_" .. (ns.CLASS or ""):lower()
+    for _, ext in ipairs({ ".ogg", ".mp3" }) do
+        if FileThere(base .. ext) then return base .. ext end
+    end
+end
+ns.AFKClassMusic = ClassMusic
+
+local function StartMusic()
+    if not ns.db.afkScreen.music then return end
+    local file = ClassMusic()
+    if file then PlayMusic(FOLDER .. file); musicOn = true end
+end
+
+local function StopMusicHere()
+    if not musicOn then return end
+    musicOn = false
+    StopMusic()
+    if ns.ResumeStealthMusic then ns.ResumeStealthMusic() end -- still stealthed? its music comes back
+end
+
 local function Enter()
     local db = ns.db.afkScreen
     if not db.enabled or InCombatLockdown() or (screen and screen:IsShown()) then return end
@@ -328,6 +363,7 @@ local function Enter()
     UIParent:SetAlpha(0)
     screen:Show()
     if db.spin and MoveViewLeftStart then MoveViewLeftStart(db.spinSpeed or 0.035); spinning = true end
+    StartMusic()
 end
 
 local function Leave()
@@ -336,6 +372,7 @@ local function Leave()
     UIParent:SetAlpha(uiAlpha or 1)
     if spinning and MoveViewLeftStop then MoveViewLeftStop() end
     spinning = false
+    StopMusicHere()
 end
 ns.AFKEnter, ns.AFKLeave = Enter, Leave
 ns.AFKScreenShown = function() return screen and screen:IsShown() or false end

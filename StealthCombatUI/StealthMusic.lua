@@ -154,6 +154,8 @@ local function Check()
     end
 end
 ns.CheckStealthMusic = Check
+-- Something else played music over ours (the AFK screen): start ours again if still stealthed.
+ns.ResumeStealthMusic = function() playing = false; Check() end
 ns.StealthMusicPlaying = function() return playing, alerting end
 
 -- Anything you do yourself (an opener, any spell, starting to swing) counts as you breaking stealth.

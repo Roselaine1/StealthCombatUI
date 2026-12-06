@@ -1651,6 +1651,19 @@ do
   SlashCmdList.STEALTHUI("afk test")
   ok(not s:IsShown() and UIParent:GetAlpha() == uiBefore, "and closes")
   afkFlag = false; db.afkScreen.enabled = true
+  -- music: your class's track while AFK, the zone music back after
+  local oldPSF = PlaySoundFile
+  PlaySoundFile = function(path) return path:find("my_afk_rogue.mp3") ~= nil, 1 end
+  music = nil
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(music and music:find("my_afk_rogue.mp3"), "AFK: your rogue track plays (.mp3 found when there's no .ogg)")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(music == nil, "back: it stops")
+  PlaySoundFile = function() return false end
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(music == nil, "no track for this class: quiet, the zone music carries on")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  PlaySoundFile = oldPSF
 end
 -- rare alerts
 do
