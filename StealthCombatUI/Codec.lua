@@ -15,6 +15,9 @@
 --   the ring      my_codec.ogg / .mp3, otherwise codec.ogg (made for this addon)
 --   opening       my_codec_open.ogg / .mp3 as the frame slides open (nothing without one)
 --   hanging up    my_codec_close.ogg / .mp3 (nothing without one)
+-- Faces: someone nearby or in your group shows their real face. Anyone else shows their race
+-- (the game tells the addon each caller's race and sex) as a black silhouette, or in full colour
+-- with "Silhouettes for faraway callers" off. Whoever is speaking moves as they talk.
 -- Font: Orbitron (SIL Open Font License, Fonts\OFL.txt).
 
 local _, ns = ...
@@ -102,12 +105,41 @@ local function UnitFor(guid)
     end
 end
 
-local function ClassOf(guid)
+-- What the game knows about a caller from their ID: class, race and sex (also when they're far away).
+local function WhoIs(guid)
     guid = Plain(guid)
     if not (guid and GetPlayerInfoByGUID) then return nil end
-    local ok, _, class = pcall(GetPlayerInfoByGUID, guid)
-    return ok and Plain(class) or nil
+    local ok, _, class, _, race, sex = pcall(GetPlayerInfoByGUID, guid)
+    if not ok then return nil end
+    return Plain(class), Plain(race), Plain(sex)
 end
+
+-- A Battle.net friend playing WoW on this game: their character's ID.
+local function BNetGUID(bnetID)
+    bnetID = Plain(bnetID)
+    if not (bnetID and C_BattleNet and C_BattleNet.GetAccountInfoByID) then return nil end
+    local ok, info = pcall(C_BattleNet.GetAccountInfoByID, bnetID)
+    local game = ok and type(info) == "table" and info.gameAccountInfo
+    return game and Plain(game.playerGuid) or nil
+end
+
+-- Each race's model (file IDs from the game's file list): { male, female }, newest model first.
+local RACE_MODELS = {
+    Human    = { { 1011653, 119940 }, { 1000764, 119563 } },
+    Dwarf    = { { 878772, 118355 },  { 950080, 118135 } },
+    NightElf = { { 974343, 120791 },  { 921844, 120590 } },
+    Gnome    = { { 900914, 119159 },  { 940356, 119063 } },
+    Draenei  = { { 1005887, 117721 }, { 1022598, 117437 } },
+    Worgen   = { { 307454 },          { 307453 } },
+    Orc      = { { 917116, 121287 },  { 949470, 121087 } },
+    Scourge  = { { 959310, 121768 },  { 997378, 121608 } },
+    Tauren   = { { 968705, 122055 },  { 986648, 121961 } },
+    Troll    = { { 1022938, 122560 }, { 1018060, 122414 } },
+    BloodElf = { { 1100087, 117170 }, { 1100258, 116921 } },
+    Goblin   = { { 119376 },          { 119369 } },
+}
+ns.CODEC_RACE_MODELS = RACE_MODELS
+local TALK_ANIM, STAND_ANIM = 60, 0   -- the game's "talk" and standing animations
 
 local function ShortName(call)
     if call.bnet then return call.sender end -- a Battle.net name, shown as the game gives it
@@ -176,8 +208,32 @@ local function Portrait(parent)
     local box = CreateFrame("Frame", nil, parent)
     box:SetSize(PORTRAIT_W, PORTRAIT_H)
     Tex(box, "BACKGROUND", { 0.01, 0.07, 0.075, 1 }):SetAllPoints()
-    local model = CreateFrame("PlayerModel", nil, box)
-    model:SetPoint("TOPLEFT", 1, -1); model:SetPoint("BOTTOMRIGHT", -1, 1)
+    local function NewModel()
+        local m = CreateFrame("PlayerModel", nil, box)
+        m:SetPoint("TOPLEFT", 1, -1); m:SetPoint("BOTTOMRIGHT", -1, 1)
+        m:Hide()
+        return m
+    end
+    local model = NewModel()                 -- a real character (someone nearby, or you)
+    local race = NewModel()                  -- their race, in full colour
+    local shadow = NewModel()                -- their race, blacked out
+    -- black it out: no light and black fog (whichever this version of the game supports)
+    if shadow.SetFogColor then
+        pcall(shadow.SetFogColor, shadow, 0, 0, 0); pcall(shadow.SetFogNear, shadow, 0); pcall(shadow.SetFogFar, shadow, 0.05)
+    end
+    if shadow.SetLight then
+        local ok = CreateVector3D and CreateColor and pcall(shadow.SetLight, shadow, true, { omnidirectional = false,
+            point = CreateVector3D(0, 0, 0), ambientIntensity = 0, ambientColor = CreateColor(0, 0, 0),
+            diffuseIntensity = 0, diffuseColor = CreateColor(0, 0, 0) })
+        if not ok then pcall(shadow.SetLight, shadow, true, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) end
+    end
+    for _, m in ipairs({ race, shadow }) do
+        pcall(m.SetScript, m, "OnModelLoaded", function(self)
+            self.loaded = true
+            if self.SetPortraitZoom then self:SetPortraitZoom(0.9) end
+            if self.talking ~= nil then pcall(self.SetAnimation, self, self.talking and TALK_ANIM or STAND_ANIM) end
+        end)
+    end
     local icon = box:CreateTexture(nil, "ARTWORK")
     icon:SetPoint("CENTER"); icon:SetSize(84, 84)
     -- teal glass over the face: a tint, scanlines and the frame, above the 3D model
@@ -192,18 +248,14 @@ local function Portrait(parent)
     local shade = Tex(glass, "OVERLAY", { 0, 0, 0, 1 })  -- dims the side that isn't talking
     shade:SetAllPoints(); shade:SetAlpha(0)
     Border(glass, LINE, 1)
-    box.model, box.icon, box.shade = model, icon, shade
+    box.model, box.race, box.shadow, box.icon, box.shade = model, race, shadow, icon, shade
     return box
 end
 
-local function SetFace(box, unit, class, bnet)
-    if unit and UnitExists(unit) then
-        box.icon:Hide(); box.model:Show()
-        box.model:SetUnit(unit)
-        if box.model.SetPortraitZoom then box.model:SetPortraitZoom(0.9) end
-        return
-    end
-    box.model:Hide(); box.icon:Show()
+local loadedIDs = {} -- model files that have loaded this session (no need to check them again)
+
+local function Crest(box, class, bnet)
+    box.model:Hide(); box.race:Hide(); box.shadow:Hide(); box.icon:Show(); box.raceModelID = nil
     if bnet then
         box.icon:SetTexture("Interface\\FriendsFrame\\Battlenet-Battleneticon"); box.icon:SetTexCoord(0, 1, 0, 1)
     elseif class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class] then
@@ -211,6 +263,57 @@ local function SetFace(box, unit, class, bnet)
         box.icon:SetTexCoord(unpack(CLASS_ICON_TCOORDS[class]))
     else
         box.icon:SetTexture("Interface\\CharacterFrame\\TempPortrait"); box.icon:SetTexCoord(0, 1, 0, 1)
+    end
+end
+
+-- Their race's model; if a file doesn't load in this version of the game, the next one, then the crest.
+local function RaceFace(box, m, ids, i, class)
+    local id = ids[i]
+    if not id then Crest(box, class) return end
+    box.raceModelID = id
+    m.loaded = false
+    pcall(m.SetModel, m, id)
+    if m.SetPortraitZoom then m:SetPortraitZoom(0.9) end
+    if loadedIDs[id] or not (m.HasScript and m:HasScript("OnModelLoaded")) then return end
+    local token = (box.faceToken or 0) + 1
+    box.faceToken = token
+    C_Timer.After(1.5, function()
+        if box.faceToken ~= token or box.raceModelID ~= id then return end -- another face since
+        if m.loaded then loadedIDs[id] = true else RaceFace(box, m, ids, i + 1, class) end
+    end)
+end
+
+-- who = { unit, class, race, sex, bnet }
+local function SetFace(box, who)
+    box.talking = nil
+    box.faceToken = (box.faceToken or 0) + 1
+    if who.unit and UnitExists(who.unit) then
+        box.icon:Hide(); box.race:Hide(); box.shadow:Hide(); box.model:Show(); box.raceModelID = nil
+        box.model:SetUnit(who.unit)
+        if box.model.SetPortraitZoom then box.model:SetPortraitZoom(0.9) end
+        box.live = box.model
+        return
+    end
+    local ids = who.race and RACE_MODELS[who.race] and RACE_MODELS[who.race][who.sex == 3 and 2 or 1]
+    if ids then
+        local m = DB().silhouette and box.shadow or box.race
+        box.icon:Hide(); box.model:Hide(); box.race:Hide(); box.shadow:Hide(); m:Show()
+        box.live = m
+        RaceFace(box, m, ids, 1, who.class)
+        return
+    end
+    box.live = nil
+    Crest(box, who.class, who.bnet)
+end
+
+-- The face on this side moves as they talk.
+local function Talking(box, on)
+    if box.talking == on then return end
+    box.talking = on
+    local m = box.live
+    if m and m:IsShown() and m.SetAnimation then
+        m.talking = on
+        pcall(m.SetAnimation, m, on and TALK_ANIM or STAND_ANIM)
     end
 end
 
@@ -379,7 +482,7 @@ local function Build()
     ns.Scalable(f, "codec", function(point, x, y) DB().point = { point, x, y } end)
     if ns.SEGMENTS.codec then
         ns.SEGMENTS.codec.after = function() -- 3D models don't follow a size change by themselves
-            if current and f:IsShown() then SetFace(f.right, "player") end
+            if current and f:IsShown() then SetFace(f.right, { unit = "player" }) end
         end
     end
 end
@@ -438,9 +541,16 @@ local function PrepareLine()
     f:SetHeight(OUTER_H + GAP + SUB_PAD + h)
 end
 
+local function StartTyping()
+    local f = codec
+    f.typing = true
+    local mine = current.lines[current.idx].side == "right"
+    Talking(f.left, not mine); Talking(f.right, mine)
+end
+
 local function ShowLine()
     PrepareLine()
-    codec.typing = true
+    StartTyping()
 end
 
 local function Talk(f, elapsed)
@@ -456,6 +566,7 @@ local function Talk(f, elapsed)
             f.typing = false
             if f.sub.SetAlphaGradient then f.sub:SetAlphaGradient(1024, FADE) end
             Meter(f, 0)
+            Talking(f.left, false); Talking(f.right, false)
             f.holdLeft = HoldFor(current.lines[current.idx].text)
             if current.idx < #current.lines then f.holdLeft = math.min(f.holdLeft, NEXT_GAP) end
         end
@@ -504,7 +615,7 @@ local function OnUpdate(f, elapsed)
                 Render(f, step, 1)
                 f.step, f.t = NEXT_STEP[step], 0
                 if f.step == "widen" then OpenSound() end -- in the game, the sound comes as the frame slides open
-                if f.step == "talk" then f.typing = true end
+                if f.step == "talk" then StartTyping() end
             end
         else -- talking
             Talk(f, elapsed)
@@ -519,9 +630,10 @@ local function Open(call)
     current = call
     call.idx = 1
     call.shortName = ShortName(call)
-    if not call.bnet then call.class = ClassOf(call.guid) end
+    local guid = call.bnet and BNetGUID(call.bnetID) or call.guid
+    local class, race, sex = WhoIs(guid)
+    call.class = class
     f.freq:SetText(Frequency(call.bnet and call.bnetID or call.sender))
-    SetFace(f.left, (not call.bnet) and UnitFor(call.guid) or nil, call.class, call.bnet)
     f.closing = false
     Reset(f)
     f:SetAlpha(1)
@@ -529,7 +641,9 @@ local function Open(call)
     f.call:Show(); f.call:SetAlpha(1)
     f.step, f.t, f.rings, f.nextRing = "ring", 0, 1, RING_AGAIN
     f:Show()
-    SetFace(f.right, "player")
+    -- faces once the window is showing (3D models only take a character while shown)
+    SetFace(f.left, { unit = UnitFor(guid), class = class, race = race, sex = sex, bnet = call.bnet and not race })
+    SetFace(f.right, { unit = "player" })
     PrepareLine()
     Ring()
 end

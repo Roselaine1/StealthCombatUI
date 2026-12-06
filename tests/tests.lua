@@ -1898,6 +1898,7 @@ do
   onUpdate(f, 5); onUpdate(f, 5)
   ok(f.sub.text == "On my way.", "your reply shows")
   ok(f.right.shade.alpha == 0 and f.left.shade.alpha > 0, "on your side")
+  ok(f.right.model:IsShown() and f.right.talking == true, "your own face talks while your reply types out")
   ok(table.concat(rang, " "):find("my_codec_open"), "your opening sound played when it answered")
   ok(not f.call:IsShown() and f.outer.w == 640, "the frame has slid open to full width")
   -- someone else calls meanwhile: they wait their turn
@@ -1925,6 +1926,23 @@ do
   whisper("Hello?", "Vexa-Forever")
   ok(not f:IsShown(), "switched off: no call")
   db.codec.enabled = true
+  -- faraway callers: their race, blacked out, talking
+  local oldInfo = GetPlayerInfoByGUID
+  GetPlayerInfoByGUID = function(guid) if guid == "Player-1-Lyra-Forever" then return "Rogue", "ROGUE", "Night Elf", "NightElf", 3, "Lyra", "Forever" end end
+  whisper("Over here.", "Lyra-Forever")
+  ok(f.left.shadow:IsShown() and not f.left.icon:IsShown(), "a faraway caller: a silhouette, not a crest")
+  ok(f.left.raceModelID == ns.CODEC_RACE_MODELS.NightElf[2][1], "of their race and sex (a night elf woman)")
+  onUpdate(f, 3.1) -- the ring (1.8 s), then the opening (1.22 s)
+  ok(f.step == "talk" and f.left.talking == true and f.right.talking == false, "their face talks while their words type out")
+  onUpdate(f, 5)
+  ok(f.left.talking == false, "and stops when they've finished")
+  hangUp(f)
+  db.codec.silhouette = false
+  whisper("Again.", "Lyra-Forever")
+  ok(f.left.race:IsShown() and not f.left.shadow:IsShown(), "silhouettes off: their race in full colour")
+  hangUp(f)
+  db.codec.silhouette = true
+  GetPlayerInfoByGUID = oldInfo
   -- answering by hand
   db.codec.autoAnswer = false
   rang = {}
