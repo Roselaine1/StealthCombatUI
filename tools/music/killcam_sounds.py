@@ -3,7 +3,7 @@
   killcam_slash.ogg  a dagger slash: a fast swish of air that rises in pitch, a thin metallic
                      shing as the edge passes, and a crisp, short cut at the end
   killcam_stamp.ogg  a rubber stamp slammed onto a thick wooden desk: a deep, hard wooden knock
-                     with weight behind it, in a small, quiet room
+                     with weight behind it, and a slight reverb
 
 Run:  python3 tools/music/killcam_sounds.py [OUT_DIR]   (needs numpy, scipy and ffmpeg)
       OUT_DIR defaults to StealthCombatUI/Sounds. Then tools/music/volume_copies.py for the
@@ -111,7 +111,7 @@ write("killcam_slash", slash)
 # === THE STAMP ================================================================
 # lands on the first sample (it plays as the stamp hits): a deep, hard knock on a thick wooden desk
 
-stamp = np.zeros(int(0.6 * SR))
+stamp = np.zeros(int(1.0 * SR))   # room for the reverb's tail
 t = t_of(0.45)
 attack = np.clip(t / 0.0015, 0, 1)
 # the desk: a thick slab of wood rings at a few low, out-of-tune notes that die away fast
@@ -128,7 +128,7 @@ paper = low(high(rng.standard_normal(len(t)), 1500), 5000) * np.exp(-t / 0.01)
 hit = wood * 1.3 + thud * 0.9 + edge * 0.45 + paper * 0.1
 hit = np.tanh(hit * 1.3) / np.tanh(1.3)      # driven a little: denser, harder
 place(stamp, low(hit, 3500), 0.0)
-stamp = room(stamp, size=0.14, mix=0.1, dark=2200)
+stamp = room(stamp, size=0.32, mix=0.24, dark=2800)   # a slight reverb: a small wood-panelled office
 write("killcam_stamp", stamp, peak=0.67)  # as loud as the last one, which was fine
 
 print("killcam_slash.ogg, killcam_stamp.ogg written to", OUT)
