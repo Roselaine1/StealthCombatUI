@@ -1902,11 +1902,12 @@ do
   for _ = 1, 300 do tick(0.05); clock = clock + 0.05 end
   ok(anims == 0 and #errors == 0, "painted: smoke and drags run on the painting alone, cleanly " .. table.concat(errors, " | "))
   L.me.SetAnimation = realSet
-  -- she raises the cigarette: the "at her lips" frame fades in over her, then back down, then she exhales
-  local lips = L.frames[1]
+  -- she raises the cigarette: halfway, then at her lips, then back down, then she exhales
+  ok(L.frames[1].texture:find("noir_office_rose_half", 1, true), "painted office: her halfway frame")
+  local lips = L.frames[2]
   ok(lips and lips.texture and lips.texture:find("noir_office_rose_lips", 1, true), "painted office: her \"at her lips\" frame")
   local peaked, down, emberAtLips, eyesDim = false, false, false, false
-  local tip = P.frames[1].tip
+  local tip = P.frames[2].tip
   local exhales = L.exhales or 0
   for _ = 1, 400 do
     tick(0.05); clock = clock + 0.05
@@ -1921,6 +1922,13 @@ do
   ok(emberAtLips, "painted office: the ember follows it to her lips")
   ok(eyesDim, "painted office: her eyes close while she draws on it, so their glow goes")
   ok((L.exhales or 0) > exhales, "painted office: and she breathes out the smoke")
+  -- rain runs down the window glass, and the fire burns
+  ok(#L.glass > 0 and L.glass[1].tex:IsShown(), "painted office: rain on the window glass")
+  local y0 = L.glass[1].y
+  tick(0.05)
+  ok(L.glass[1].y ~= y0, "painted office: and it runs down")
+  ok(L.hearth:IsShown() and #L.flames.live > 0, "painted office: flames lick up in the fireplace")
+  ok(L.sparks and #L.sparks.live >= 0 and not L.splashes[1].tex:IsShown(), "painted office: no splashes indoors")
   rested = false; fire("PLAYER_UPDATE_RESTING")
   ok(L.art.texture:find("noir_street_rose", 1, true) and not L.me:IsShown(), "painted: the street with her by the lamppost")
   local SP = ns.AFKNoir.SCENES.street.painted
@@ -1935,6 +1943,11 @@ do
     if L.frames[2].alpha == 1 then both = true end
   end
   ok(half and both, "painted street: the move passes through halfway on its way to her lips")
+  ok(#L.rain >= 100 and L.rain[1].tex:IsShown(), "painted street: heavy rain, near and far")
+  ok(not L.glass[1].tex:IsShown() and not L.hearth:IsShown(), "painted street: no window rain or fireplace outdoors")
+  local splashed = false
+  for _ = 1, 40 do tick(0.05); for _, sp in ipairs(L.splashes) do if sp.tex:IsShown() then splashed = true end end end
+  ok(splashed, "painted street: rain splashing on the cobbles")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   -- this character only, and switchable
   printed = {}

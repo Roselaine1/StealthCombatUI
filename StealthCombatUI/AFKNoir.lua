@@ -40,9 +40,14 @@ Noir.SCENES = {
                     fire = { 0.872, 0.612, 0.16 },
                     -- taking a drag: these frames fade in over the area around her, one after
                     -- another, then back; tip is where the cigarette's end is in each
-                    region = { 0.4491, 0.1615, 0.7805, 0.7448 },
-                    frames = { { file = "noir_office_rose_lips", tip = { 0.6132, 0.3793 } } },
-                    mouth = { 0.6483, 0.3854 } },
+                    region = { 0.4491, 0.125, 0.7805, 0.7448 },
+                    frames = { { file = "noir_office_rose_half", tip = { 0.6065, 0.3815 } },
+                               { file = "noir_office_rose_lips", tip = { 0.6132, 0.3793 } } },
+                    mouth = { 0.6483, 0.3854 },
+                    -- rain running down the two window panes, and the fireplace's opening
+                    -- (clip) with the line the flames rise from (bed: left, right, down)
+                    glass = { { 0.1235, 0.1563, 0.2311, 0.5703 }, { 0.2456, 0.1563, 0.3532, 0.5625 } },
+                    hearth = { clip = { 0.8081, 0.4427, 0.9448, 0.7135 }, bed = { 0.835, 0.93, 0.69 } } },
     },
     street = {
         art = "noir_street", aspect = 1376 / 768,
@@ -58,7 +63,8 @@ Noir.SCENES = {
                     region = { 0.2166, 0.1667, 0.4128, 0.5833 },
                     frames = { { file = "noir_street_rose_half", tip = { 0.3575, 0.2987 } },
                                { file = "noir_street_rose_lips", tip = { 0.3601, 0.2947 } } },
-                    mouth = { 0.3256, 0.3099 } },
+                    mouth = { 0.3256, 0.3099 },
+                    splash = { 0.0, 0.70, 1.0, 0.99 } }, -- where the rain splashes on the cobbles
     },
 }
 
@@ -229,14 +235,56 @@ function Noir.Build(screen)
         L.firelight = Glow(top, "BACKGROUND", 200, 200, 1, 0.5, 0.15, 0.12)
         L.halo = Glow(top, "BACKGROUND", 200, 200, 1, 1, 0.95, 0.12)
         -- rain
+        -- rain, near and far: near drops are longer, brighter and faster
         L.rain = {}
-        for i = 1, 60 do
+        for i = 1, 120 do
+            local near = i % 3 == 0
             local d = top:CreateTexture(nil, "ARTWORK")
-            d:SetTexture(WHITE); d:SetVertexColor(0.8, 0.82, 0.88); d:SetAlpha(0.12)
-            d:SetSize(1, 26)
-            if d.SetRotation then d:SetRotation(0.14) end
-            L.rain[i] = { tex = d, x = math.random() * 1.1, y = math.random() * 1.05, v = 0.8 + math.random() * 0.5 }
+            d:SetTexture(WHITE); d:SetVertexColor(0.8, 0.82, 0.88); d:SetAlpha(near and 0.2 or 0.1)
+            d:SetSize(near and 1.5 or 1, near and 36 or 20)
+            if d.SetRotation then d:SetRotation(0.08) end
+            L.rain[i] = { tex = d, x = math.random() * 1.1, y = math.random() * 1.05,
+                v = near and (1.5 + math.random() * 0.4) or (0.9 + math.random() * 0.4) }
         end
+        -- splashes where it hits the ground
+        L.splashes = {}
+        for i = 1, 24 do
+            local t = Glow(top, "ARTWORK", 6, 3, 0.9, 0.92, 1, 0)
+            t:Hide()
+            L.splashes[i] = { tex = t, age = 0, life = 0 }
+        end
+        L.splashAcc = 0
+        -- rain on the window glass: fast streaks and slow drops running down, clipped to each pane
+        L.panes, L.glass = {}, {}
+        for p = 1, 2 do
+            local pane = CreateFrame("Frame", nil, top)
+            if pane.SetClipsChildren then pane:SetClipsChildren(true) end
+            pane:Hide()
+            L.panes[p] = pane
+            for i = 1, 18 do
+                local slow = i % 4 == 0
+                local d = pane:CreateTexture(nil, "ARTWORK")
+                d:SetTexture(WHITE); d:SetBlendMode("ADD"); d:SetVertexColor(0.85, 0.88, 0.95)
+                d:SetAlpha(slow and 0.35 or 0.12)
+                d:SetSize(slow and 2 or 1, slow and 5 or 18)
+                L.glass[#L.glass + 1] = { tex = d, pane = pane, x = math.random(), y = math.random(),
+                    v = slow and (0.04 + math.random() * 0.05) or (0.9 + math.random() * 0.6) }
+            end
+        end
+        -- the fire: flames licking up from the logs and sparks rising, clipped to the opening
+        local hearth = CreateFrame("Frame", nil, top)
+        if hearth.SetClipsChildren then hearth:SetClipsChildren(true) end
+        hearth:Hide()
+        L.hearth = hearth
+        local function Emitter(max, color)
+            local f = CreateFrame("Frame", nil, hearth)
+            f:SetAllPoints(hearth)
+            f.live, f.pool, f.W, f.acc, f.max = {}, {}, 40, 0, max
+            f.style = { color = color }
+            return f
+        end
+        L.flames = Emitter(70, { 1, 0.55, 0.15 })
+        L.sparks = Emitter(20, { 1, 0.7, 0.3 })
         -- low fog
         L.fog = {}
         for i = 1, 3 do
@@ -322,6 +370,11 @@ function Noir.Show(L, which)
     L.painted = Noir.Painted() and S.painted or nil
     if L.painted then return Noir.ShowPainted(L, which) end
     for _, e in ipairs(L.eyes) do e:Hide() end
+    for _, f in ipairs(L.frames) do f:Hide() end
+    for _, pane in ipairs(L.panes) do pane:Hide() end
+    L.hearth:Hide()
+    for _, sp in ipairs(L.splashes) do sp.tex:Hide(); sp.life = 0 end
+    L.splashArea = nil
     L.cig:Show()
     local w, h = L:GetWidth(), L:GetHeight()
     local pw, ph = Noir.Fit(which, w, h)
@@ -450,6 +503,37 @@ function Noir.ShowPainted(L, which)
         end
     end
     L.tips, L.nframes = tips, n
+    -- the window panes, the fireplace and where rain splashes
+    local function Rect(frame, r)
+        local left, top = Spot(r[1], r[2])
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", L, "CENTER", left, top)
+        frame:SetSize((r[3] - r[1]) * pw, (r[4] - r[2]) * ph)
+    end
+    for i, pane in ipairs(L.panes) do
+        local r = P.glass and P.glass[i]
+        pane:SetShown(r ~= nil)
+        if r then Rect(pane, r) end
+    end
+    for _, d in ipairs(L.glass) do d.tex:SetShown(P.glass ~= nil) end
+    L.hearth:SetShown(P.hearth ~= nil)
+    if P.hearth then
+        Rect(L.hearth, P.hearth.clip)
+        local c = P.hearth.clip
+        local cx, cy = Spot((c[1] + c[3]) / 2, (c[2] + c[4]) / 2)
+        local x0 = Spot(P.hearth.bed[1], P.hearth.bed[3])
+        local x1, by = Spot(P.hearth.bed[2], P.hearth.bed[3])
+        L.bed = { x0 - cx, x1 - cx, by - cy, ph }
+    end
+    if P.splash then
+        local a = P.splash
+        local x0, y0 = Spot(a[1], a[2])
+        local x1, y1 = Spot(a[3], a[4])
+        L.splashArea = { x0, x1, y1, y0, ph }
+    else
+        L.splashArea = nil
+        for _, sp in ipairs(L.splashes) do sp.tex:Hide(); sp.life = 0 end
+    end
     L.mouth = P.mouth and { Spot(P.mouth[1], P.mouth[2]) } or L.handAt
     L.breath:ClearAllPoints(); L.breath:SetPoint("CENTER", L, "CENTER", L.mouth[1], L.mouth[2])
     L.drawing, L.eyesOpen = nil, 1
@@ -607,6 +691,61 @@ function Noir.Step(L, dt, now)
             d.tex:ClearAllPoints()
             d.tex:SetPoint("CENTER", L, "BOTTOMLEFT", d.x * w, d.y * h)
         end
+    end
+    -- rain on the window glass
+    for _, d in ipairs(L.glass) do
+        if d.pane:IsShown() then
+            d.y = d.y + dt * d.v
+            if d.y > 1.1 then d.y, d.x = -0.1, math.random() end
+            local pw2, ph2 = d.pane:GetWidth() or 100, d.pane:GetHeight() or 100
+            d.tex:ClearAllPoints()
+            d.tex:SetPoint("CENTER", d.pane, "TOPLEFT", d.x * pw2, -d.y * ph2)
+        end
+    end
+    -- the fire: flames lick up from the logs, sparks drift out
+    if L.hearth:IsShown() and L.bed and ns.FX then
+        local b = L.bed
+        local size = b[4] * 0.05
+        L.flames.acc = L.flames.acc + dt * 22
+        while L.flames.acc >= 1 do
+            L.flames.acc = L.flames.acc - 1
+            pcall(ns.FX.Emit, L.flames, { tex = "flame", blend = "ADD",
+                col = ns.FX.pick({ { 1, 0.45, 0.1 }, { 1, 0.6, 0.2 }, { 1, 0.78, 0.35 } }),
+                a = 0.5, x = ns.FX.rand(b[1], b[2]), y = b[3], vx = ns.FX.rand(-4, 4), vy = ns.FX.rand(0.5, 1.1) * size,
+                life = ns.FX.rand(0.45, 0.85), s0 = size * ns.FX.rand(0.7, 1.1), s1 = size * 0.2, flicker = true, fadeIn = 0.15 })
+        end
+        L.sparks.acc = L.sparks.acc + dt * 2.5
+        while L.sparks.acc >= 1 do
+            L.sparks.acc = L.sparks.acc - 1
+            pcall(ns.FX.Emit, L.sparks, { tex = "spark", blend = "ADD", a = 0.9,
+                x = ns.FX.rand(b[1], b[2]), y = b[3] + size * 0.4, vx = ns.FX.rand(-8, 8), vy = ns.FX.rand(1.2, 2.2) * size,
+                wobble = math.random() * 6, life = ns.FX.rand(1.0, 1.8), s0 = 4, s1 = 1.5, fadeIn = 0.05 })
+        end
+        pcall(ns.FX.Step, L.flames, dt)
+        pcall(ns.FX.Step, L.sparks, dt)
+    end
+    -- rain splashing on the ground
+    if L.splashArea then
+        local a = L.splashArea
+        L.splashAcc = L.splashAcc + dt * 30
+        for _, sp in ipairs(L.splashes) do
+            if sp.life > 0 then
+                sp.age = sp.age + dt
+                local k = sp.age / sp.life
+                if k >= 1 then sp.life = 0; sp.tex:Hide() else
+                    local scale = a[5] * 0.008
+                    sp.tex:SetSize(scale * (1 + 2 * k), scale * (0.5 + k))
+                    sp.tex:SetAlpha(0.45 * (1 - k))
+                end
+            elseif L.splashAcc >= 1 then
+                L.splashAcc = L.splashAcc - 1
+                sp.age, sp.life = 0, 0.22 + math.random() * 0.12
+                sp.tex:ClearAllPoints()
+                sp.tex:SetPoint("CENTER", L, "CENTER", a[1] + (a[2] - a[1]) * math.random(), a[3] + (a[4] - a[3]) * math.random())
+                sp.tex:Show()
+            end
+        end
+        if L.splashAcc > 1 then L.splashAcc = 1 end
     end
     if S.fog then
         for _, f in ipairs(L.fog) do
