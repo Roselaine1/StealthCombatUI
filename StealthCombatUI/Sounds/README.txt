@@ -29,7 +29,9 @@ Your own alert (when something knocks you out of stealth): my_alert.ogg (the sou
 (alert music, played until the fight ends). /stealthui stealthmusic shows the settings; testalert plays it.
 
 AFK music: afk_<class>.ogg plays while that class's AFK screen is up (every class but warlock included).
-Your own my_afk_<class>.ogg or .mp3 takes its place.
+Your own my_afk_<class>.ogg or .mp3 takes its place. Add my_afk_<class>_2, my_afk_<class>_3 ...
+(up to _9, .ogg or .mp3) for a soundtrack: they play one after another, round and round,
+starting from a random one.
 
 Codec calls (whispers): codec.ogg is the ring. Your own my_codec.ogg or .mp3 takes its place.
 my_codec_open.ogg plays as the codec slides open, my_codec_close.ogg when you hang up (only if you have them).

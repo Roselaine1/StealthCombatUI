@@ -140,6 +140,7 @@ local uiAlpha
 local spinning = false
 local noirOn, forcedScene = false, nil -- a rogue's noir scene (AFKNoir.lua) instead of the classic screen
 local fading, Fade, Finish -- coming back: the screen fading out (see Leave, below)
+local KeepMusic, KeepTyping -- each frame while it shows: the soundtrack, and the typing box (below)
 local MAX_ROWS = 8
 
 local function ClassColor()
@@ -283,7 +284,7 @@ local function Build()
     local pending = 0
     driver:SetScript("OnUpdate", function(_, elapsed)
         if noirOn then pcall(ns.AFKNoir.Step, screen.noir, math.min(elapsed, 0.1), GetTime()) end
-        if fading then Fade(math.min(elapsed, 0.1)) end
+        if fading then Fade(math.min(elapsed, 0.1)) else KeepTyping() end
         pending = pending + elapsed
         if pending < 1 / 30 then return end
         local dt = math.min(pending, 0.1); pending = 0
@@ -291,6 +292,7 @@ local function Build()
         local secs = math.floor(now - afkSince)
         screen.away:SetText(("Away  %d:%02d"):format(math.floor(secs / 60), secs % 60))
         if now - lastLine > 15 then ns.AFKNextLine() end
+        KeepMusic()
         if noirOn then return end
         local fx = screen.fx
         if fx and screen.effect then
@@ -369,8 +371,51 @@ local function ClassMusic()
 end
 ns.AFKClassMusic = ClassMusic
 
+-- Your own soundtrack: my_afk_<class>.ogg (or .mp3), then my_afk_<class>_2, _3 ... up to _9.
+-- With two or more, they play one after another, round and round, from a random one; the
+-- game's music channel plays a moment of silence on a loop meanwhile, to hold the zone music
+-- off. One track loops on its own, as before.
+local SILENCE = "silence.ogg"
+local tracks, trackAt, trackHandle, trackStarted
+
+local function OwnTracks()
+    local class = (ns.CLASS or ""):lower()
+    local list = {}
+    for i = 1, 9 do
+        local base = "my_afk_" .. class .. (i > 1 and ("_" .. i) or "")
+        for _, ext in ipairs({ ".ogg", ".mp3" }) do
+            if FileThere(base .. ext) then list[#list + 1] = base .. ext; break end
+        end
+    end
+    return list
+end
+
+local function PlayTrack()
+    local ok, _, handle = pcall(PlaySoundFile, FOLDER .. tracks[trackAt], "Music")
+    trackHandle = ok and handle or nil
+    trackStarted = GetTime()
+end
+
+-- (from the driver) the track has ended: the next one
+function KeepMusic()
+    if not (tracks and trackHandle and C_Sound and C_Sound.IsPlaying) then return end
+    if GetTime() - (trackStarted or 0) < 2 then return end -- give it a moment to start
+    if not C_Sound.IsPlaying(trackHandle) then
+        trackAt = trackAt % #tracks + 1
+        PlayTrack()
+    end
+end
+
 local function StartMusic()
     if not ns.db.afkScreen.music then return end
+    local own = OwnTracks()
+    if #own >= 2 and C_Sound and C_Sound.IsPlaying then
+        tracks, trackAt = own, math.random(#own)
+        if ns.OurMusicVolume then ns.OurMusicVolume("afk", true) end
+        PlayMusic(FOLDER .. SILENCE); musicOn = true
+        PlayTrack()
+        return
+    end
     local file = ClassMusic()
     if file then
         if ns.OurMusicVolume then ns.OurMusicVolume("afk", true) end
@@ -381,6 +426,8 @@ end
 local function StopMusicHere()
     if not musicOn then return end
     musicOn = false
+    if trackHandle and StopSound then pcall(StopSound, trackHandle, 1000) end
+    tracks, trackHandle = nil, nil
     StopMusic()
     if ns.OurMusicVolume then ns.OurMusicVolume("afk", false) end
     if ns.ResumeStealthMusic then ns.ResumeStealthMusic() end -- still stealthed? its music comes back
@@ -402,20 +449,37 @@ local function Lift(f, toScreen)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
 end
 
+local boxNames = {}
 local function TypingBoxes()
     local boxes = {}
     for i = 1, NUM_CHAT_WINDOWS or 10 do
-        local b = _G["ChatFrame" .. i .. "EditBox"]
-        if b then boxes[#boxes + 1] = b end
+        local name = "ChatFrame" .. i .. "EditBox"
+        local b = _G[name]
+        if b then boxes[#boxes + 1] = b; boxNames[b] = name end
     end
     local d = _G.DEFAULT_CHAT_FRAME
-    if d and d.editBox then boxes[#boxes + 1] = d.editBox end
+    if d and d.editBox then boxes[#boxes + 1] = d.editBox; boxNames[d.editBox] = boxNames[d.editBox] or "the chat's typing box" end
     return boxes
+end
+
+-- What the typing boxes did while away, for "/stealthui afk chat" (the last few things).
+local chatLog = {}
+local function Name(f)
+    if f == nil then return "nothing" end
+    if f == screen then return "the AFK screen" end
+    if f == UIParent then return "the interface" end
+    return boxNames[f] or (f.GetName and f:GetName()) or "a frame"
+end
+local function Note(box, what)
+    table.insert(chatLog, ("%s %s: %s"):format(date and date("%H:%M:%S") or "", Name(box), what))
+    if #chatLog > 12 then table.remove(chatLog, 1) end
 end
 
 -- Whichever typing box the game opens when you start to type: above the screen, in full.
 local function ShowTyping(box)
     if not (screen and screen:IsShown() and box and box.GetFrameStrata) then return end
+    Note(box, ("typing: on %s, layer %s, alpha %.2f"):format(Name(box.GetParent and box:GetParent()),
+        tostring(box:GetFrameStrata()), box.GetAlpha and box:GetAlpha() or -1))
     if not lifted[box] then Lift(box, true) end
     box:SetFrameStrata("FULLSCREEN_DIALOG")
     box:SetAlpha(1)
@@ -432,6 +496,27 @@ local function WatchTyping()
             watched[b] = true
             pcall(b.HookScript, b, "OnShow", ShowTyping)
             pcall(b.HookScript, b, "OnEditFocusGained", ShowTyping)
+        end
+    end
+end
+
+-- Each frame while it shows: opening chat, the game puts the typing box back on its own layer
+-- (below the screen) after it's been lifted, and can move it, so it's kept out and above.
+function KeepTyping()
+    if not (screen and screen:IsShown()) or fading then return end
+    for _, b in ipairs(TypingBoxes()) do
+        if b.IsShown and b:IsShown() and b.GetFrameStrata then
+            local parent = b.GetParent and b:GetParent()
+            if parent ~= screen and not lifted[parent] then
+                Note(b, "moved out of " .. Name(parent))
+                if lifted[b] then b:SetParent(screen) else Lift(b, true) end
+            end
+            local layer = b:GetFrameStrata()
+            if layer ~= nil and layer ~= "FULLSCREEN_DIALOG" then
+                Note(b, "raised from layer " .. tostring(layer))
+                b:SetFrameStrata("FULLSCREEN_DIALOG")
+            end
+            if b.HasFocus and b:HasFocus() and b.GetAlpha and b:GetAlpha() < 1 then b:SetAlpha(1) end
         end
     end
 end
@@ -512,6 +597,7 @@ local function Enter()
     uiAlpha = UIParent:GetAlpha()
     UIParent:SetAlpha(0)
     screen:Show()
+    wipe(chatLog)
     pcall(LiftChat)
     if noirOn and screen.noir.painted then CheapWorld(true) end
     if ns.RefreshAllPlates then pcall(ns.RefreshAllPlates) end -- wisps and glints off the nameplates
@@ -598,6 +684,16 @@ ns.Command("afk", function(rest)
     elseif arg == "painted" then
         ns.charDB.noirPainted = not ns.AFKNoir.Painted()
         ns.Print("Noir scenes with you painted in (this character): " .. ns.OnOff(ns.charDB.noirPainted) .. ".")
+    elseif arg == "chat" then
+        if #chatLog == 0 then
+            ns.Print("No typing seen during the last AFK screen. Go AFK (or /stealthui afk test), press Enter,"
+                .. " type a little, come back and run this again.")
+        else
+            ns.Print("What the typing boxes did during the last AFK screen:")
+            for _, line in ipairs(chatLog) do print("  " .. line) end
+        end
+        ns.Print(("Chat opens through: %s%s."):format(_G.ChatEdit_ActivateChat and "ChatEdit_ActivateChat" or "no ChatEdit_ActivateChat",
+            (_G.ChatFrameUtil and _G.ChatFrameUtil.ActivateChat) and ", ChatFrameUtil.ActivateChat" or ""))
     elseif arg == "rain" then
         db.noirRain = db.noirRain == false
         ns.Print("Noir scenes' rain sound: " .. ns.OnOff(db.noirRain) .. " (the game's Ambience volume sets how loud).")
@@ -620,6 +716,7 @@ ns.Command("afk", function(rest)
             print("  |cffffd100/stealthui afk rain|r — the rain's patter in the noir scenes on or off")
         end
         print("  |cffffd100/stealthui afk spin|r — the camera circling on or off")
+        print("  |cffffd100/stealthui afk chat|r — what chat's typing box did during the last AFK screen")
     end
 end, "a screen in your class's style while you're AFK", 6)
 

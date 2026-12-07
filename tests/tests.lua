@@ -1730,6 +1730,43 @@ do
   ok(music == nil, "no track for this class: quiet, the zone music carries on")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   PlaySoundFile = oldPSF
+  -- several tracks of your own (my_afk_rogue, my_afk_rogue_2, ...): one after another, round and round
+  local tracks = { ["my_afk_rogue.ogg"] = true, ["my_afk_rogue_2.mp3"] = true, ["my_afk_rogue_3.ogg"] = true }
+  local order = { "my_afk_rogue.ogg", "my_afk_rogue_2.mp3", "my_afk_rogue_3.ogg" }
+  local playing, started, h = {}, {}, 0
+  PlaySoundFile = function(path, channel)
+    local name = path:match("([^\\]+)$")
+    if not tracks[name] then return false end
+    h = h + 1
+    if channel == "Music" then playing[h] = true; started[#started + 1] = name end
+    return true, h
+  end
+  local realStop, realCSound = StopSound, C_Sound
+  StopSound = function(handle) playing[handle] = nil end
+  C_Sound = { IsPlaying = function(handle) return playing[handle] == true end }
+  music = nil
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(#started == 1 and music and music:find("silence", 1, true), "your soundtrack: a track plays, the zone music held off")
+  for _ = 1, 4 do
+    for k in pairs(playing) do playing[k] = false end -- that track ends
+    clock = clock + 3; tick(0.05)
+  end
+  local round = #started == 5
+  for i = 1, #started - 1 do
+    local a, b
+    for j, n in ipairs(order) do
+      if n == started[i] then a = j end
+      if n == started[i + 1] then b = j end
+    end
+    round = round and a ~= nil and b == a % 3 + 1
+  end
+  ok(round, "your soundtrack: when one ends the next plays, round and round")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  local still = false
+  for _, v in pairs(playing) do if v then still = true end end
+  ok(not still and music == nil, "back: your soundtrack stops, the zone music back")
+  StopSound, C_Sound = realStop, realCSound
+  PlaySoundFile = oldPSF
 end
 -- noir AFK screen for rogues: painted backdrops, with your own character placed in them
 do
@@ -2294,6 +2331,18 @@ do
   ok(focus ~= nil and scripts[eb].OnShow ~= nil, "AFK: each typing box is watched for you starting to type")
   focus(eb)
   ok(eb:GetAlpha() == 1 and eb.strata == "FULLSCREEN_DIALOG", "AFK: start typing and the box shows in full, above the screen")
+  -- the game, opening chat, drops the box back to its own layer (below the screen) after that, and
+  -- may move it: while away it's put back above the screen on the next frame
+  eb.strata = "DIALOG"; eb:SetAlpha(0.4)
+  eb.HasFocus = function() return true end
+  eb2.parent, eb2.strata = UIParent, "DIALOG"
+  tick(0.016)
+  ok(eb.strata == "FULLSCREEN_DIALOG" and eb:GetAlpha() == 1, "AFK: the open typing box kept above the screen, every frame")
+  ok(eb2:GetParent() == s and eb2.strata == "FULLSCREEN_DIALOG", "AFK: and out of the faded interface, wherever the game puts it")
+  eb.HasFocus = function() return false end
+  printed = {}
+  SlashCmdList.STEALTHUI("afk chat")
+  ok(table.concat(printed, " "):find("ChatFrame1EditBox", 1, true), "/stealthui afk chat: what the typing boxes did while away")
   -- typing: whatever box the game opens is lifted above the screen and shown in full
   local typing = CreateFrame("EditBox", "SCUI_TestTypingBox", UIParent)
   for k, fn in pairs({ GetParent = function(self) return self.parent end, SetParent = function(self, p) self.parent = p end,
