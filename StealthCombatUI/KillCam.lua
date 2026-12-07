@@ -1,16 +1,22 @@
 -- StealthCombatUI — Kill-cam
 -- When your Eviscerate is the killing blow, the target's last look plays in a small window: its
 -- own face as the game's 3D model, drained gray, between letterbox bars; a flash, a red slash,
--- it falls, and a CASE CLOSED stamp lands; then the window fades. Rose's own sting plays with it
--- (Sounds/killcam_sting.ogg, in her GitHub Desktop copy only; without it, silent), at "Kill-cam volume". It never takes clicks in a fight.
+-- it falls, and a CASE CLOSED stamp lands; then the window fades. It never takes clicks in a fight.
+--
+-- Two looks. Rose's own: her 1940s film viewer with the face on its glass, her ink slash and her
+-- rubber stamp (pictures she made, cut out by tools/art/own_assets.py), with her slash and stamp
+-- sounds as each lands. They come with her GitHub Desktop copy only (StealthCombatUI/.gitattributes
+-- keeps them out of the download), with a silent marker sound that says they're here. Without
+-- them: a gunmetal frame, slash and stamp rendered in code (tools/art/render_assets.py), silent.
+-- Sounds play at "Kill-cam volume", and not at all when the kill was a player's while your own
+-- PvP kill sound is on, so they never talk over it.
 --
 -- Which kills: your Eviscerate going off, and the target dead within WINDOW seconds. When the
 -- game keeps the spell hidden mid-fight, combo points spent while the target still lives tell
 -- it was a finisher (they also vanish when a target dies, which doesn't count).
 --
--- The art (frame, slash, stamp) is rendered in code by tools/art/render_assets.py.
--- /stealthui killcam: a look at it, to see it and drag it
--- where you want it; Ctrl-scroll on it sizes it.
+-- /stealthui killcam: a look at it, to see it and drag it where you want it; Ctrl-scroll on it
+-- sizes it.
 
 local _, ns = ...
 ns.Define("KillCam", function() -- runs only while this module is on (see Core.lua, MODULES)
@@ -21,10 +27,11 @@ ns.KillCam = K
 local EVISCERATE = { [2098] = true, [6760] = true, [6761] = true, [6762] = true, [8623] = true,
     [8624] = true, [11299] = true, [11300] = true, [31016] = true, [26865] = true }
 local WINDOW = 0.6        -- seconds: the target dead this soon after the finisher is its kill
-local KW, KH, BEZ = 256, 168, 10
 local HOLD, FADE = 2.6, 0.5
 local PREVIEW_HOLD = 7
+local SLASH_AT, STAMP_AT, FALL_AT = 0.10, 0.55, 0.30
 local TEX = "Interface\\AddOns\\StealthCombatUI\\Textures\\"
+local MARKER = "Interface\\AddOns\\StealthCombatUI\\Sounds\\killcam_own_here.ogg"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 
 local function DB() return ns.db.killcam end
@@ -38,11 +45,39 @@ local function Try(obj, method, ...)
 end
 
 -- === THE WINDOW ===============================================================
+-- Each look: the window's size; the screen (left, top, width, height from the top left) where the
+-- face shows; the housing drawn over it and its texture's used part; the glass (if any); the
+-- slash (its middle's offset from the screen's middle, and size: the whole texture is shown) and
+-- the stamp (same, and its tilt); the caption's size; and the sounds (nil: silent).
 
-local f, scene, actor, slash, stamp, flash, caption
-local SLASH_W, SLASH_H = 196, 49
-local STAMP_W, STAMP_H = 112, 56
-local show -- { start, hold, unit, fell, framed }
+local LOOKS = {
+    own = {
+        w = 200, h = 187, screen = { 24.6, 24.2, 150.8, 120.3 },
+        housing = "killcam_viewer", housingCoords = { 0, 1, 0, 479 / 512 },
+        glass = "killcam_glass", glassCoords = { 0, 386 / 512, 0, 308 / 512 },
+        slash = "killcam_slash_ink", slashAt = { 0, 8 }, slashSize = { 140, 35 },
+        stamp = "killcam_stamp_ink", stampAt = { 26, -24 }, stampSize = { 108, 54 }, tilt = 0.14,
+        font = 9, nameOnly = true, captionInset = 36, slashSound = "killcam_slash.ogg", stampSound = "killcam_stamp.ogg",
+    },
+    rendered = {
+        w = 256, h = 168, screen = { 10, 10, 236, 148 },
+        housing = "killcam_frame", housingCoords = { 0, 1, 0, 336 / 512 },
+        slash = "killcam_slash", slashAt = { 0, 14 }, slashSize = { 196, 49 },
+        stamp = "killcam_stamp", stampAt = { 52, -22 }, stampSize = { 112, 56 }, tilt = 0.16,
+        font = 10, captionInset = 10,
+    },
+}
+
+-- Rose's pictures are here if their silent marker plays (the game only plays files it has).
+local function Mine()
+    local ok, willPlay, handle = pcall(PlaySoundFile, MARKER, "Master")
+    if ok and handle and StopSound then pcall(StopSound, handle, 0) end
+    return ok and willPlay and true or false
+end
+
+local f, scene, actor, slash, stamp, flash, caption, housing, glass, back, topBar, bottomBar
+local look
+local show -- { start, hold, fell, slashed, stamped, quiet }
 
 local function Place()
     f:ClearAllPoints()
@@ -52,21 +87,16 @@ end
 
 local function Build()
     f = CreateFrame("Frame", "SCUI_KillCam", UIParent)
-    f:SetSize(KW, KH)
     f:SetFrameStrata("MEDIUM")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:EnableMouse(false)
     f:Hide()
     Place()
-    local back = f:CreateTexture(nil, "BACKGROUND")
-    back:SetPoint("TOPLEFT", BEZ, -BEZ)
-    back:SetPoint("BOTTOMRIGHT", -BEZ, BEZ)
+    back = f:CreateTexture(nil, "BACKGROUND")
     back:SetColorTexture(0.07, 0.07, 0.075, 1)
 
     scene = CreateFrame("ModelScene", nil, f)
-    scene:SetPoint("TOPLEFT", BEZ, -BEZ)
-    scene:SetPoint("BOTTOMRIGHT", -BEZ, BEZ)
     scene:SetFrameLevel(f:GetFrameLevel() + 1)
     actor = scene.CreateActor and scene:CreateActor() or nil
     Try(scene, "SetCameraFieldOfView", 0.6)
@@ -81,40 +111,23 @@ local function Build()
     local over = CreateFrame("Frame", nil, f)
     over:SetAllPoints()
     over:SetFrameLevel(scene:GetFrameLevel() + 5)
-    local innerH = KH - 2 * BEZ
-    local function Bar(point)
-        local b = over:CreateTexture(nil, "BORDER")
-        b:SetColorTexture(0, 0, 0, 1)
-        b:SetPoint(point .. "LEFT", f, point .. "LEFT", BEZ, point == "TOP" and -BEZ or BEZ)
-        b:SetPoint(point .. "RIGHT", f, point .. "RIGHT", -BEZ, point == "TOP" and -BEZ or BEZ)
-        b:SetHeight(math.floor(innerH * 0.14))
-        return b
-    end
-    Bar("TOP")
-    local bottom = Bar("BOTTOM")
+    topBar = over:CreateTexture(nil, "BORDER")
+    topBar:SetColorTexture(0, 0, 0, 1)
+    bottomBar = over:CreateTexture(nil, "BORDER")
+    bottomBar:SetColorTexture(0, 0, 0, 1)
     flash = over:CreateTexture(nil, "ARTWORK", nil, 1)
     flash:SetTexture(WHITE)
-    flash:SetPoint("TOPLEFT", BEZ, -BEZ)
-    flash:SetPoint("BOTTOMRIGHT", -BEZ, BEZ)
     flash:SetAlpha(0)
     slash = over:CreateTexture(nil, "ARTWORK", nil, 2)
-    slash:SetTexture(TEX .. "killcam_slash")
-    slash:SetPoint("LEFT", f, "CENTER", -SLASH_W / 2, 14)
-    slash:SetHeight(SLASH_H)
     slash:Hide()
-    stamp = over:CreateTexture(nil, "ARTWORK", nil, 3)
-    stamp:SetTexture(TEX .. "killcam_stamp")
-    stamp:SetPoint("CENTER", f, "CENTER", 52, -22)
-    if stamp.SetRotation then stamp:SetRotation(0.16) end
-    stamp:Hide()
-    caption = over:CreateFontString(nil, "OVERLAY")
-    caption:SetFont("Fonts\\FRIZQT__.TTF", 10, "")
+    caption = over:CreateFontString(nil, "OVERLAY") -- over the glass (its shading would dim it), under the housing
     caption:SetTextColor(0.92, 0.91, 0.88)
-    caption:SetPoint("CENTER", bottom, "CENTER", 0, 0)
-    local bezel = over:CreateTexture(nil, "OVERLAY", nil, 7)
-    bezel:SetTexture(TEX .. "killcam_frame")
-    bezel:SetTexCoord(0, 1, 0, KH * 2 / 512)
-    bezel:SetAllPoints()
+    caption:SetWordWrap(false)
+    glass = over:CreateTexture(nil, "ARTWORK", nil, 5)
+    housing = over:CreateTexture(nil, "OVERLAY", nil, 6)
+    housing:SetAllPoints()
+    stamp = over:CreateTexture(nil, "OVERLAY", nil, 7)
+    stamp:Hide()
 
     -- drag it where you want it (in a look at it), Ctrl-scroll to size it
     f:RegisterForDrag("LeftButton")
@@ -126,10 +139,54 @@ local function Build()
     end)
     ns.Scalable(f, "killcam", function(point, x, y) DB().point = { point, x, y } end)
 
-    K.frame, K.actor, K.slash, K.stamp, K.caption = f, actor, slash, stamp, caption
+    K.frame, K.actor, K.slash, K.stamp, K.caption, K.housing, K.glass = f, actor, slash, stamp, caption, housing, glass
 end
 
--- The camera on the face: in front of the model, at head height, near enough to fill the window.
+-- Lay the window out in a look.
+local function Dress(L)
+    look = L
+    f:SetSize(L.w, L.h)
+    local sx, sy, sw, sh = L.screen[1], L.screen[2], L.screen[3], L.screen[4]
+    local function OnScreen(region, grow)
+        region:ClearAllPoints()
+        region:SetPoint("TOPLEFT", f, "TOPLEFT", sx - grow, -(sy - grow))
+        region:SetSize(sw + 2 * grow, sh + 2 * grow)
+    end
+    OnScreen(back, 1)
+    OnScreen(scene, 1)  -- a little under the housing all round: no gap at its edges
+    OnScreen(flash, 0)
+    local bar = math.floor(sh * 0.13)
+    for i, b in ipairs({ topBar, bottomBar }) do
+        b:ClearAllPoints()
+        b:SetPoint(i == 1 and "TOPLEFT" or "BOTTOMLEFT", f, "TOPLEFT", sx - 1, i == 1 and -(sy - 1) or -(sy + sh + 1))
+        b:SetSize(sw + 2, bar + 1)
+    end
+    caption:SetFont("Fonts\\FRIZQT__.TTF", L.font, "")
+    caption:ClearAllPoints()
+    caption:SetPoint("CENTER", bottomBar, "CENTER", 0, 0)
+    caption:SetWidth(sw - L.captionInset) -- clear of the screen's rounded corners
+    if L.glass then
+        OnScreen(glass, 0)
+        glass:SetTexture(TEX .. L.glass)
+        glass:SetTexCoord(unpack(L.glassCoords))
+        glass:Show()
+    else
+        glass:Hide()
+    end
+    housing:SetTexture(TEX .. L.housing)
+    housing:SetTexCoord(unpack(L.housingCoords))
+    local cx, cy = sx + sw / 2, sy + sh / 2
+    slash:SetTexture(TEX .. L.slash)
+    slash:ClearAllPoints()
+    slash:SetPoint("LEFT", f, "TOPLEFT", cx - L.slashSize[1] / 2 + L.slashAt[1], -cy + L.slashAt[2])
+    slash:SetHeight(L.slashSize[2])
+    stamp:SetTexture(TEX .. L.stamp)
+    stamp:ClearAllPoints()
+    stamp:SetPoint("CENTER", f, "TOPLEFT", cx + L.stampAt[1], -cy + L.stampAt[2])
+    if stamp.SetRotation then stamp:SetRotation(L.tilt) end
+end
+
+-- The camera on the face: in front of the model, at head height, near enough to fill the screen.
 local function FrameFace(push)
     local tall = 2
     if actor and actor.GetActiveBoundingBox then
@@ -146,11 +203,24 @@ local function FrameFace(push)
     Try(scene, "SetCameraOrientationByYawPitchRoll", 0, 0, 0)
 end
 
+local function Sound(file)
+    if file and not show.quiet then ns.PlayEffect(file, DB().volume, "SFX") end
+end
+
+-- Your own PvP kill sound plays when a player dies; the kill-cam keeps quiet under it.
+local function UnderKillSound(unit)
+    local pvp = ns.db.pvpSounds
+    local killSound = pvp and pvp.enabled and pvp.honor and pvp.honor ~= "" and ns.ModuleWanted("PvPSounds")
+    return killSound and Known(UnitIsPlayer(unit)) == true or false
+end
+
 local function Start(unit, hold, what)
     if not f then Build() end
+    Dress(Mine() and LOOKS.own or LOOKS.rendered)
     local name = Known(UnitName(unit))
     if name == "" then name = nil end
-    caption:SetText(what and name and (what .. "   ·   " .. name) or what or name or "")
+    if look.nameOnly and name then what = nil end -- on the viewer's small screen: just the name
+    caption:SetText(what and name and (what .. "  ·  " .. name) or what or name or "")
     if actor then
         Try(actor, "SetModelByUnit", unit, false, true, true)
         Try(actor, "SetDesaturation", 1)
@@ -159,7 +229,7 @@ local function Start(unit, hold, what)
         Try(actor, "SetAnimation", 0)
         Try(actor, "Show")
     end
-    show = { start = GetTime(), hold = hold or HOLD, unit = unit, fell = false }
+    show = { start = GetTime(), hold = hold or HOLD, quiet = UnderKillSound(unit) }
     FrameFace(1.08)
     flash:SetAlpha(0)
     slash:Hide()
@@ -168,7 +238,6 @@ local function Start(unit, hold, what)
     f:EnableMouse(false) -- a real kill never catches your clicks (a look at it turns this back on)
     f:SetAlpha(0)
     f:Show()
-    ns.PlayEffect("killcam_sting.ogg", DB().volume, "SFX")
 end
 K.Start = Start
 
@@ -191,25 +260,27 @@ local function Animate()
     -- the flash
     flash:SetAlpha(t > 0.06 and math.max(0, 0.7 * (1 - (t - 0.06) / 0.18)) or 0)
     -- the slash, drawn left to right
-    local k = math.min(1, math.max(0, (t - 0.1) / 0.12))
+    local k = math.min(1, math.max(0, (t - SLASH_AT) / 0.12))
     slash:SetShown(k > 0)
     if k > 0 then
-        slash:SetWidth(SLASH_W * k)
+        if not show.slashed then show.slashed = true; Sound(look.slashSound) end
+        slash:SetWidth(look.slashSize[1] * k)
         slash:SetTexCoord(0, k, 0, 1)
     end
     -- it falls
-    if t >= 0.3 and not show.fell then
+    if t >= FALL_AT and not show.fell then
         show.fell = true
         if actor then Try(actor, "SetAnimation", 1) end
     end
     caption:SetAlpha(math.min(1, math.max(0, (t - 0.35) / 0.2)))
     -- the stamp slams down
-    local s = math.min(1, math.max(0, (t - 0.55) / 0.12))
-    stamp:SetShown(t >= 0.55)
-    if t >= 0.55 then
+    local s = math.min(1, math.max(0, (t - STAMP_AT) / 0.12))
+    stamp:SetShown(t >= STAMP_AT)
+    if t >= STAMP_AT then
         local grow = 1.8 - 0.8 * s
-        stamp:SetSize(STAMP_W * grow, STAMP_H * grow)
+        stamp:SetSize(look.stampSize[1] * grow, look.stampSize[2] * grow)
         stamp:SetAlpha(0.95 * s)
+        if s >= 1 and not show.stamped then show.stamped = true; Sound(look.stampSound) end
     end
 end
 

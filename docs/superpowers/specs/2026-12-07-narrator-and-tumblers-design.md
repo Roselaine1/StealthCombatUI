@@ -54,6 +54,14 @@ Rose liked the kill-cam mock-up and asked for it small in her UI, with high-qual
   CLOSED stamp slamming down at 0.55 s; out over 0.5 s after 2.6 s. Never takes clicks in a real kill.
 - **Art:** `Textures/killcam_frame`, `killcam_slash`, `killcam_stamp`, rendered by
   `tools/art/render_assets.py` at two texture pixels per UI unit (sharp on her 4K screen).
-- **Sound:** Rose didn't like the synthesized brass sting, so it was taken out. Her own clip, made with
-  her music tool, goes in as `Sounds/killcam_sting.ogg` (GitHub Desktop copy only, export-ignored), played
-  through `ns.PlayEffect` at "Kill-cam volume" with copies from tools/music/volume_copies.py. Silent without it.
+- **Rose's own look:** she asked to build the screen from her own assets, "like an actual screen", and chose
+  a detective's film viewer. She made the viewer (chroma-key green), the slash and the stamp (on white) with
+  her image tool; `tools/art/own_assets.py` keys and cuts them into `killcam_viewer`, `killcam_glass` (the
+  glass's edge darkening and lamp glare, made from the screen's shape), `killcam_slash_ink` and
+  `killcam_stamp_ink`. The window takes the viewer's shape (200 x 187), the face plays behind its glass, and
+  the caption is just the name. These, a silent marker (`Sounds/killcam_own_here.ogg`) and her sounds are
+  export-ignored; without the marker the rendered look shows.
+- **Sound:** the synthesized brass sting was taken out (Rose didn't like it). Her own slash and stamp sounds
+  (`Sounds/killcam_slash.ogg`, `killcam_stamp.ogg`) play as the slash starts and as the stamp lands, at
+  "Kill-cam volume" (copies from tools/music/volume_copies.py). On a player's kill, while her PvP kill
+  sound is on, they don't play, so they never talk over it. The rendered look is silent.

@@ -2497,14 +2497,20 @@ do
   local K = ns.KillCam
   ok(K, "killcam: loaded")
   local realDead, realExists, realName, realPlay, realPower, realGUID = UnitIsDead, UnitExists, UnitName, PlaySoundFile, UnitPower, UnitGUID
-  local dead, combo, mob = false, 0, 1
+  local dead, combo, mob, player, mine = false, 0, 1, false, true
+  local realIsPlayer = UnitIsPlayer
+  UnitIsPlayer = function(u) if u == "target" then return player end return realIsPlayer(u) end
   UnitGUID = function(u) if u == "target" then return "Creature-0-0-0-0-1-" .. mob end return realGUID(u) end
   local sounds = {}
   UnitExists = function(u) return u == "target" or realExists(u) end
   UnitIsDead = function(u) if u == "target" then return dead end return realDead(u) end
   UnitName = function(u) if u == "target" then return "Defias Pillager" end return realName(u) end
   UnitPower = function(u, kind) if kind == Enum.PowerType.ComboPoints then return combo end return realPower(u, kind) end
-  PlaySoundFile = function(path) sounds[#sounds + 1] = path; return true, #sounds end
+  -- Rose's own pictures come with a silent marker sound; the game only plays it if it's there
+  PlaySoundFile = function(path)
+    if path:find("killcam_own_here", 1, true) then return mine, 99 end
+    sounds[#sounds + 1] = path; return true, #sounds
+  end
   local function seconds(n) for _ = 1, math.floor(n * 20 + 0.5) do clock = clock + 0.05; tick(0.05) end end
   local function heard(name) for _, p in ipairs(sounds) do if p:find(name, 1, true) then return true end end return false end
   -- Eviscerate, and the target dead a moment later
@@ -2513,10 +2519,16 @@ do
   ok(K.frame and K.frame:IsShown(), "killcam: Eviscerate the killing blow: the window")
   local a = K.actor
   ok(a and a.unit == "target" and a.desat == 1, "killcam: the target's own model, drained gray")
-  ok(K.caption.text and K.caption.text:find("Eviscerate", 1, true) and K.caption.text:find("Defias Pillager", 1, true), "killcam: the finisher and the name, in the bottom bar")
-  ok(heard("killcam_sting"), "killcam: a noir sting")
+  ok(K.caption.text == "Defias Pillager", "killcam: the name, in the bottom bar of the viewer's small screen")
+  ok(not heard("killcam_slash"), "killcam: the slash's sound waits for the slash")
+  ok(K.housing.texture:find("killcam_viewer", 1, true) and K.slash.texture:find("killcam_slash_ink", 1, true)
+    and K.stamp.texture:find("killcam_stamp_ink", 1, true) and K.glass:IsShown(), "killcam: Rose's own viewer, slash and stamp, glass over the face")
+  ok(K.frame.w == 200 and math.abs(K.frame.h - 187) < 1, "killcam: the viewer's own shape")
   fire("UNIT_HEALTH", "target")
-  seconds(0.8)
+  seconds(0.2)
+  ok(heard("killcam_slash.ogg") and not heard("killcam_stamp"), "killcam: the slash's sound as it's drawn")
+  seconds(0.6)
+  ok(heard("killcam_stamp.ogg"), "killcam: the stamp's sound as it lands")
   ok(K.slash:IsShown() and K.stamp:IsShown() and K.stamp.alpha > 0.5, "killcam: slashed, then stamped CASE CLOSED")
   ok(a.anim == 1, "killcam: and the target falls")
   ok(not K.frame.mouse, "killcam: clicks go through it")
@@ -2548,9 +2560,38 @@ do
   dead = false; mob = mob + 1
   fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c5", 11300)
   dead = true; fire("UNIT_HEALTH", "target")
-  ok(heard("killcam_sting_50.ogg"), "killcam: at half volume, the half-volume sting")
+  seconds(0.8)
+  ok(heard("killcam_slash_50.ogg") and heard("killcam_stamp_50.ogg"), "killcam: at half volume, the half-volume sounds")
   seconds(5)
   ns.db.killcam.volume = 1
+  -- a player killed: your own honorable-kill sound plays, so the kill-cam keeps quiet
+  sounds = {}
+  dead, player = false, true; mob = mob + 1
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c7", 11300)
+  dead = true; fire("UNIT_HEALTH", "target")
+  seconds(0.8)
+  ok(K.frame:IsShown() and not heard("killcam_"), "killcam: a player's kill: the picture, but none of its sounds over your kill sound")
+  seconds(5)
+  ns.db.pvpSounds.enabled = false
+  sounds = {}
+  dead = false; mob = mob + 1
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c8", 11300)
+  dead = true; fire("UNIT_HEALTH", "target")
+  seconds(0.8)
+  ok(heard("killcam_slash.ogg"), "killcam: PvP sounds off: its own sounds for players too")
+  seconds(5)
+  ns.db.pvpSounds.enabled = true
+  player = false
+  -- without Rose's pictures (the download): the rendered frame, slash and stamp
+  mine = false
+  dead = false; mob = mob + 1
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c9", 11300)
+  dead = true; fire("UNIT_HEALTH", "target")
+  ok(K.housing.texture:find("killcam_frame", 1, true) and K.slash.texture:find("killcam_slash", 1, true)
+    and not K.slash.texture:find("_ink", 1, true) and not K.glass:IsShown() and K.frame.w == 256, "killcam: without her pictures: the rendered look")
+  ok(K.caption.text:find("Eviscerate", 1, true) and K.caption.text:find("Defias Pillager", 1, true), "killcam: its wider screen: the finisher and the name")
+  seconds(5)
+  mine = true
   ns.db.killcam.enabled = false
   dead = false; mob = mob + 1
   fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c6", 11300)
@@ -2562,7 +2603,7 @@ do
   SlashCmdList.STEALTHUI("killcam")
   ok(K.frame:IsShown() and K.frame.mouse == true, "/stealthui killcam: a look at it, movable")
   seconds(9)
-  UnitIsDead, UnitExists, UnitName, PlaySoundFile, UnitPower, UnitGUID = realDead, realExists, realName, realPlay, realPower, realGUID
+  UnitIsDead, UnitExists, UnitName, PlaySoundFile, UnitPower, UnitGUID, UnitIsPlayer = realDead, realExists, realName, realPlay, realPower, realGUID, realIsPlayer
   CreateFrame = realCreate
 end
 -- glints over NPCs (on their nameplates) don't show through the AFK screen

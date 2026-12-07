@@ -105,7 +105,7 @@ local OPTIONS = {
     { "tumblers.enabled", "Lockpicking tumblers", "While Pick Lock casts, a lock's pins click up one by one above the cast bar. /stealthui tumblers for a look.", nil, nil, classes = { ROGUE = true } },
     { "tumblers.volume", "Tumbler volume", "How loud the pins' clicks, the plug turning and the pins dropping are. All the way down: silent.", nil, { 0, 1, 0.25 }, classes = { ROGUE = true } },
     { "killcam.enabled", "Kill-cam", "When your Eviscerate is the killing blow, the target's last look plays in a small window: its face drained gray, a slash, CASE CLOSED. /stealthui killcam to see it and drag it where you want it.", nil, nil, classes = { ROGUE = true } },
-    { "killcam.volume", "Kill-cam volume", "How loud the kill-cam's sting is. All the way down: silent.", nil, { 0, 1, 0.25 }, classes = { ROGUE = true } },
+    { "killcam.volume", "Kill-cam volume", "How loud the kill-cam's slash and stamp sounds are. All the way down: silent. When the kill is a player's and your PvP kill sound is on, they stay quiet so your kill sound plays alone.", nil, { 0, 1, 0.25 }, classes = { ROGUE = true } },
     { "camp.enabled", "Camp button", "At a campfire with room, a button opens a ring of your camp items: click one to put it down. Right-click the button: not at this fire." },
     { "lockpick.enabled", "One-click lockpicking window", "When a lockbox is in your bags, one button picks it, then opens it.", only = "ROGUE" },
     { "restock.enabled", "Restock at vendors", "Buys what's missing from your restock list when you open a vendor that sells it. Edit the list with /stealthui restock." },
