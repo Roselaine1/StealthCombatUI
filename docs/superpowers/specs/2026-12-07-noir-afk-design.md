@@ -91,3 +91,10 @@ new painting (no chalk outline, a taller lamp).
 - Coming back, the screen fades out into the world over 0.8 s as the interface fades in (a
   fight, death or loading screen: straight back).
 - Veo didn't add separate blinks; her eyes close while she draws on the cigarette, once a loop.
+- Each clip is one draw on the cigarette and one breath of smoke, so looped she looked like a chain
+  smoker (Rose, 2026-12-07). The street now rests: `tools/noir_rest.py` finds everything that moves
+  when she smokes (her head, arm, dress and the smoke; not the rain or the ground's splashes) and
+  cuts that area, soft-edged, out of a resting frame (`noir_street_motion_rest.tga`). It lies over
+  the video, which keeps playing (the rain everywhere else stays live). Every 50-110 s (the first
+  after 20-40 s) it fades out while the video is at its resting frames, the video plays one round
+  (the draw, the smoke), and it fades back in at the resting frames again, so nothing jumps.

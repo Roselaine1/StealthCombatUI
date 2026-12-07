@@ -82,7 +82,12 @@ Noir.SCENES = {
                     -- the whole frame plays, one frame to each 4096 x 2048 atlas
                     motion = { base = "noir_street_motion", frames = 168, fps = 24, parts = {
                         { file = "noir_street_motion", count = 168, cols = 1, rows = 1, cw = 3641, ch = 2048,
-                          size = 4096, sizeH = 2048, region = { 0.0039, 0.0, 0.9961, 1.0 } } } } },
+                          size = 4096, sizeH = 2048, region = { 0.0039, 0.0, 0.9961, 1.0 } } },
+                        -- the clip is one draw on the cigarette and one breath of smoke; looped, she
+                        -- chain-smokes. She rests (tools/noir_rest.py) and smokes every minute or so.
+                        rest = { file = "noir_street_motion_rest", region = { 0.2197, 0.0000, 0.5467, 0.8945 },
+                                 coords = { 0, 0.58594, 0, 0.89453 }, window = { 0, 3 }, fade = 0.4,
+                                 first = { 20, 40 }, every = { 50, 110 } } } },
     },
 }
 
@@ -174,6 +179,29 @@ local function SetCell(tex, part, i)
     tex:SetTexCoord(l, r, t, b)
 end
 
+local function Between(range) return range[1] + math.random() * (range[2] - range[1]) end
+
+-- Her at rest (a motion's `rest`): a still of her, cut from a resting frame, lies over her video so
+-- she doesn't smoke every loop. Now and then it lifts, but only while the video is at its resting
+-- frames too (window), so nothing jumps: it fades out, the video plays one round (the draw on the
+-- cigarette, the smoke), and once the video is back at rest the still fades back in.
+local function Rest(L, m, i, now)
+    local R, st, tex = m.rest, L.rest, L.motionRest
+    local atRest = i >= R.window[1] and i <= R.window[2]
+    if st.state == "rest" then
+        if now >= st.next and atRest then st.state, st.t0 = "out", now end
+    elseif st.state == "out" then
+        if now - st.t0 >= R.fade then st.state, st.t0 = "smoking", now end
+    elseif st.state == "smoking" then
+        if atRest and now - st.t0 >= m.frames / m.fps * 0.5 then st.state, st.t0 = "in", now end
+    elseif now - st.t0 >= R.fade then -- "in"
+        st.state, st.next = "rest", now + Between(R.every)
+    end
+    local a = (st.state == "rest" and 1) or (st.state == "smoking" and 0)
+        or (st.state == "out" and 1 - (now - st.t0) / R.fade) or (now - st.t0) / R.fade
+    tex:SetAlpha(math.max(0, math.min(1, a)))
+end
+
 -- Where the video is at this moment, in every part: the frame due shows in full (A), the next
 -- fades in over it (B). It runs from the clock, so a hitch never slows it down.
 function Noir.ApplyMotion(L, now)
@@ -189,6 +217,7 @@ function Noir.ApplyMotion(L, now)
         slot.A:SetAlpha(1)
         slot.B:SetAlpha(pos - i)
     end
+    if m.rest then Rest(L, m, i, now) end
 end
 
 -- Her video's moving parts (m, measured with Spot on a pw x ph painting), or none (m nil),
@@ -255,8 +284,30 @@ function Noir.ShowMotion(L, m, Spot, pw, ph)
             p:SetShown(files[k] ~= nil)
         end
     end
+    -- her at rest over it, above every part
+    local R = m and m.rest
+    if R and not L.motionRest then L.motionRest = L:CreateTexture(nil, "BACKGROUND", nil, 7) end
+    if L.motionRest then
+        if R then
+            local sub = 2 * #parts + 2
+            if sub > 7 then error("a noir video at rest has at most two moving parts") end
+            L.motionRest:SetDrawLayer("BACKGROUND", sub)
+            L.motionRest:SetTexture(TEX .. R.file)
+            L.motionRest:SetTexCoord(unpack(R.coords))
+            local left, top = Spot(R.region[1], R.region[2])
+            L.motionRest:ClearAllPoints()
+            L.motionRest:SetPoint("TOPLEFT", L, "CENTER", left, top)
+            L.motionRest:SetSize((R.region[3] - R.region[1]) * pw, (R.region[4] - R.region[2]) * ph)
+            L.motionRest:SetAlpha(1)
+            L.motionRest:Show()
+        else
+            L.motionRest:SetTexture(nil)
+            L.motionRest:Hide()
+        end
+    end
     if not m then return end
     L.motionStart = GetTime()
+    L.rest = R and { state = "rest", next = L.motionStart + Between(R.first) } or nil
     Noir.ApplyMotion(L, L.motionStart)
 end
 

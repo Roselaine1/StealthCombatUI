@@ -2135,6 +2135,32 @@ do
   local p2 = 0
   for _, p in ipairs(L.motionPreload) do if p:IsShown() then p2 = p2 + 1 end end
   ok(p2 == full.count, "motion street: its own atlases loaded, the office's let go")
+  -- she smokes now and then, not every loop: a still of her at rest lies over her video, and lifts
+  -- for one round of it every minute or so, only while the video is at rest too (no jump)
+  local rest = L.motionRest
+  ok(rest and rest:IsShown() and rest.texture:find("noir_street_motion_rest", 1, true) and rest.alpha == 1,
+    "motion street: her at rest over the video")
+  local R = sm.rest
+  local function frameNow() return math.floor(((clock - L.motionStart) * sm.fps + 1e-6) % sm.frames) end
+  local lifts, atRest, firstLift, offFor, longestOff, back = 0, true, nil, 0, 0, 0
+  local t0 = clock
+  for _ = 1, 24 * 180 do
+    local was = rest.alpha
+    clock = clock + 1 / 24; tick(1 / 24)
+    if was == 1 and rest.alpha < 1 then
+      lifts = lifts + 1
+      firstLift = firstLift or (clock - t0)
+      local f = frameNow()
+      atRest = atRest and f >= R.window[1] and f <= R.window[2] + 1
+    end
+    if rest.alpha == 0 then offFor = offFor + 1 / 24 else longestOff = math.max(longestOff, offFor); offFor = 0 end
+    if was < 1 and rest.alpha == 1 then back = back + 1 end
+  end
+  ok(lifts >= 1 and lifts <= 3, "motion street: she smokes a few times in three minutes, not every loop: " .. lifts)
+  ok(firstLift and firstLift >= R.first[1] and firstLift <= R.first[2] + sm.frames / sm.fps, "motion street: the first time a little while in")
+  ok(atRest, "motion street: the still lifts only while the video is at rest too")
+  ok(longestOff >= sm.frames / sm.fps * 0.8 and longestOff <= sm.frames / sm.fps * 1.2, "motion street: one round of the video each time")
+  ok(back == lifts or back == lifts - 1, "motion street: and she's back at rest after")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   -- switchable, per character: off, the painted stills with the drawn effects come back
   printed = {}
