@@ -85,6 +85,7 @@ ns.DEFAULTS = {
         noir      = true,         -- rogues: a gray noir scene (office when rested, street when not), AFKNoir.lua
         noirOutfit = true,        -- dressed in a tuxedo for those scenes (off: her own gear)
         noirRain  = true,         -- the rain's patter in those scenes (on the Ambience channel)
+        cheapWorld = true,        -- the world behind a painted scene drawn at the lowest render scale
     },
     stealthMusic = {
         enabled   = true,         -- music while stealthed (Sounds\\stealth.ogg, or your own my_ file)

@@ -293,7 +293,8 @@ GetMaxPlayerLevel = function() return 60 end
 CLASS_ICON_TCOORDS = { ROGUE = { 0.5, 0.73828125, 0, 0.25 } }
 PlayMusic = function(path) music = path end
 StopMusic = function() music = nil end
-PlaySoundFile = function(path, channel) table.insert(played, path); return path:find("honor") ~= nil end
+PlaySoundFile = function(path, channel) table.insert(played, path)
+  return path:find("honor") ~= nil or path:find("noir_motion_here", 1, true) ~= nil end
 IsInInstance = function() return false, instanceKind or "none" end
 DUEL_WINNER_KNOCKOUT = "%1$s has defeated %2$s in a duel"
 DUEL_WINNER_RETREAT = "%2$s has fled from %1$s in a duel"

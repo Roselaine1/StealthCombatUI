@@ -139,6 +139,7 @@ local afkSince, lastLine, lineIndex = 0, 0, 1
 local uiAlpha
 local spinning = false
 local noirOn, forcedScene = false, nil -- a rogue's noir scene (AFKNoir.lua) instead of the classic screen
+local fading, Fade, Finish -- coming back: the screen fading out (see Leave, below)
 local MAX_ROWS = 8
 
 local function ClassColor()
@@ -282,6 +283,7 @@ local function Build()
     local pending = 0
     driver:SetScript("OnUpdate", function(_, elapsed)
         if noirOn then pcall(ns.AFKNoir.Step, screen.noir, math.min(elapsed, 0.1), GetTime()) end
+        if fading then Fade(math.min(elapsed, 0.1)) end
         pending = pending + elapsed
         if pending < 1 / 30 then return end
         local dt = math.min(pending, 0.1); pending = 0
@@ -390,34 +392,56 @@ end
 
 local lifted = {}
 
+-- Onto the screen, above it. A frame comes out of the faded interface unless it rides on one
+-- that's already been lifted (a chat window's own typing box goes with its window).
 local function Lift(f, toScreen)
     if not (f and f.GetFrameStrata and not lifted[f]) then return end
     local parent = f.GetParent and f:GetParent()
     lifted[f] = { parent = parent, strata = f:GetFrameStrata() }
-    if toScreen and parent == UIParent then f:SetParent(screen) end
+    if toScreen and parent ~= screen and not lifted[parent] then f:SetParent(screen) end
     f:SetFrameStrata("FULLSCREEN_DIALOG")
 end
 
-local function LiftChat()
-    Lift(_G.GeneralDockManager, true)
+local function TypingBoxes()
+    local boxes = {}
     for i = 1, NUM_CHAT_WINDOWS or 10 do
-        Lift(_G["ChatFrame" .. i], true)
-        Lift(_G["ChatFrame" .. i .. "EditBox"], true)
+        local b = _G["ChatFrame" .. i .. "EditBox"]
+        if b then boxes[#boxes + 1] = b end
     end
+    local d = _G.DEFAULT_CHAT_FRAME
+    if d and d.editBox then boxes[#boxes + 1] = d.editBox end
+    return boxes
 end
 
 -- Whichever typing box the game opens when you start to type: above the screen, in full.
 local function ShowTyping(box)
     if not (screen and screen:IsShown() and box and box.GetFrameStrata) then return end
-    if not lifted[box] then
-        lifted[box] = { parent = box.GetParent and box:GetParent(), strata = box:GetFrameStrata() }
-        if lifted[box].parent == UIParent then box:SetParent(screen) end
-    end
+    if not lifted[box] then Lift(box, true) end
     box:SetFrameStrata("FULLSCREEN_DIALOG")
     box:SetAlpha(1)
     if box.Raise then box:Raise() end
 end
 if hooksecurefunc then pcall(hooksecurefunc, "ChatEdit_ActivateChat", ShowTyping) end
+
+-- Newer clients open chat through other functions, so each typing box is watched itself: when
+-- it shows, and when it takes the keyboard (you've started typing).
+local watched = {}
+local function WatchTyping()
+    for _, b in ipairs(TypingBoxes()) do
+        if not watched[b] and b.HookScript then
+            watched[b] = true
+            pcall(b.HookScript, b, "OnShow", ShowTyping)
+            pcall(b.HookScript, b, "OnEditFocusGained", ShowTyping)
+        end
+    end
+end
+
+local function LiftChat()
+    Lift(_G.GeneralDockManager, true)
+    for i = 1, NUM_CHAT_WINDOWS or 10 do Lift(_G["ChatFrame" .. i], true) end
+    for _, b in ipairs(TypingBoxes()) do Lift(b, true) end
+    WatchTyping()
+end
 
 local function PutChatBack()
     for f, was in pairs(lifted) do
@@ -438,8 +462,34 @@ local function ChatSide()
     return "right"
 end
 
+-- === THE WORLD BEHIND IT =====================================================
+-- A painted noir scene covers the whole screen, but the game still draws the 3D world behind
+-- it every frame, and the two share each frame. So while one is up, the world is drawn at the
+-- lowest render scale (the interface, the scene with it, stays sharp), and yours comes back
+-- after: on returning, or at the next login if the game closed while you were away. Changed by
+-- you in the meantime, yours stays.
+local CHEAP = "0.33"
+local function CheapWorld(on)
+    local db = ns.db and ns.db.afkScreen
+    if not (db and GetCVar and SetCVar) then return end
+    if on then
+        if db.cheapWorld == false then return end
+        if db.savedRenderScale == nil then db.savedRenderScale = GetCVar("renderScale") end
+        pcall(SetCVar, "renderScale", CHEAP)
+    elseif db.savedRenderScale ~= nil then
+        if tonumber(GetCVar("renderScale")) == tonumber(CHEAP) then pcall(SetCVar, "renderScale", db.savedRenderScale) end
+        db.savedRenderScale = nil
+    end
+end
+ns.On("PLAYER_LOGIN", function() CheapWorld(false) end)
+
 local function Enter()
     local db = ns.db.afkScreen
+    if fading then -- away again in the middle of the fade: back to the screen in full
+        local scene = forcedScene
+        Finish()
+        forcedScene = scene
+    end
     if not db.enabled or InCombatLockdown() or (screen and screen:IsShown()) then return end
     if not screen then Build() end
     afkSince = GetTime()
@@ -463,34 +513,68 @@ local function Enter()
     UIParent:SetAlpha(0)
     screen:Show()
     pcall(LiftChat)
+    if noirOn and screen.noir.painted then CheapWorld(true) end
     if ns.RefreshAllPlates then pcall(ns.RefreshAllPlates) end -- wisps and glints off the nameplates
     if db.spin and not noirOn and MoveViewLeftStart then MoveViewLeftStart(db.spinSpeed or 0.035); spinning = true end
     StartMusic()
 end
 
-local function Leave()
-    if not (screen and screen:IsShown()) then return end
+-- Back: the screen fades out into the world as the interface fades in (FADE seconds), the
+-- noir scene still playing under it; then the rest is put away. A fight, death or a loading
+-- screen cuts it short: straight back.
+local FADE = 0.8 -- (fading: the seconds of it left, while it fades)
+
+function Finish()
+    fading = nil
     screen:Hide()
+    screen:SetAlpha(1)
+    screen:EnableMouse(true)
     PutChatBack()
     if ns.RefreshAllPlates then pcall(ns.RefreshAllPlates) end -- and back on
     if screen.noir then ns.AFKNoir.Hide(screen.noir) end
     noirOn, forcedScene = false, nil
     UIParent:SetAlpha(uiAlpha or 1)
-    if spinning and MoveViewLeftStop then MoveViewLeftStop() end
-    spinning = false
-    StopMusicHere()
 end
+
+local function Leave(now)
+    if not (screen and screen:IsShown()) then return end
+    if fading and not now then return end
+    if not fading then
+        CheapWorld(false) -- the world drawn in full again, as it comes back into view
+        if spinning and MoveViewLeftStop then MoveViewLeftStop() end
+        spinning = false
+        StopMusicHere()
+        if noirOn and ns.AFKNoir.StopRain then ns.AFKNoir.StopRain(screen.noir) end -- (it fades)
+    end
+    if now then return Finish() end
+    fading = FADE
+    screen:EnableMouse(false) -- clicks go through to the world while it fades
+end
+
+-- each frame of the fade (from the driver)
+function Fade(elapsed)
+    if not fading then return end
+    fading = fading - elapsed
+    if fading <= 0 then return Finish() end
+    local k = fading / FADE
+    screen:SetAlpha(k)
+    UIParent:SetAlpha((uiAlpha or 1) * (1 - k))
+end
+
 ns.AFKEnter, ns.AFKLeave = Enter, Leave
-ns.AFKScreenShown = function() return screen and screen:IsShown() or false end
+-- (fading out, it's already on its way: not shown)
+ns.AFKScreenShown = function() return screen and screen:IsShown() and not fading or false end
 
 local function Check()
-    if UnitIsAFK("player") and not UnitAffectingCombat("player") then Enter() else Leave() end
+    local fighting = UnitAffectingCombat("player")
+    if UnitIsAFK("player") and not fighting then Enter() else Leave(fighting) end
 end
+local function LeaveNow() Leave(true) end
 
 ns.On("PLAYER_FLAGS_CHANGED", function(_, unit) if unit == "player" then Check() end end)
-ns.On("PLAYER_REGEN_DISABLED", Leave)
-ns.On("PLAYER_LEAVING_WORLD", Leave)
-ns.On("PLAYER_DEAD", Leave)
+ns.On("PLAYER_REGEN_DISABLED", LeaveNow)
+ns.On("PLAYER_LEAVING_WORLD", LeaveNow)
+ns.On("PLAYER_DEAD", LeaveNow)
 -- in or out of a rested area while away: the other noir scene
 ns.On("PLAYER_UPDATE_RESTING", function()
     if not (noirOn and screen and screen:IsShown()) or forcedScene then return end
@@ -518,6 +602,11 @@ ns.Command("afk", function(rest)
         db.noirRain = db.noirRain == false
         ns.Print("Noir scenes' rain sound: " .. ns.OnOff(db.noirRain) .. " (the game's Ambience volume sets how loud).")
     elseif arg == "motion" then
+        if not ns.AFKNoir.HaveMotion() then
+            ns.Print("The noir videos aren't in this copy of the addon: they come with a GitHub Desktop copy"
+                .. " of its repository, not the download. The painted stills show instead.")
+            return
+        end
         ns.charDB.noirMotion = not ns.AFKNoir.Motion()
         ns.Print("Noir scenes play your videos (this character): " .. ns.OnOff(ns.charDB.noirMotion)
             .. (ns.charDB.noirMotion and "." or ". The painted stills show instead."))

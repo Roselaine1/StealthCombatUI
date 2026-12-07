@@ -69,14 +69,25 @@ new painting (no chalk outline, a taller lamp).
   drawn effects (rain, splashes, fog, flames, sparks, firelight, halo, ember, smoke, eyes, film
   flicker) while it plays. She picked "every moving part, 4K": each scene is a backdrop plus
   up to three moving parts, played in step from one clock, each with its own atlases and mask.
-  - Office (4K clip, loop 16..238, 112 frames): the window's rain (731x922 cells, 6 atlases),
-    the fire (645x720, 4 atlases) and her with her smoke (1365x1365, 13 atlases), about 260 MB.
-  - Street (4K clip, loop 16..182, 84 frames): its rain falls everywhere, so the whole frame,
-    one frame to each 4096x2048 atlas (3641x2048, 0.95x of 4K), about 450 MB.
+  - Every frame of the clips (24 a second, as high as they go; she asked for the most).
+  - Office (4K clip, loop 17..239, 223 frames): the window's rain (731x922 cells, 12 atlases),
+    the fire (645x720, 8 atlases) and her with her smoke (1365x1365, 25 atlases), about 490 MB.
+  - Street (4K clip, loop 16..183, 168 frames): its rain falls everywhere, so the whole frame,
+    one frame to each 4096x2048 atlas (3641x2048, 0.95x of 4K), about 900 MB.
+  - They're hers alone: StealthCombatUI/.gitattributes keeps them (and a silent marker sound,
+    Sounds/noir_motion_here.ogg) out of the release zip, so they come only with a GitHub
+    Desktop copy. The addon plays the marker to see whether they're there; without them the
+    painted stills show.
   - Every atlas is set on a speck of a texture when the scene shows (that much video memory
     while the AFK screen is up, one scene at a time) and let go when it closes.
   - Every rebuild stays in git history, so settle a clip before committing its 4K textures.
 - The noir scene steps on every frame the game draws (the AFK driver's 30-a-second limit gave a
   60 Hz screen about 20 uneven updates); the stills' random flickers stay at about 20 a second.
-- The video's sound is never played (textures only).
+- The video's sound is never played (textures only), except its rain: the street clip's quiet
+  stretches stitched into a 20.5 s loop on the Ambience channel (muffled indoors).
+- While a painted scene covers the screen, the world behind it is drawn at render scale 0.33 (the
+  game still draws it every frame, in the same frame as the scene); hers comes back on return,
+  or at the next login if the game closed while away.
+- Coming back, the screen fades out into the world over 0.8 s as the interface fades in (a
+  fight, death or loading screen: straight back).
 - Veo didn't add separate blinks; her eyes close while she draws on the cigarette, once a loop.

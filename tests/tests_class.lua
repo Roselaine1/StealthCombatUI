@@ -63,6 +63,7 @@ do
   ok(first and first ~= "Gold" or MOCK_CLASS == "HUNTER", "a " .. ns.ClassName() .. "'s own things first: " .. tostring(first))
   for _ = 1, 10 do tick(0.05) end
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  for _ = 1, 25 do tick(0.05) end -- (it fades out into the world)
   ok(not s:IsShown() and #errors == 0, "and back, cleanly " .. table.concat(errors, " | "))
 end
 if MOCK_CLASS == "DRUID" then

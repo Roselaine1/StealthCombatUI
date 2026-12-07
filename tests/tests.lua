@@ -1,6 +1,8 @@
 local ns = ...
 local results = {}
 local function ok(cond, label) assert(cond, "FAILED: " .. label); table.insert(results, "ok  " .. label) end
+-- back from AFK, the screen fades out into the world: let it finish
+local function fadeOut() for _ = 1, 25 do tick(0.05) end end
 
 -- Saved data from version 3.x must survive the upgrade.
 StealthCombatUIDB = { cursorTooltip = false, wisp = { contacts = { mira = { name = "Mira", manual = true, score = 0, counted = 0 } }, model = 12432 } }
@@ -1695,20 +1697,20 @@ do
   chatSent = {}
   scripts[s].OnMouseDown(s)
   ok(chatSent[1] == "AFK", "clicking the screen ends AFK")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   ok(not s:IsShown() and UIParent:GetAlpha() == uiBefore and cameraSpin == nil, "back: screen gone, interface back, camera still")
   -- a fight ends it at once
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   fire("PLAYER_REGEN_DISABLED")
   ok(not s:IsShown() and UIParent:GetAlpha() == uiBefore, "a fight ends it")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fire("PLAYER_REGEN_ENABLED")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut(); fire("PLAYER_REGEN_ENABLED")
   -- switched off
   db.afkScreen.enabled = false
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(not s:IsShown(), "switched off: nothing")
   SlashCmdList.STEALTHUI("afk test")
   ok(s:IsShown(), "/stealthui afk test previews it even when off")
-  SlashCmdList.STEALTHUI("afk test")
+  SlashCmdList.STEALTHUI("afk test"); fadeOut()
   ok(not s:IsShown() and UIParent:GetAlpha() == uiBefore, "and closes")
   afkFlag = false; db.afkScreen.enabled = true
   -- music: your class's track while AFK, the zone music back after
@@ -1717,16 +1719,16 @@ do
   music = nil
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(music and music:find("my_afk_rogue.mp3"), "AFK: your rogue track plays (.mp3 found when there's no .ogg)")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   ok(music == nil, "back: it stops")
   PlaySoundFile = function(path) return path:find("\\afk_rogue.ogg") ~= nil, 1 end
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(music and music:find("\\afk_rogue.ogg"), "no file of your own: the included rogue track")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   PlaySoundFile = function() return false end
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(music == nil, "no track for this class: quiet, the zone music carries on")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   PlaySoundFile = oldPSF
 end
 -- noir AFK screen for rogues: painted backdrops, with your own character placed in them
@@ -1844,7 +1846,7 @@ do
   ok(L.title.text:find("Waiting in the rain", 1, true), "noir street: \"Waiting in the rain\"")
   for _ = 1, 40 do tick(0.05) end
   ok(#errors == 0, "noir street: runs cleanly " .. table.concat(errors, " | "))
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   ok(not s:IsShown(), "noir: back, the screen goes")
   -- a client without the projection: worked out from the camera, mirrored the same way
   noirNoProjection = true
@@ -1857,22 +1859,22 @@ do
   rested = true
   SlashCmdList.STEALTHUI("afk test street")
   ok(s:IsShown() and L.art.texture:find("noir_street", 1, true), "/stealthui afk test street: the street, even at an inn")
-  SlashCmdList.STEALTHUI("afk test")
+  SlashCmdList.STEALTHUI("afk test"); fadeOut()
   ok(not s:IsShown(), "and closes")
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(L.art.texture:find("noir_office", 1, true), "noir: the next real AFK follows where you are again")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   -- the outfit switched off: her own gear
   db.afkScreen.noirOutfit = false
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player"); tick(0.05)
   ok(not Me().undressed and #(Me().tried or {}) == 0, "noir outfit off: she wears her own gear")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   db.afkScreen.noirOutfit = true
   -- switched off: the classic rogue screen
   db.afkScreen.noir = false
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(s:IsShown() and not L:IsShown() and s.stage:IsShown() and cameraSpin, "noir off: the classic rogue screen")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   db.afkScreen.noir = true
   ChatFrame1.GetCenter = chatCenter
   CreateFrame, IsResting = realCreate, realResting
@@ -1955,7 +1957,7 @@ do
   local splashed = false
   for _ = 1, 40 do tick(0.05); for _, sp in ipairs(L.splashes) do if sp.tex:IsShown() then splashed = true end end end
   ok(splashed, "painted street: rain splashing on the cobbles")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   -- this character only, and switchable
   printed = {}
   SlashCmdList.STEALTHUI("afk painted")
@@ -1963,7 +1965,7 @@ do
   rested = true; afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(L.art.texture:find("noir_office", 1, true) and not L.art.texture:find("_rose", 1, true) and L.me:IsShown(),
     "painted off: the empty office and the 3D model again")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   SlashCmdList.STEALTHUI("afk painted")
   ok(ns.charDB.noirPainted == true, "and back on")
   ns.charDB.noirMotion = nil
@@ -2040,21 +2042,22 @@ do
     for k = 1, part.count do want = want + 1; every = every and loaded[part.file .. "_" .. k .. ".blp"] end
   end
   ok(every and shown == want, "motion office: every atlas of every part loaded up front, so frames don't blink in")
-  -- it plays from the clock, every part on the same frame: a quarter second in is frame 3
+  -- it plays from the clock, every part on the same frame: a quarter second in is frame 0.25 * fps
+  local f3 = math.floor(0.25 * m.fps + 1e-6)
   clock = clock + 0.25; tick(0.05)
   local inStep = true
   for k, part in ipairs(m.parts) do
-    local _, l3, r3, t3, b3 = AN.MotionCell(part, 3)
+    local _, l3, r3, t3, b3 = AN.MotionCell(part, f3)
     local c = L.motionParts[k].A.texCoord
     inStep = inStep and c and near(c[1], l3) and near(c[2], r3) and near(c[3], t3) and near(c[4], b3) and L.motionParts[k].A.alpha == 1
   end
-  ok(inStep, "motion office: a quarter second in, every part on frame 3, in step")
+  ok(inStep, "motion office: a quarter second in, every part on the same frame, in step")
   local her = L.motionParts[at.noir_office_motion]
   local herPart = m.parts[at.noir_office_motion]
-  local _, l4 = AN.MotionCell(herPart, 4)
-  ok(her.B.texCoord and near(her.B.texCoord[1], l4) and her.B.alpha < 0.01, "motion office: frame 4 waiting on top")
-  clock = clock + 0.04; tick(0.05)
-  ok(math.abs(her.B.alpha - 0.48) < 0.01, "motion office: and fading in between")
+  local _, l4 = AN.MotionCell(herPart, f3 + 1)
+  ok(her.B.texCoord and near(her.B.texCoord[1], l4) and her.B.alpha < 0.01, "motion office: the next frame waiting on top")
+  clock = clock + 0.03; tick(0.05)
+  ok(math.abs(her.B.alpha - (0.03 * m.fps) % 1) < 0.01, "motion office: and fading in between")
   -- smooth on a 60 Hz (or faster) screen: it moves on every frame the game draws, not 30 a second
   local before = her.B.alpha
   clock = clock + 0.016; tick(0.016)
@@ -2085,7 +2088,7 @@ do
   local p2 = 0
   for _, p in ipairs(L.motionPreload) do if p:IsShown() then p2 = p2 + 1 end end
   ok(p2 == full.count, "motion street: its own atlases loaded, the office's let go")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   -- switchable, per character: off, the painted stills with the drawn effects come back
   printed = {}
   SlashCmdList.STEALTHUI("afk motion")
@@ -2094,16 +2097,38 @@ do
   ok(L.motion == nil and L.art.texture:find("noir_street_rose", 1, true) and not L.motionParts[1].A:IsShown() and L.frames[1]:IsShown()
     and L.rain[1].tex:IsShown() and L.halo:IsShown() and L.flicker:IsShown(),
     "motion off: the painted street, its drag frames, the drawn rain and the lamp's halo")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   SlashCmdList.STEALTHUI("afk motion")
   ok(ns.charDB.noirMotion == true, "and back on")
   -- your 3D self: no video
   ns.charDB.noirPainted = false
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(L.me:IsShown() and not L.motionParts[1].A:IsShown() and L.motion == nil and L.flicker:IsShown(), "motion: not over your 3D self")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   ns.charDB.noirPainted, ns.charDB.noirMotion = nil, nil
   IsResting = realResting
+end
+-- noir AFK screen: Rose's videos come only with her GitHub Desktop copy, not the download; without
+-- them (no marker sound with them), the painted stills show instead of blank screens
+do
+  local AN = ns.AFKNoir
+  local realResting, realPlay = IsResting, PlaySoundFile
+  IsResting = function() return true end
+  PlaySoundFile = function(path, ...) if path:find("noir_motion_here", 1, true) then return false end return realPlay(path, ...) end
+  AN.haveMotion = nil
+  ns.charDB.noirPainted, ns.charDB.noirMotion = nil, nil
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  local L = SCUI_AFKScreen.noir
+  ok(L.motion == nil and L.art.texture:find("noir_office_rose", 1, true) and L.frames[1]:IsShown(),
+    "no videos here: the painted office still, with its drag frames")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  printed = {}
+  SlashCmdList.STEALTHUI("afk motion")
+  ok(table.concat(printed, " "):find("GitHub Desktop", 1, true), "/stealthui afk motion without them: says where they come from")
+  ns.charDB.noirMotion = nil
+  PlaySoundFile, IsResting = realPlay, realResting
+  AN.haveMotion = nil
+  ok(AN.HaveMotion(), "with them: the videos")
 end
 -- noir AFK screen: the rain's patter (cut from Rose's street video), on the Ambience channel
 do
@@ -2135,7 +2160,7 @@ do
   ok(Rain("outside") == 1 and stops[first.handle] ~= nil, "noir rain: on the street, the rain outside; the office's stops")
   local street
   for _, p in ipairs(plays) do if p.path:find("noir_rain_outside", 1, true) then street = p end end
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   ok(stops[street.handle] and stops[street.handle] > 0, "noir rain: back from AFK, it fades out")
   printed = {}
   SlashCmdList.STEALTHUI("afk rain")
@@ -2144,10 +2169,73 @@ do
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   for _ = 1, 10 do clock = clock + 0.05; tick(0.05) end
   ok(Rain("inside", n + 1) + Rain("outside", n + 1) == 0, "noir rain: off, no rain sound")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   SlashCmdList.STEALTHUI("afk rain")
   ok(ns.db.afkScreen.noirRain == true, "and back on")
   PlaySoundFile, StopSound, IsResting = realPlay, realStop, realResting
+end
+-- noir AFK screen: the world behind a painted scene is drawn at the lowest render scale
+do
+  local realResting = IsResting
+  IsResting = function() return true end
+  ns.charDB.noirPainted, ns.charDB.noirMotion = nil, nil
+  cvars.renderScale = "0.8"
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(tonumber(cvars.renderScale) <= 0.34 and ns.db.afkScreen.savedRenderScale == "0.8",
+    "away: the hidden world drawn at the lowest render scale, yours kept")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  ok(cvars.renderScale == "0.8" and ns.db.afkScreen.savedRenderScale == nil, "back: your render scale as it was")
+  -- changed by you while away: yours stays
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  cvars.renderScale = "1.0"
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  ok(cvars.renderScale == "1.0", "changed while away: your new render scale stays")
+  -- the game closed while away: it comes back at the next login
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ns.db.afkScreen.savedRenderScale = "1.0"
+  fire("PLAYER_LOGIN")
+  ok(cvars.renderScale == "1.0" and ns.db.afkScreen.savedRenderScale == nil, "closed while away: put back at the next login")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  -- only behind a painted scene, which covers everything; and switchable
+  cvars.renderScale = "0.8"
+  ns.charDB.noirPainted = false
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(cvars.renderScale == "0.8", "behind your 3D self: the world as it was")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  ns.charDB.noirPainted = nil
+  ns.db.afkScreen.cheapWorld = false
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(cvars.renderScale == "0.8", "setting off: the world as it was")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  ns.db.afkScreen.cheapWorld = true
+  IsResting = realResting
+end
+-- back from AFK: the screen fades out into the world, the interface fading in; a fight cuts it short
+do
+  local s = SCUI_AFKScreen
+  local uiBefore = UIParent:GetAlpha()
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(s:IsShown() and UIParent:GetAlpha() == 0, "fade: away, the screen up")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(s:IsShown() and s:GetAlpha() == 1, "fade: back, the screen doesn't vanish at once")
+  tick(0.05); tick(0.05); tick(0.05); tick(0.05)
+  local mid, ui = s:GetAlpha(), UIParent:GetAlpha()
+  ok(s:IsShown() and mid > 0.2 and mid < 0.95 and ui > 0.05 and ui < uiBefore, "fade: it fades out as the interface fades in")
+  ok(s.mouse == false, "fade: clicks go through to the world while it fades")
+  fadeOut()
+  ok(not s:IsShown() and UIParent:GetAlpha() == uiBefore and s:GetAlpha() == 1 and s.mouse == true,
+    "fade: then it's gone, the interface back in full (and the screen ready for next time)")
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  fire("PLAYER_REGEN_DISABLED")
+  ok(not s:IsShown() and UIParent:GetAlpha() == uiBefore, "fade: a fight starting: straight back, no fade")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  -- away again in the middle of a fade: straight back to the screen
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  tick(0.05)
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(s:IsShown() and s:GetAlpha() == 1 and UIParent:GetAlpha() == 0 and s.mouse == true, "fade: away again mid-fade, the screen back in full")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
 end
 -- glints over NPCs (on their nameplates) don't show through the AFK screen
 do
@@ -2169,7 +2257,7 @@ do
   ok(npcPlate.UnitFrame:GetAlpha() == 0, "AFK: and the nameplate itself stays quiet, no names over the screen")
   fire("NAME_PLATE_UNIT_ADDED", "nameplate7")
   ok(not made:IsShown(), "AFK: and a plate that comes along while you're away stays plain")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   ok(made:IsShown(), "back: the glints return")
   UnitIsPlayer, UnitIsFriend, UnitPlayerControlled, UnitIsDead = keep.UnitIsPlayer, keep.UnitIsFriend, keep.UnitPlayerControlled, keep.UnitIsDead
   plateFor, platesList, ns.CreateGlint, db.sparkles.npcs = keep.plateFor, keep.platesList, keep.CreateGlint, keep.npcs
@@ -2185,10 +2273,27 @@ do
     f.SetFrameStrata = function(self, v) self.strata = v end
   end
   cf.parent, cf.strata, eb.strata = UIParent, "LOW", "DIALOG"
+  -- a typing box the game keeps inside some other frame of the (faded) interface
+  local holder = CreateFrame("Frame", nil, UIParent)
+  local eb2 = CreateFrame("EditBox", "ChatFrame2EditBox", holder)
+  for _, f in ipairs({ holder, eb2 }) do
+    f.GetParent = function(self) return self.parent end
+    f.SetParent = function(self, p) self.parent = p end
+    f.GetFrameStrata = function(self) return self.strata end
+    f.SetFrameStrata = function(self, v) self.strata = v end
+  end
+  holder.parent, eb2.parent, eb2.strata = UIParent, holder, "DIALOG"
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   local s = SCUI_AFKScreen
   ok(s:IsShown() and cf:GetParent() == s and cf.strata == "FULLSCREEN_DIALOG", "AFK: the chat window sits on the screen, above it")
   ok(eb:GetParent() == cf and eb.strata == "FULLSCREEN_DIALOG", "AFK: its typing box comes with it, above the screen")
+  ok(eb2:GetParent() == s and eb2.strata == "FULLSCREEN_DIALOG", "AFK: a typing box inside another faded frame comes out onto the screen too")
+  -- however this client opens chat, the box you type in shows: it's watched for showing and for focus
+  eb:SetAlpha(0.3)
+  local focus = scripts[eb] and scripts[eb].OnEditFocusGained
+  ok(focus ~= nil and scripts[eb].OnShow ~= nil, "AFK: each typing box is watched for you starting to type")
+  focus(eb)
+  ok(eb:GetAlpha() == 1 and eb.strata == "FULLSCREEN_DIALOG", "AFK: start typing and the box shows in full, above the screen")
   -- typing: whatever box the game opens is lifted above the screen and shown in full
   local typing = CreateFrame("EditBox", "SCUI_TestTypingBox", UIParent)
   for k, fn in pairs({ GetParent = function(self) return self.parent end, SetParent = function(self, p) self.parent = p end,
@@ -2197,12 +2302,13 @@ do
   ok(hooks.ChatEdit_ActivateChat ~= nil, "AFK: it watches for you starting to type")
   hooks.ChatEdit_ActivateChat(typing)
   ok(typing:GetParent() == s and typing.strata == "FULLSCREEN_DIALOG" and typing:GetAlpha() == 1, "AFK: what you type shows above the screen")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   ok(cf:GetParent() == UIParent and cf.strata == "LOW" and eb.strata == "DIALOG", "back: chat where it was")
   ok(typing:GetParent() == UIParent and typing.strata == "DIALOG", "back: the typing box where it was")
+  ok(eb2:GetParent() == holder and eb2.strata == "DIALOG", "back: the other typing box back in its frame")
   hooks.ChatEdit_ActivateChat(typing)
   ok(typing:GetParent() == UIParent, "not away: typing left alone")
-  ChatFrame1EditBox = nil
+  ChatFrame1EditBox, ChatFrame2EditBox = nil, nil
 end
 -- rare alerts
 do

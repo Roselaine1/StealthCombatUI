@@ -50,14 +50,15 @@ Noir.SCENES = {
                     -- (clip) with the line the flames rise from (bed: left, right, down)
                     glass = { { 0.1235, 0.1563, 0.2311, 0.5703 }, { 0.2456, 0.1563, 0.3532, 0.5625 } },
                     hearth = { clip = { 0.8081, 0.4427, 0.9448, 0.7135 }, bed = { 0.835, 0.93, 0.69 } },
-                    -- her video of this painting (see MOTION below), from its 4K clip: the
-                    -- window's rain, the fire, and her with her smoke (on top)
-                    motion = { base = "noir_office_motion", frames = 112, fps = 12, parts = {
-                        { file = "noir_office_motion_window", count = 6, cols = 5, rows = 4, cw = 731, ch = 922,
+                    -- her video of this painting (see MOTION below), from its 4K clip, every
+                    -- frame (24 a second): the window's rain, the fire, and her with her smoke
+                    -- (on top)
+                    motion = { base = "noir_office_motion", frames = 223, fps = 24, parts = {
+                        { file = "noir_office_motion_window", count = 12, cols = 5, rows = 4, cw = 731, ch = 922,
                           size = 4096, region = { 0.1124, 0.0208, 0.3643, 0.5903 } },
-                        { file = "noir_office_motion_fire", count = 4, cols = 6, rows = 5, cw = 645, ch = 720,
+                        { file = "noir_office_motion_fire", count = 8, cols = 6, rows = 5, cw = 645, ch = 720,
                           size = 4096, region = { 0.7946, 0.4028, 0.9612, 0.7361 } },
-                        { file = "noir_office_motion", count = 13, cols = 3, rows = 3, cw = 1365, ch = 1365,
+                        { file = "noir_office_motion", count = 25, cols = 3, rows = 3, cw = 1365, ch = 1365,
                           size = 4096, region = { 0.3372, 0.0, 0.7713, 0.75 } } } } },
     },
     street = {
@@ -77,10 +78,10 @@ Noir.SCENES = {
                     mouth = { 0.3256, 0.3099 },
                     splash = { 0.0, 0.70, 1.0, 0.99 },  -- where the rain splashes on the cobbles
                     -- her video, of a new painting (no chalk outline, a taller lamp), from its 4K
-                    -- clip: the rain falls over the whole picture, so the whole frame plays, one
-                    -- frame to each 4096 x 2048 atlas
-                    motion = { base = "noir_street_motion", frames = 84, fps = 12, parts = {
-                        { file = "noir_street_motion", count = 84, cols = 1, rows = 1, cw = 3641, ch = 2048,
+                    -- clip, every frame (24 a second): the rain falls over the whole picture, so
+                    -- the whole frame plays, one frame to each 4096 x 2048 atlas
+                    motion = { base = "noir_street_motion", frames = 168, fps = 24, parts = {
+                        { file = "noir_street_motion", count = 168, cols = 1, rows = 1, cw = 3641, ch = 2048,
                           size = 4096, sizeH = 2048, region = { 0.0039, 0.0, 0.9961, 1.0 } } } } },
     },
 }
@@ -136,8 +137,22 @@ end
 -- same frame at fps, each fading into the next. Nothing is drawn on top while the video plays:
 -- its rain, fire, smoke, ember and eyes are all its own.
 
+-- The videos are Rose's alone: they come with a GitHub Desktop copy of the repository, not
+-- the download (Textures/.gitattributes keeps them out of the zip). Whether they're here: a
+-- tiny silent sound that comes with them, which the game only plays if it's there. Without
+-- them, the painted stills show.
+local MARKER = "Interface\\AddOns\\StealthCombatUI\\Sounds\\noir_motion_here.ogg"
+function Noir.HaveMotion()
+    if Noir.haveMotion == nil then
+        local ok, willPlay, handle = pcall(PlaySoundFile, MARKER, "Master")
+        if ok and handle and StopSound then pcall(StopSound, handle, 0) end
+        Noir.haveMotion = (ok and willPlay) and true or false
+    end
+    return Noir.haveMotion
+end
+
 function Noir.Motion()
-    return not (ns.charDB and ns.charDB.noirMotion == false)
+    return not (ns.charDB and ns.charDB.noirMotion == false) and Noir.HaveMotion()
 end
 
 -- Frame i (from 0) of a moving part: which atlas (from 1), and its cell's left, right, top and bottom,
