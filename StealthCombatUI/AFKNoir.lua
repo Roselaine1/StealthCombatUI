@@ -21,7 +21,7 @@ ns.AFKNoir = Noir
 
 local TEX = "Interface\\AddOns\\StealthCombatUI\\Textures\\"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local SIT_CHAIR, STAND = 103, 0
+local SIT_CHAIR, STAND, DRAG = 103, 0, 61 -- DRAG is EmoteEat: her hand to her mouth
 
 -- She stands this far in front of the camera; any distance works, as she's sized to the painting.
 Noir.CAMERA = { distance = 12, z = 1.5, fov = 0.8 }
@@ -31,14 +31,15 @@ Noir.SCENES = {
         art = "noir_office", aspect = 1376 / 768,
         me = { feet = { 0.607, 0.885 }, height = 0.60, yaw = math.pi + 0.25, anim = SIT_CHAIR },
         light = { dir = { 0.5, 0.6, -0.6 }, ambient = 0.42, diffuse = 0.9 },
-        ember = { 0.17, 0.33 },             -- her hand on the armrest
+        ember = { 0.0, 0.32 },              -- her hands, clasped in her lap
         fire = { 0.865, 0.63, 0.16 },       -- the fireplace's opening: across, down, size
     },
     street = {
         art = "noir_street", aspect = 1376 / 768,
-        me = { feet = { 0.30, 0.865 }, height = 0.47, yaw = math.pi - 0.35, roll = 0.12, anim = STAND },
+        me = { feet = { 0.30, 0.865 }, height = 0.47, yaw = math.pi - 0.35, roll = 0.12, anim = STAND, drags = true },
         light = { dir = { 0.3, 0.6, -0.75 }, ambient = 0.4, diffuse = 0.85 },
         ember = { 0.13, 0.47 },             -- her hand at her side
+        mouth = { 0.02, 0.88 },             -- where the ember goes while she takes a drag
         lamp = { 0.235, 0.10, 0.20 },       -- the lantern
         rain = true, fog = true,
     },
@@ -87,14 +88,36 @@ function Noir.Fit(which, w, h)
     return h * aspect, h
 end
 
--- A point on the painting (0..1 across and down) as a place in the scene, in yards: y (+ is
--- right on screen) and z, at the depth she stands; and how many yards one layer pixel is there.
-function Noir.PaintingToScene(which, u, v, w, h)
+-- How the scene's yards map to layer pixels where she stands, measured with the game's own
+-- projection (it mirrors: +y lands on the left), or worked out from the camera if this client
+-- can't project. Returns yards across per pixel right (signed), and yards up per pixel up.
+local function Measure(scene, w, h)
+    local c = Noir.CAMERA
+    local P = scene and scene.Project3DPointTo2D
+    if P then
+        local ok0, x0, y0 = pcall(P, scene, 0, 0, c.z)
+        local ok1, x1 = pcall(P, scene, 0, 1, c.z)
+        local ok2, _, y2 = pcall(P, scene, 0, 0, c.z + 1)
+        if ok0 and ok1 and ok2 and type(x0) == "number" and type(y0) == "number" and type(x1) == "number"
+            and type(y2) == "number" and x1 ~= x0 and y2 ~= y0 then
+            -- the centre says which units: -1..1 (centre 0), 0..1 (centre 0.5) or pixels (centre = half the size)
+            local halfX = math.abs(x0) < 0.1 and 1 or math.abs(x0)
+            local halfY = math.abs(y0) < 0.1 and 1 or math.abs(y0)
+            local perPxX, perPxY = halfX / (w / 2), halfY / (h / 2)
+            return perPxX / (x1 - x0), perPxY / math.abs(y2 - y0), true
+        end
+    end
+    local k = c.distance * math.tan(c.fov / 2) / (w / 2)
+    return -k, k, false
+end
+
+-- A point on the painting (0..1 across and down) as a place in the scene, in yards (y, z) at the
+-- depth she stands, and how many yards one layer pixel is there.
+function Noir.PaintingToScene(which, u, v, w, h, scene)
     local pw, ph = Noir.Fit(which, w, h)
     local ox, oy = (u - 0.5) * pw, (0.5 - v) * ph
-    local c = Noir.CAMERA
-    local k = c.distance * math.tan(c.fov / 2) / (w / 2)
-    return ox * k, c.z + oy * k, k
+    local across, up = Measure(scene, w, h)
+    return ox * across, Noir.CAMERA.z + oy * up, up
 end
 
 -- A point on the painting as an offset in layer pixels from the layer's centre.
@@ -267,11 +290,12 @@ function Noir.Show(L, which)
     Try(scene, "SetLightAmbientColor", l.ambient, l.ambient, l.ambient)
     Try(scene, "SetLightDiffuseColor", l.diffuse, l.diffuse, l.diffuse)
 
-    -- her: dressed as she is now, weapons put away, in gray; feet where the painting wants them
+    -- her: dressed as she is now, weapons out of sight (no enchant glow), in gray; feet where
+    -- the painting wants them
     local me = L.me
-    local y, z, k = Noir.PaintingToScene(which, S.me.feet[1], S.me.feet[2], w, h)
+    local y, z, k = Noir.PaintingToScene(which, S.me.feet[1], S.me.feet[2], w, h, scene)
     L.ph, L.k = ph, k
-    Try(me, "SetModelByUnit", "player", true, true)
+    Try(me, "SetModelByUnit", "player", true, true, true)
     Try(me, "SetDesaturation", 1)
     Try(me, "SetPosition", 0, y, z)
     Try(me, "SetYaw", S.me.yaw or math.pi)
@@ -300,13 +324,15 @@ function Noir.Show(L, which)
     At(L.halo, S.lamp)
     for _, d in ipairs(L.rain) do d.tex:SetShown(S.rain and true or false) end
     for _, f in ipairs(L.fog) do f.tex:SetShown(S.fog and true or false) end
-    -- the ember at her hand
+    -- the ember at her hand (and at her mouth while she takes a drag)
     local fx, fy = PaintingToLayer(which, S.me.feet[1], S.me.feet[2], w, h)
     local tall = S.me.height * ph
+    L.handAt = { fx + S.ember[1] * tall, fy + S.ember[2] * tall }
+    L.mouthAt = S.mouth and { fx + S.mouth[1] * tall, fy + S.mouth[2] * tall } or L.handAt
     L.ember:ClearAllPoints()
-    L.ember:SetPoint("CENTER", L, "CENTER", fx + S.ember[1] * tall, fy + S.ember[2] * tall)
+    L.ember:SetPoint("CENTER", L, "CENTER", L.handAt[1], L.handAt[2])
     L.smoke:ClearAllPoints(); L.smoke:SetPoint("CENTER", L.ember, "CENTER", 0, 0)
-    L.drag, L.nextDrag = 0, GetTime() + 4
+    L.drag, L.nextDrag, L.dragging = 0, GetTime() + 4, false
     L:Show()
 end
 
@@ -342,10 +368,23 @@ function Noir.Step(L, dt, now)
             Pose(L)
         end
     end
-    -- the ember: glows, and now and then she draws on it and a puff of smoke follows
-    if now >= (L.nextDrag or 0) then L.drag, L.nextDrag = 1.2, now + 6 + math.random() * 4 end
+    -- the ember: glows, and now and then she draws on it and a puff of smoke follows; standing,
+    -- she lifts it to her mouth for that (hand to mouth, then back)
+    if now >= (L.nextDrag or 0) then
+        L.drag, L.nextDrag = S.me.drags and 2.2 or 1.2, now + 8 + math.random() * 5
+        if S.me.drags and not L.posing then
+            Try(L.me, "SetAnimation", DRAG)
+            L.dragging = true
+            L.ember:ClearAllPoints(); L.ember:SetPoint("CENTER", L, "CENTER", L.mouthAt[1], L.mouthAt[2])
+        end
+    end
     local drawing = (L.drag or 0) > 0
     if drawing then L.drag = L.drag - dt end
+    if L.dragging and not drawing then
+        L.dragging = false
+        Try(L.me, "SetAnimation", S.me.anim)
+        L.ember:ClearAllPoints(); L.ember:SetPoint("CENTER", L, "CENTER", L.handAt[1], L.handAt[2])
+    end
     L.ember:SetAlpha(drawing and 1 or (0.5 + 0.15 * math.sin(now * 3)))
     L.ember:SetSize(drawing and 20 or 15, drawing and 20 or 15)
     local fx = L.smoke

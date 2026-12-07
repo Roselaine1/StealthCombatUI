@@ -1739,9 +1739,15 @@ do
     if kind == "ModelScene" then
       f.SetLightType = function(self, t) self.lightType = t end
       f.SetCameraPosition = function(self, x, y, z) self.cam = { x, y, z } end
+      -- the game's own projection, mirrored like the real one: +y lands on the left of the screen
+      f.Project3DPointTo2D = function(self, x, y, z)
+        if noirNoProjection then return nil end
+        local depth = x + 12
+        return -y * 1.6 / depth, (z - 1.5) * 2.0 / depth, depth
+      end
       f.CreateActor = function()
         local a = setmetatable({ shown = true, loaded = true }, ActorMT)
-        a.SetModelByUnit = function(self, u) self.unit = u end
+        a.SetModelByUnit = function(self, u, sheathe, dress, hide) self.unit, self.hideWeapons = u, hide end
         a.SetAnimation = function(self, id) self.anim = id end
         a.SetPosition = function(self, x, y, z) self.pos = { x, y, z } end
         a.SetRoll = function(self, v) self.roll = v end
@@ -1780,16 +1786,16 @@ do
   ok(Near(ph, 100) and Near(pw, 100 * ns.AFKNoir.SCENES.office.aspect), "noir: the painting covers the screen at its own shape")
   local ww, wh = ns.AFKNoir.Fit("office", 2576, 1000)
   ok(Near(ww, 2576) and wh > 1000, "noir: on a wider screen, as wide as the screen and trimmed top and bottom")
-  -- the middle of the painting is straight ahead of the camera
-  local cy, cz = ns.AFKNoir.PaintingToScene("office", 0.5, 0.5, 140, 100)
-  ok(Near(cy, 0) and Near(cz, ns.AFKNoir.CAMERA.z), "noir: the painting's centre is straight ahead of the camera")
-  local ry = ns.AFKNoir.PaintingToScene("office", 0.8, 0.5, 140, 100)
-  ok(ry > 0, "noir: right in the painting is +y in the scene")
-  -- her: in the armchair, sized from her own model
+  -- her: in the armchair, placed with the game's own projection, sized from her own model
   local me = Me()
   local spec = ns.AFKNoir.SCENES.office.me
-  local fy, fz, k = ns.AFKNoir.PaintingToScene("office", spec.feet[1], spec.feet[2], 140, 100)
-  ok(me and Near(me.pos[1], 0) and Near(me.pos[2], fy) and Near(me.pos[3], fz), "noir office: her feet where the armchair stands in the painting")
+  local ox, oy = (spec.feet[1] - 0.5) * pw, (0.5 - spec.feet[2]) * ph
+  local fy = -(ox / 70) * 12 / 1.6         -- the screen spot, back through the mirrored projection
+  local fz = 1.5 + (oy / 50) * 12 / 2.0
+  local k = (1 / 50) * 12 / 2.0           -- yards per layer pixel where she stands
+  ok(me and Near(me.pos[1], 0) and Near(me.pos[2], fy) and Near(me.pos[3], fz),
+    "noir office: her feet land on the armchair, whichever way the game mirrors: " .. tostring(me.pos[2]) .. " " .. tostring(fy))
+  ok(me.hideWeapons == true, "noir: her weapons put away out of sight (no enchant glow in the gray)")
   ok(me.alpha == 0, "noir: hidden until she's sized, so she doesn't pop")
   tick(0.05)
   ok(Near(me.scale, spec.height * ph * k / 2), "noir office: sized from her own model to fit the chair: " .. tostring(me.scale))
@@ -1808,15 +1814,29 @@ do
   ok(L.art.texture:find("noir_street", 1, true), "noir: out of the rested area, the painted street")
   me = Me()
   local st = ns.AFKNoir.SCENES.street.me
-  local sy, sz = ns.AFKNoir.PaintingToScene("street", st.feet[1], st.feet[2], 140, 100)
+  local sox, soy = (st.feet[1] - 0.5) * pw, (0.5 - st.feet[2]) * ph
+  local sy, sz = -(sox / 70) * 12 / 1.6, 1.5 + (soy / 50) * 12 / 2.0
   tick(0.05)
   ok(Near(me.pos[2], sy) and Near(me.pos[3], sz) and me.anim == 0 and me.roll == st.roll, "noir street: by the lamppost, standing, leaning on it")
+  -- now and then she takes a drag: hand to mouth, then back
+  local dragged, back = false, false
+  for _ = 1, 300 do
+    tick(0.05); clock = clock + 0.05
+    if me.anim == 61 then dragged = true elseif dragged and me.anim == 0 then back = true end
+  end
+  ok(dragged and back, "noir street: now and then she takes a drag on the cigarette")
   ok(L.halo:IsShown() and not L.firelight:IsShown(), "noir street: the lamp's halo breathes, no firelight")
   ok(L.title.text:find("Waiting in the rain", 1, true), "noir street: \"Waiting in the rain\"")
   for _ = 1, 40 do tick(0.05) end
   ok(#errors == 0, "noir street: runs cleanly " .. table.concat(errors, " | "))
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(not s:IsShown(), "noir: back, the screen goes")
+  -- a client without the projection: worked out from the camera, mirrored the same way
+  noirNoProjection = true
+  SlashCmdList.STEALTHUI("afk test office")
+  ok(Me().pos[2] < 0, "noir: without the game's projection, right of centre is still -y")
+  SlashCmdList.STEALTHUI("afk test")
+  noirNoProjection = nil
   -- previews of each scene
   rested = true
   SlashCmdList.STEALTHUI("afk test street")
