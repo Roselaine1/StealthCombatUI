@@ -1930,6 +1930,12 @@ do
   ok(L.glass[1].y ~= y0, "painted office: and it runs down")
   ok(L.hearth:IsShown() and #L.flames.live > 0, "painted office: flames lick up in the fireplace")
   ok(L.sparks and #L.sparks.live >= 0 and not L.splashes[1].tex:IsShown(), "painted office: no splashes indoors")
+  local changes, lastA = 0, L.firelight.alpha
+  for _ = 1, 120 do
+    clock = clock + 1 / 120; tick(1 / 120)
+    if L.firelight.alpha ~= lastA then changes = changes + 1; lastA = L.firelight.alpha end
+  end
+  ok(changes >= 10 and changes <= 25, "painted office: the firelight flickers about 20 times a second, even on a fast screen (" .. changes .. ")")
   rested = false; fire("PLAYER_UPDATE_RESTING")
   ok(L.art.texture:find("noir_street_rose", 1, true) and not L.me:IsShown(), "painted: the street with her by the lamppost")
   local SP = ns.AFKNoir.SCENES.street.painted
@@ -1963,12 +1969,13 @@ do
   ns.charDB.noirMotion = nil
   IsResting = realResting
 end
--- noir AFK screen: Rose's videos of the paintings, playing as a loop over the area around her
+-- noir AFK screen: Rose's videos of the paintings: every part that moves plays from the video
 do
   local AN = ns.AFKNoir
   local function near(a, b) return math.abs(a - b) < 1e-9 end
+  local function name(path) return path and path:match("([^\\]+)$") end
   -- which atlas a frame is in, and its cell, inset half a texel so the next cell can't bleed in
-  local M = { name = "x", frames = 20, fps = 12, count = 2, cols = 4, rows = 4, cw = 512, ch = 512, size = 2048 }
+  local M = { file = "x", count = 2, cols = 4, rows = 4, cw = 512, ch = 512, size = 2048 }
   local n, l, r, t, b = AN.MotionCell(M, 0)
   ok(n == 1 and near(l, 0.5 / 2048) and near(r, 511.5 / 2048) and near(t, 0.5 / 2048) and near(b, 511.5 / 2048),
     "motion: frame 0 is the first atlas's top-left cell")
@@ -1976,14 +1983,22 @@ do
   ok(n == 1 and near(l, 1024.5 / 2048) and near(r, 1535.5 / 2048) and near(t, 512.5 / 2048), "motion: frame 6 is three across, one down")
   n, l = AN.MotionCell(M, 17)
   ok(n == 2 and near(l, 512.5 / 2048), "motion: frame 17 is the second atlas's second cell")
-  local T = { name = "y", frames = 30, fps = 12, count = 2, cols = 6, rows = 3, cw = 340, ch = 680, size = 2048 }
+  local T = { file = "y", count = 2, cols = 6, rows = 3, cw = 340, ch = 680, size = 2048 }
   n, l, r, t, b = AN.MotionCell(T, 25)
   ok(n == 2 and near(l, 340.5 / 2048) and near(r, 679.5 / 2048) and near(t, 680.5 / 2048) and near(b, 1359.5 / 2048),
     "motion: tall cells, six across and three down")
+  local W = { file = "z", count = 3, cols = 1, rows = 1, cw = 3641, ch = 2048, size = 4096, sizeH = 2048 }
+  n, l, r, t, b = AN.MotionCell(W, 2)
+  ok(n == 3 and near(l, 0.5 / 4096) and near(r, 3640.5 / 4096) and near(t, 0.5 / 2048) and near(b, 2047.5 / 2048),
+    "motion: a wide atlas (4096 x 2048) holding one whole frame")
   for _, which in ipairs({ "office", "street" }) do
     local m = AN.SCENES[which].painted.motion
-    ok(m and m.count == math.ceil(m.frames / (m.cols * m.rows)) and m.cols * m.cw <= m.size and m.rows * m.ch <= m.size,
-      which .. " motion: its frames fill its atlases")
+    local fits = m and #m.parts >= 1 and #m.parts <= 3
+    for _, p in ipairs(m and m.parts or {}) do
+      fits = fits and p.count == math.ceil(m.frames / (p.cols * p.rows)) and p.cols * p.cw <= p.size
+        and p.rows * p.ch <= (p.sizeH or p.size)
+    end
+    ok(fits, which .. " motion: each moving part's frames fill its atlases")
   end
 
   local realResting = IsResting
@@ -1994,80 +2009,98 @@ do
   local L = SCUI_AFKScreen.noir
   local m = AN.SCENES.office.painted.motion
   ok(L.motion == m and L.art.texture:find("noir_office_motion_base.blp", 1, true), "motion office: the still from her video behind")
-  ok(L.motionA:IsShown() and L.motionA.texture:find("noir_office_motion_1.blp", 1, true), "motion office: her first frame over it")
-  ok(L.motionMask and L.motionMask.texture:find("noir_office_motion_mask", 1, true)
-    and L.motionA.masks and L.motionA.masks[1] == L.motionMask and L.motionB.masks and L.motionB.masks[1] == L.motionMask,
-    "motion office: soft edges, from its mask")
+  local at = {}
+  for k, part in ipairs(m.parts) do at[part.file] = k end
+  ok(at.noir_office_motion and at.noir_office_motion_fire and at.noir_office_motion_window,
+    "motion office: her, the fire and the rain on the window all move")
+  ok(at.noir_office_motion == #m.parts, "motion office: her on top")
   local pw, ph = AN.Fit("office", 140, 100)
-  local a = L.motionA.anchors[#L.motionA.anchors]
-  ok(a[1] == "TOPLEFT" and math.abs(a[4] - (m.region[1] - 0.5) * pw) < 0.01 and math.abs(a[5] - (0.5 - m.region[2]) * ph) < 0.01
-    and math.abs(L.motionA.w - (m.region[3] - m.region[1]) * pw) < 0.01 and math.abs(L.motionA.h - (m.region[4] - m.region[2]) * ph) < 0.01,
-    "motion office: over the area around her")
+  local placed = true
+  for k, part in ipairs(m.parts) do
+    local slot = L.motionParts[k]
+    local a = slot.A.anchors[#slot.A.anchors]
+    placed = placed and slot.A:IsShown() and name(slot.A.texture) == part.file .. "_1.blp"
+      and slot.mask and name(slot.mask.texture) == part.file .. "_mask"
+      and slot.A.masks[1] == slot.mask and slot.B.masks[1] == slot.mask
+      and a[1] == "TOPLEFT" and math.abs(a[4] - (part.region[1] - 0.5) * pw) < 0.01 and math.abs(a[5] - (0.5 - part.region[2]) * ph) < 0.01
+      and math.abs(slot.A.w - (part.region[3] - part.region[1]) * pw) < 0.01 and math.abs(slot.A.h - (part.region[4] - part.region[2]) * ph) < 0.01
+  end
+  ok(placed, "motion office: each part over its own area, soft-edged by its own mask")
   ok(not L.ember:IsShown() and not L.eyes[1]:IsShown() and not L.frames[1]:IsShown(),
     "motion office: no drawn ember, eye glow or still frames; the video has its own")
-  local loaded = {}
+  ok(not L.hearth:IsShown() and not L.firelight:IsShown() and not L.panes[1]:IsShown() and not L.glass[1].tex:IsShown(),
+    "motion office: no drawn flames, firelight or window rain; the video's own")
+  ok(not L.flicker:IsShown(), "motion office: no film flicker over it either")
+  local loaded, shown = {}, 0
   for _, p in ipairs(L.motionPreload or {}) do
-    if p:IsShown() and p.texture then loaded[#loaded + 1] = p.texture end
+    if p:IsShown() and p.texture then loaded[name(p.texture)] = true; shown = shown + 1 end
   end
-  local every = #loaded == m.count
-  for k = 1, m.count do every = every and (loaded[k] or ""):find("noir_office_motion_" .. k .. ".blp", 1, true) ~= nil end
-  ok(every, "motion office: every atlas loaded up front, so frames don't blink in")
-  -- it plays from the clock: a quarter second in is frame 3, and the next fades in over it
+  local every, want = true, 0
+  for _, part in ipairs(m.parts) do
+    for k = 1, part.count do want = want + 1; every = every and loaded[part.file .. "_" .. k .. ".blp"] end
+  end
+  ok(every and shown == want, "motion office: every atlas of every part loaded up front, so frames don't blink in")
+  -- it plays from the clock, every part on the same frame: a quarter second in is frame 3
   clock = clock + 0.25; tick(0.05)
-  local _, l3, r3, t3, b3 = AN.MotionCell(m, 3)
-  local c = L.motionA.texCoord
-  ok(c and near(c[1], l3) and near(c[2], r3) and near(c[3], t3) and near(c[4], b3) and L.motionA.alpha == 1,
-    "motion office: a quarter second in, frame 3")
-  local _, l4 = AN.MotionCell(m, 4)
-  ok(L.motionB.texCoord and near(L.motionB.texCoord[1], l4) and L.motionB.alpha < 0.01, "motion office: frame 4 waiting on top")
+  local inStep = true
+  for k, part in ipairs(m.parts) do
+    local _, l3, r3, t3, b3 = AN.MotionCell(part, 3)
+    local c = L.motionParts[k].A.texCoord
+    inStep = inStep and c and near(c[1], l3) and near(c[2], r3) and near(c[3], t3) and near(c[4], b3) and L.motionParts[k].A.alpha == 1
+  end
+  ok(inStep, "motion office: a quarter second in, every part on frame 3, in step")
+  local her = L.motionParts[at.noir_office_motion]
+  local herPart = m.parts[at.noir_office_motion]
+  local _, l4 = AN.MotionCell(herPart, 4)
+  ok(her.B.texCoord and near(her.B.texCoord[1], l4) and her.B.alpha < 0.01, "motion office: frame 4 waiting on top")
   clock = clock + 0.04; tick(0.05)
-  ok(math.abs(L.motionB.alpha - 0.48) < 0.01, "motion office: and fading in between")
+  ok(math.abs(her.B.alpha - 0.48) < 0.01, "motion office: and fading in between")
   -- smooth on a 60 Hz (or faster) screen: it moves on every frame the game draws, not 30 a second
-  local before = L.motionB.alpha
+  local before = her.B.alpha
   clock = clock + 0.016; tick(0.016)
-  ok(math.abs(L.motionB.alpha - before) > 0.1, "motion office: moves on every frame the game draws")
+  ok(math.abs(her.B.alpha - before) > 0.1, "motion office: moves on every frame the game draws")
   -- round the loop: every atlas in turn, then back to the first
   local seen, wrapped, last = {}, false, 0
   for _ = 1, 260 do
     clock = clock + 0.05; tick(0.05)
-    local k = tonumber(L.motionA.texture:match("_(%d+)%.blp$"))
+    local k = tonumber(her.A.texture:match("_(%d+)%.blp$"))
     seen[k] = true
     if k < last then wrapped = true end
     last = k
   end
   local all = true
-  for k = 1, m.count do all = all and seen[k] end
+  for k = 1, herPart.count do all = all and seen[k] end
   ok(all and wrapped, "motion office: plays through every atlas and loops round")
   ok(#L.smoke.live == 0, "motion office: no drawn smoke either")
-  ok(L.hearth:IsShown() and #L.flames.live > 0 and L.glass[1].tex:IsShown(), "motion office: the fire and the rain on the window still run")
-  -- the street: her new video, the lamp's halo on its lantern
+  -- the street: the rain falls over the whole picture, so the whole frame is the video
   rested = false; fire("PLAYER_UPDATE_RESTING")
   local sm = AN.SCENES.street.painted.motion
+  local full = sm.parts[1]
   ok(L.motion == sm and L.art.texture:find("noir_street_motion_base.blp", 1, true)
-    and L.motionA.texture:find("noir_street_motion_", 1, true) and L.motionMask.texture:find("noir_street_motion_mask", 1, true),
-    "motion street: her video by the lamp")
-  local h = L.halo.anchors[#L.halo.anchors]
-  ok(L.halo:IsShown() and math.abs(h[4] - (sm.lamp[1] - 0.5) * pw) < 0.01 and math.abs(h[5] - (0.5 - sm.lamp[2]) * ph) < 0.01,
-    "motion street: the halo on its own lantern")
-  ok(L.splashArea and math.abs(L.splashArea[3] - (0.5 - sm.splash[4]) * ph) < 0.01, "motion street: splashes on its own cobbles")
+    and name(L.motionParts[1].A.texture) == "noir_street_motion_1.blp" and full.region[1] < 0.01 and full.region[3] > 0.99,
+    "motion street: her video, the whole frame")
+  ok(not L.motionParts[2].A:IsShown() and not L.motionParts[3].A:IsShown(), "motion street: the office's other parts put away")
+  ok(not L.rain[1].tex:IsShown() and L.splashArea == nil and not L.halo:IsShown() and not L.fog[1].tex:IsShown(),
+    "motion street: no drawn rain, splashes, lamp halo or fog; the video's own")
   local p2 = 0
   for _, p in ipairs(L.motionPreload) do if p:IsShown() then p2 = p2 + 1 end end
-  ok(p2 == sm.count, "motion street: its own atlases loaded, the office's let go")
+  ok(p2 == full.count, "motion street: its own atlases loaded, the office's let go")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
-  -- switchable, per character: off, the painted stills with the drag frames come back
+  -- switchable, per character: off, the painted stills with the drawn effects come back
   printed = {}
   SlashCmdList.STEALTHUI("afk motion")
   ok(ns.charDB.noirMotion == false and table.concat(printed, " "):find("video", 1, true), "/stealthui afk motion: off for this character")
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
-  ok(L.motion == nil and L.art.texture:find("noir_street_rose", 1, true) and not L.motionA:IsShown() and L.frames[1]:IsShown(),
-    "motion off: the painted street and its drag frames")
+  ok(L.motion == nil and L.art.texture:find("noir_street_rose", 1, true) and not L.motionParts[1].A:IsShown() and L.frames[1]:IsShown()
+    and L.rain[1].tex:IsShown() and L.halo:IsShown() and L.flicker:IsShown(),
+    "motion off: the painted street, its drag frames, the drawn rain and the lamp's halo")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   SlashCmdList.STEALTHUI("afk motion")
   ok(ns.charDB.noirMotion == true, "and back on")
   -- your 3D self: no video
   ns.charDB.noirPainted = false
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
-  ok(L.me:IsShown() and not L.motionA:IsShown() and L.motion == nil, "motion: not over your 3D self")
+  ok(L.me:IsShown() and not L.motionParts[1].A:IsShown() and L.motion == nil and L.flicker:IsShown(), "motion: not over your 3D self")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   ns.charDB.noirPainted, ns.charDB.noirMotion = nil, nil
   IsResting = realResting

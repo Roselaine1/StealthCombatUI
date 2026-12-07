@@ -20,9 +20,15 @@ Usage (Python 3.10+, Pillow, numpy, ffmpeg on PATH):
 
 Region is in 1280x720 pixels whatever the video's size (so it carries over when a clip is
 upscaled): left, top, right, bottom. For a 4K clip, try --cell 1365x1365 --grid 3x3
---atlas 4096 --base 4096x2048. Feather is the soft edge on each
+--atlas 4096 --base 4096x2048; a whole 4K frame fits one to a 4096x2048 atlas at
+--cell 3641x2048 --grid 1x1 --atlas 4096x2048. Feather is the soft edge on each
 side (left, top, right, bottom) as a share of the region; 0 where the region meets the
-picture's own edge. It prints the Lua to paste into Noir.SCENES[...].painted.motion.
+picture's own edge. It prints the part's Lua for Noir.SCENES[...].painted.motion.parts.
+
+A scene can move in several places (her, the fire, the window): build the first part with the
+backdrop, then each other part with --no-base and --loop S,E from the first, so they stay in
+step. Where the whole picture moves (rain everywhere), the part is the whole frame:
+--region 0,0,1280,720 --feather 0,0,0,0.
 
 Veo fills its 16:9 frame from a painting of 1376x768 by scaling it to 720 tall and trimming
 5 pixels off each side, so the backdrop puts those 5 pixels back (copied from the edge) and
@@ -152,7 +158,7 @@ def best_loop(small, step, fade, box):
     n = len(small)
     best = None
     for s in range(fade * step, min(n // 3, fade * step + 40) + 1, step):
-        for e in range(max(s + step * 40, n - 80), n, step):
+        for e in range(n - 40, n, step):  # (the loop keeps nearly the whole clip: her whole drag and exhale)
             d = np.mean([np.abs(small[e - step * (fade - 1 - k)] - small[s - step * (fade - k)]).mean()
                          for k in range(fade)])
             if best is None or d < best[0]:
@@ -167,8 +173,10 @@ def main():
     ap.add_argument("--region", required=True, help="left,top,right,bottom in 1280x720 pixels")
     ap.add_argument("--cell", default="512x512", help="each frame's size in the atlas")
     ap.add_argument("--grid", default="4x4", help="frames across x down in each atlas")
-    ap.add_argument("--atlas", type=int, default=2048)
+    ap.add_argument("--atlas", default="2048", help="each atlas's size: 2048, 4096 or WxH (4096x2048)")
     ap.add_argument("--base", default="2048x1024", help="the backdrop's size")
+    ap.add_argument("--no-base", action="store_true", help="skip the backdrop (another part of a scene)")
+    ap.add_argument("--loop", help="S,E: use these loop frames (from the scene's first part) so parts stay in step")
     ap.add_argument("--step", type=int, default=2, help="keep every Nth video frame (24 fps / 2 = 12)")
     ap.add_argument("--fade", type=int, default=8, help="frames blended across the loop's seam")
     ap.add_argument("--feather", default="0.07,0.07,0.07,0.07")
@@ -178,7 +186,8 @@ def main():
     box = tuple(int(v) for v in a.region.split(","))
     cw, ch = (int(v) for v in a.cell.split("x"))
     cols, rows = (int(v) for v in a.grid.split("x"))
-    if cols * cw > a.atlas or rows * ch > a.atlas:
+    aw, ah = (int(v) for v in (a.atlas.split("x") * 2)[:2])
+    if cols * cw > aw or rows * ch > ah:
         sys.exit("cells don't fit in the atlas")
     feather = tuple(float(v) for v in a.feather.split(","))
     os.makedirs(a.out, exist_ok=True)
@@ -193,7 +202,11 @@ def main():
 
     # the loop, found on small gray frames
     small = list(stream(a.video, (640, 360), gray=True))
-    d, s, e = best_loop(small, a.step, a.fade, tuple(v // 2 for v in box))
+    if a.loop:
+        s, e = (int(v) for v in a.loop.split(","))
+        d = float("nan")
+    else:
+        d, s, e = best_loop(small, a.step, a.fade, tuple(v // 2 for v in box))
     idx = list(range(s, e + 1, a.step))
     need = set(range(s - a.step * a.fade, e + 1, a.step))
     print("%d frames of %dx%d at %g fps; loop: frames %d..%d (%d frames, seam difference %.2f)"
@@ -203,27 +216,28 @@ def main():
     # one pass at full size: a frame in every 8 for the backdrop, her area of the loop's frames
     samples, cells = [], {}
     for i, f in enumerate(stream(a.video, (vw, vh))):
-        if i % 8 == 0:
+        if i % 8 == 0 and not a.no_base:
             samples.append(np.asarray(Image.fromarray(to_canvas(f, pad)).resize((bw, bh), Image.LANCZOS)))
         if i in need:
             cells[i] = np.asarray(Image.fromarray(f[y0:y1, x0:x1]).resize((cw, ch), Image.LANCZOS))
 
     # the backdrop: their median, worked out a band at a time
-    stack = np.stack(samples)
-    del samples
-    still = np.empty(stack.shape[1:], np.uint8)
-    for y in range(0, bh, 128):
-        still[y:y + 128] = np.median(stack[:, y:y + 128], axis=0)
-    del stack
-    base = Image.fromarray(still)
-    write_blp(base, os.path.join(a.out, a.name + "_base.blp"))
-    err = check_blp(os.path.join(a.out, a.name + "_base.blp"), base)
-    print("backdrop %dx%d: read back, mean error %.2f" % (bw, bh, err), file=sys.stderr)
+    if not a.no_base:
+        stack = np.stack(samples)
+        del samples
+        still = np.empty(stack.shape[1:], np.uint8)
+        for y in range(0, bh, 128):
+            still[y:y + 128] = np.median(stack[:, y:y + 128], axis=0)
+        del stack
+        base = Image.fromarray(still)
+        write_blp(base, os.path.join(a.out, a.name + "_base.blp"))
+        err = check_blp(os.path.join(a.out, a.name + "_base.blp"), base)
+        print("backdrop %dx%d: read back, mean error %.2f" % (bw, bh, err), file=sys.stderr)
 
     # the loop's frames, its last `fade` blending into the ones just before S
     out = []
     for j, i in enumerate(idx):
-        f = cells[i].astype(np.float32)
+        f = cells.pop(i).astype(np.float32)  # (each used once: let it go)
         q = j - (len(idx) - a.fade)
         if q >= 0:
             w = (q + 1) / (a.fade + 1)
@@ -235,7 +249,7 @@ def main():
     count = (len(out) + per - 1) // per
     worst = 0.0
     for n in range(count):
-        atlas = Image.new("RGB", (a.atlas, a.atlas))
+        atlas = Image.new("RGB", (aw, ah))
         for c in range(per):
             i = n * per + c
             if i >= len(out):
@@ -250,9 +264,10 @@ def main():
 
     u = lambda x: (x + PAD) / PAINT_W
     v = lambda y: y / PAINT_H
-    print('motion = { name = "%s", frames = %d, fps = %g, count = %d,' % (a.name, len(out), fps / a.step, count))
-    print('          cols = %d, rows = %d, cw = %d, ch = %d, size = %d,' % (cols, rows, cw, ch, a.atlas))
-    print('          region = { %.4f, %.4f, %.4f, %.4f } },' % (u(box[0]), v(box[1]), u(box[2]), v(box[3])))
+    print("loop %d,%d: %d frames at %g fps" % (s, e, len(out), fps / a.step))
+    print('{ file = "%s", count = %d, cols = %d, rows = %d, cw = %d, ch = %d, size = %d,%s'
+          % (a.name, count, cols, rows, cw, ch, aw, (" sizeH = %d," % ah) if ah != aw else ""))
+    print('  region = { %.4f, %.4f, %.4f, %.4f } },' % (u(box[0]), v(box[1]), u(box[2]), v(box[3])))
 
 
 if __name__ == "__main__":

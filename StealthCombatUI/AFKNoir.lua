@@ -50,11 +50,15 @@ Noir.SCENES = {
                     -- (clip) with the line the flames rise from (bed: left, right, down)
                     glass = { { 0.1235, 0.1563, 0.2311, 0.5703 }, { 0.2456, 0.1563, 0.3532, 0.5625 } },
                     hearth = { clip = { 0.8081, 0.4427, 0.9448, 0.7135 }, bed = { 0.835, 0.93, 0.69 } },
-                    -- her video of this painting (see MOTION below), made by tools/noir_motion.py
-                    -- (from the 4K clip: 1365-pixel frames, nine to a 4096 atlas)
-                    motion = { name = "noir_office_motion", frames = 112, fps = 12, count = 13,
-                               cols = 3, rows = 3, cw = 1365, ch = 1365, size = 4096,
-                               region = { 0.3372, 0.0, 0.7713, 0.75 } } },
+                    -- her video of this painting (see MOTION below), from its 4K clip: the
+                    -- window's rain, the fire, and her with her smoke (on top)
+                    motion = { base = "noir_office_motion", frames = 112, fps = 12, parts = {
+                        { file = "noir_office_motion_window", count = 6, cols = 5, rows = 4, cw = 731, ch = 922,
+                          size = 4096, region = { 0.1124, 0.0208, 0.3643, 0.5903 } },
+                        { file = "noir_office_motion_fire", count = 4, cols = 6, rows = 5, cw = 645, ch = 720,
+                          size = 4096, region = { 0.7946, 0.4028, 0.9612, 0.7361 } },
+                        { file = "noir_office_motion", count = 13, cols = 3, rows = 3, cw = 1365, ch = 1365,
+                          size = 4096, region = { 0.3372, 0.0, 0.7713, 0.75 } } } } },
     },
     street = {
         art = "noir_street", aspect = 1376 / 768,
@@ -72,12 +76,12 @@ Noir.SCENES = {
                                { file = "noir_street_rose_lips", tip = { 0.3601, 0.2947 } } },
                     mouth = { 0.3256, 0.3099 },
                     splash = { 0.0, 0.70, 1.0, 0.99 },  -- where the rain splashes on the cobbles
-                    -- her video: a new painting (no chalk outline, a taller lamp), so its own
-                    -- lantern and cobbles
-                    motion = { name = "noir_street_motion", frames = 80, fps = 12, count = 5,
-                               cols = 6, rows = 3, cw = 340, ch = 680, size = 2048,
-                               region = { 0.2054, 0.0, 0.5, 1.0 },
-                               lamp = { 0.3351, 0.1184, 0.20 }, splash = { 0.0, 0.76, 1.0, 0.99 } } },
+                    -- her video, of a new painting (no chalk outline, a taller lamp), from its 4K
+                    -- clip: the rain falls over the whole picture, so the whole frame plays, one
+                    -- frame to each 4096 x 2048 atlas
+                    motion = { base = "noir_street_motion", frames = 84, fps = 12, parts = {
+                        { file = "noir_street_motion", count = 84, cols = 1, rows = 1, cw = 3641, ch = 2048,
+                          size = 4096, sizeH = 2048, region = { 0.0039, 0.0, 0.9961, 1.0 } } } } },
     },
 }
 
@@ -124,72 +128,107 @@ end
 -- === MOTION ===================================================================
 -- Rose's videos of her paintings (Google Veo, image to video), on by default for the painted
 -- scenes ("/stealthui afk motion" turns them off, per character). Each scene's video is cut
--- down by tools/noir_motion.py to: a still backdrop (<name>_base.blp, the whole picture), the
--- area around her that moves as a loop of frames packed into atlases (<name>_1.blp onwards,
--- cols x rows cells of cw x ch pixels each), and a soft-edged mask for that area
--- (<name>_mask.tga). The frames play at fps over region (measured on the painting like
--- everything else), each fading into the next. The weather, fire and lamp are still drawn on
--- top; the cigarette's ember, smoke and her eyes are in the video.
+-- down by tools/noir_motion.py to a still backdrop (<base>_base.blp, the whole picture) and
+-- the parts of it that move (up to three: her, the fire, the window; or the whole frame where
+-- rain falls everywhere). Each part is a loop of frames packed into atlases (<file>_1.blp
+-- onwards, cols x rows cells of cw x ch pixels each) with a soft-edged mask (<file>_mask.tga),
+-- played over its region (measured on the painting like everything else). All parts play the
+-- same frame at fps, each fading into the next. Nothing is drawn on top while the video plays:
+-- its rain, fire, smoke, ember and eyes are all its own.
 
 function Noir.Motion()
     return not (ns.charDB and ns.charDB.noirMotion == false)
 end
 
--- Frame i (from 0) of a motion: which atlas (from 1), and its cell's left, right, top and bottom,
+-- Frame i (from 0) of a moving part: which atlas (from 1), and its cell's left, right, top and bottom,
 -- half a texel in from each edge so the cell beside it never bleeds in.
-function Noir.MotionCell(m, i)
-    local per = m.cols * m.rows
+function Noir.MotionCell(part, i)
+    local per = part.cols * part.rows
     local cell = i % per
-    local col, row = cell % m.cols, math.floor(cell / m.cols)
-    local s = m.size
+    local col, row = cell % part.cols, math.floor(cell / part.cols)
+    local sw, sh = part.size, part.sizeH or part.size -- atlases are size wide, sizeH (or size) tall
     return math.floor(i / per) + 1,
-        (col * m.cw + 0.5) / s, ((col + 1) * m.cw - 0.5) / s,
-        (row * m.ch + 0.5) / s, ((row + 1) * m.ch - 0.5) / s
+        (col * part.cw + 0.5) / sw, ((col + 1) * part.cw - 0.5) / sw,
+        (row * part.ch + 0.5) / sh, ((row + 1) * part.ch - 0.5) / sh
 end
 
-local function SetCell(tex, m, i)
-    local n, l, r, t, b = Noir.MotionCell(m, i)
-    local file = TEX .. m.name .. "_" .. n .. ".blp"
+local function SetCell(tex, part, i)
+    local n, l, r, t, b = Noir.MotionCell(part, i)
+    local file = TEX .. part.file .. "_" .. n .. ".blp"
     if tex.motionFile ~= file then tex:SetTexture(file); tex.motionFile = file end
     tex:SetTexCoord(l, r, t, b)
 end
 
--- Where the video is at this moment: the frame due shows in full (A), the next fades in over it
--- (B). It runs from the clock, so a hitch never slows it down.
+-- Where the video is at this moment, in every part: the frame due shows in full (A), the next
+-- fades in over it (B). It runs from the clock, so a hitch never slows it down.
 function Noir.ApplyMotion(L, now)
     local m = L.motion
     -- a whisker forward, so a whole frame's worth of time lands on that frame
     local pos = ((now - (L.motionStart or now)) * m.fps + 1e-6) % m.frames
     local i = math.floor(pos)
-    SetCell(L.motionA, m, i)
-    SetCell(L.motionB, m, (i + 1) % m.frames)
-    L.motionA:SetAlpha(1)
-    L.motionB:SetAlpha(pos - i)
+    local j = (i + 1) % m.frames
+    for k, part in ipairs(m.parts) do
+        local slot = L.motionParts[k]
+        SetCell(slot.A, part, i)
+        SetCell(slot.B, part, j)
+        slot.A:SetAlpha(1)
+        slot.B:SetAlpha(pos - i)
+    end
 end
 
--- Her video over the area around her (m, measured with Spot on a pw x ph painting), or none
--- (m nil), which also lets its textures go.
+-- Her video's moving parts (m, measured with Spot on a pw x ph painting), or none (m nil),
+-- which also lets their textures go.
 function Noir.ShowMotion(L, m, Spot, pw, ph)
     L.motion = m
-    if not L.motionA then
-        if not m then return end
-        L.motionA = L:CreateTexture(nil, "BACKGROUND", nil, 2)
-        L.motionB = L:CreateTexture(nil, "BACKGROUND", nil, 3)
-        -- soft edges: a mask over both (an old client without masks gets hard ones)
-        local mask = L.CreateMaskTexture and L:CreateMaskTexture()
-        if mask then
-            mask:SetAllPoints(L.motionA)
-            L.motionA:AddMaskTexture(mask)
-            L.motionB:AddMaskTexture(mask)
-            L.motionMask = mask
+    local parts = m and m.parts or {}
+    if #parts > 3 then error("a noir video has at most three moving parts") end
+    L.motionParts = L.motionParts or {}
+    L.motionPreload = L.motionPreload or {}
+    for k = 1, math.max(#parts, #L.motionParts) do
+        local part, slot = parts[k], L.motionParts[k]
+        if part and not slot then
+            -- two layers per part, each part above the one before, all above the backdrop
+            slot = { A = L:CreateTexture(nil, "BACKGROUND", nil, 2 * k),
+                     B = L:CreateTexture(nil, "BACKGROUND", nil, 2 * k + 1) }
+            -- soft edges: a mask over both (an old client without masks gets hard ones)
+            local mask = L.CreateMaskTexture and L:CreateMaskTexture()
+            if mask then
+                mask:SetAllPoints(slot.A)
+                slot.A:AddMaskTexture(mask)
+                slot.B:AddMaskTexture(mask)
+                slot.mask = mask
+            end
+            L.motionParts[k] = slot
         end
-        L.motionPreload = {}
+        if slot then
+            for _, tex in ipairs({ slot.A, slot.B }) do
+                tex.motionFile = nil
+                if part then
+                    local r = part.region
+                    local left, top = Spot(r[1], r[2])
+                    tex:ClearAllPoints()
+                    tex:SetPoint("TOPLEFT", L, "CENTER", left, top)
+                    tex:SetSize((r[3] - r[1]) * pw, (r[4] - r[2]) * ph)
+                    tex:Show()
+                else
+                    tex:SetTexture(nil)
+                    tex:Hide()
+                end
+            end
+            if part and slot.mask then
+                slot.mask:SetTexture(TEX .. part.file .. "_mask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            end
+        end
     end
-    local count = m and m.count or 0
-    -- every atlas set on a speck of a texture up front, so each is loaded before it's needed
-    for k = 1, math.max(count, #L.motionPreload) do
+    -- every atlas of every part set on a speck of a texture up front, so each is loaded before
+    -- it's needed
+    local files = {}
+    for _, part in ipairs(parts) do
+        for n = 1, part.count do files[#files + 1] = TEX .. part.file .. "_" .. n .. ".blp" end
+    end
+    for k = 1, math.max(#files, #L.motionPreload) do
         local p = L.motionPreload[k]
-        if not p and k <= count then
+        if not p and files[k] then
             p = L:CreateTexture(nil, "BACKGROUND", nil, 0)
             p:SetPoint("BOTTOMLEFT", L, "BOTTOMLEFT", 0, 0)
             p:SetSize(1, 1)
@@ -197,28 +236,11 @@ function Noir.ShowMotion(L, m, Spot, pw, ph)
             L.motionPreload[k] = p
         end
         if p then
-            p:SetTexture(k <= count and (TEX .. m.name .. "_" .. k .. ".blp") or nil)
-            p:SetShown(k <= count)
-        end
-    end
-    for _, tex in ipairs({ L.motionA, L.motionB }) do
-        tex.motionFile = nil
-        if m then
-            local r = m.region
-            local left, top = Spot(r[1], r[2])
-            tex:ClearAllPoints()
-            tex:SetPoint("TOPLEFT", L, "CENTER", left, top)
-            tex:SetSize((r[3] - r[1]) * pw, (r[4] - r[2]) * ph)
-            tex:Show()
-        else
-            tex:SetTexture(nil)
-            tex:Hide()
+            p:SetTexture(files[k])
+            p:SetShown(files[k] ~= nil)
         end
     end
     if not m then return end
-    if L.motionMask then
-        L.motionMask:SetTexture(TEX .. m.name .. "_mask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    end
     L.motionStart = GetTime()
     Noir.ApplyMotion(L, L.motionStart)
 end
@@ -486,6 +508,7 @@ function Noir.Show(L, which)
     if L.painted then return Noir.ShowPainted(L, which) end
     Noir.ShowMotion(L, nil)
     L.ember:Show()
+    L.flicker:Show()
     for _, e in ipairs(L.eyes) do e:Hide() end
     for _, f in ipairs(L.frames) do f:Hide() end
     for _, pane in ipairs(L.panes) do pane:Hide() end
@@ -560,15 +583,16 @@ end
 -- weather, fire, lamp). Her 3D model stays hidden.
 function Noir.ShowPainted(L, which)
     local S, P = Noir.SCENES[which], L.painted
-    -- her video, if there is one: its own backdrop, and its own lamp and cobbles where it differs
+    -- her video, if there is one: its own backdrop, and nothing drawn on top of it (its rain,
+    -- fire, lamp, smoke and eyes are its own)
     local M = Noir.Motion() and P.motion or nil
-    local function Pick(key)
-        if M and M[key] ~= nil then return M[key] end
+    local function Drawn(key)
+        if M then return nil end
         return P[key]
     end
     local w, h = L:GetWidth(), L:GetHeight()
     local pw, ph = Noir.Fit(which, w, h)
-    L.art:SetTexture(TEX .. (M and (M.name .. "_base.blp") or P.art))
+    L.art:SetTexture(TEX .. (M and (M.base .. "_base.blp") or P.art))
     L.art:ClearAllPoints()
     L.art:SetPoint("CENTER", L, "CENTER", 0, 0)
     L.art:SetSize(pw, ph)
@@ -583,10 +607,11 @@ function Noir.ShowPainted(L, which)
         tex:ClearAllPoints(); tex:SetPoint("CENTER", L, "CENTER", x, y)
         tex:SetSize(spot[3] * ph, spot[3] * ph)
     end
-    At(L.firelight, Pick("fire"))
-    At(L.halo, Pick("lamp"))
-    for _, d in ipairs(L.rain) do d.tex:SetShown(S.rain and true or false) end
-    for _, f in ipairs(L.fog) do f.tex:SetShown(S.fog and true or false) end
+    At(L.firelight, Drawn("fire"))
+    At(L.halo, Drawn("lamp"))
+    for _, d in ipairs(L.rain) do d.tex:SetShown(S.rain and not M or false) end
+    for _, f in ipairs(L.fog) do f.tex:SetShown(S.fog and not M or false) end
+    L.flicker:SetShown(not M)
     local ex, ey = Spot(P.ember[1], P.ember[2])
     L.handAt = { ex, ey }
     L.mouthAt = L.handAt
@@ -636,7 +661,7 @@ function Noir.ShowPainted(L, which)
         frame:SetPoint("TOPLEFT", L, "CENTER", left, top)
         frame:SetSize((r[3] - r[1]) * pw, (r[4] - r[2]) * ph)
     end
-    local glass, hearth, splash = Pick("glass"), Pick("hearth"), Pick("splash")
+    local glass, hearth, splash = Drawn("glass"), Drawn("hearth"), Drawn("splash")
     for i, pane in ipairs(L.panes) do
         local r = glass and glass[i]
         pane:SetShown(r ~= nil)
@@ -806,7 +831,10 @@ function Noir.Step(L, dt, now)
         if L.breath then pcall(ns.FX.Step, L.breath, dt) end
     end
     -- the fire flickers, the lamp breathes, her painted eyes glow
-    if L.firelight:IsShown() then L.firelight:SetAlpha(0.08 + 0.1 * math.random()) end
+    -- (the random flickers change about 20 times a second, however fast the screen)
+    local flick = now >= (L.nextFlick or 0)
+    if flick then L.nextFlick = now + 0.05 end
+    if flick and L.firelight:IsShown() then L.firelight:SetAlpha(0.08 + 0.1 * math.random()) end
     if L.halo:IsShown() then L.halo:SetAlpha(0.1 + 0.04 * math.sin(now * 1.3)) end
     if L.painted then
         local glow = (0.22 + 0.12 * math.sin(now * 0.9)) * (L.eyesOpen or 1)
@@ -814,7 +842,7 @@ function Noir.Step(L, dt, now)
     end
     -- rain falls, fog drifts
     local w, h = L:GetWidth() or 1920, L:GetHeight() or 1080
-    if S.rain then
+    if S.rain and not L.motion then
         for _, d in ipairs(L.rain) do
             d.y = d.y - dt * d.v * 0.9
             d.x = d.x - dt * d.v * 0.12
@@ -879,7 +907,7 @@ function Noir.Step(L, dt, now)
         end
         if L.splashAcc > 1 then L.splashAcc = 1 end
     end
-    if S.fog then
+    if S.fog and not L.motion then
         for _, f in ipairs(L.fog) do
             f.x = f.x + f.speed * dt
             if f.x > w * 0.6 then f.x = -w * 0.6 end
@@ -888,5 +916,5 @@ function Noir.Step(L, dt, now)
         end
     end
     -- an old film's flicker
-    L.flicker:SetAlpha(0.02 + 0.04 * math.random())
+    if flick then L.flicker:SetAlpha(0.02 + 0.04 * math.random()) end
 end

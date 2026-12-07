@@ -65,9 +65,18 @@ new painting (no chalk outline, a taller lamp).
   rain, splashes, window rain, fire and lamp halo are still drawn.
 - On by default for the painted scenes, per character: `/stealthui afk motion` falls back to the
   still paintings with their drag frames (also the fallback if the BLPs don't load).
-- Rose plays on a 4K TV. The office is built from a 4K upscale of its clip (Google Flow): frames
-  of 1365 pixels, nine to a 4096x4096 atlas, 13 atlases (about 145 MB, the same in video memory
-  while the screen shows), with a 4096x2048 backdrop; shown about 1.2x at 4K. The street is still
-  the 720p clip (2048 atlases, about 3.3x at 4K) until its 4K version comes. Every rebuild stays
-  in git history, so settle a clip at 720p before committing its 4K textures.
+- Rose plays on a 4K TV and wants the video itself wherever it can be, with none of the
+  drawn effects (rain, splashes, fog, flames, sparks, firelight, halo, ember, smoke, eyes, film
+  flicker) while it plays. She picked "every moving part, 4K": each scene is a backdrop plus
+  up to three moving parts, played in step from one clock, each with its own atlases and mask.
+  - Office (4K clip, loop 16..238, 112 frames): the window's rain (731x922 cells, 6 atlases),
+    the fire (645x720, 4 atlases) and her with her smoke (1365x1365, 13 atlases), about 260 MB.
+  - Street (4K clip, loop 16..182, 84 frames): its rain falls everywhere, so the whole frame,
+    one frame to each 4096x2048 atlas (3641x2048, 0.95x of 4K), about 450 MB.
+  - Every atlas is set on a speck of a texture when the scene shows (that much video memory
+    while the AFK screen is up, one scene at a time) and let go when it closes.
+  - Every rebuild stays in git history, so settle a clip before committing its 4K textures.
+- The noir scene steps on every frame the game draws (the AFK driver's 30-a-second limit gave a
+  60 Hz screen about 20 uneven updates); the stills' random flickers stay at about 20 a second.
+- The video's sound is never played (textures only).
 - Veo didn't add separate blinks; her eyes close while she draws on the cigarette, once a loop.
