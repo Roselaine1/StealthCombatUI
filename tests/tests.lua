@@ -1825,6 +1825,14 @@ do
     if me.anim == 61 then dragged = true elseif dragged and me.anim == 0 then back = true end
   end
   ok(dragged and back, "noir street: now and then she takes a drag on the cigarette")
+  -- a cigarette you can see: a small white stick in her fingers, the ember at its tip
+  ok(L.cig and L.cig:IsShown() and L.cig.w and L.cig.w > L.cig.h * 4, "noir: a cigarette in her fingers, long and thin")
+  local function At(t) local a = t.anchors[#t.anchors]; return a[4], a[5] end
+  local cx, cy = At(L.cig)
+  local held = L.dragging and L.mouthAt or L.handAt
+  ok(math.abs(cx - held[1]) < 0.01 and math.abs(cy - held[2]) < 0.01, "noir: at her hand (at her mouth mid-drag)")
+  local ex = At(L.ember)
+  ok(ex > cx, "noir: the ember at the cigarette's tip, not in her palm")
   ok(L.halo:IsShown() and not L.firelight:IsShown(), "noir street: the lamp's halo breathes, no firelight")
   ok(L.title.text:find("Waiting in the rain", 1, true), "noir street: \"Waiting in the rain\"")
   for _ = 1, 40 do tick(0.05) end
@@ -1834,7 +1842,8 @@ do
   -- a client without the projection: worked out from the camera, mirrored the same way
   noirNoProjection = true
   SlashCmdList.STEALTHUI("afk test office")
-  ok(Me().pos[2] < 0, "noir: without the game's projection, right of centre is still -y")
+  local u = ns.AFKNoir.SCENES.office.me.feet[1]
+  ok((Me().pos[2] < 0) == (u > 0.5), "noir: without the game's projection, right of centre is still -y")
   SlashCmdList.STEALTHUI("afk test")
   noirNoProjection = nil
   -- previews of each scene

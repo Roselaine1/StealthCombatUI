@@ -29,9 +29,9 @@ Noir.CAMERA = { distance = 12, z = 1.5, fov = 0.8 }
 Noir.SCENES = {
     office = {
         art = "noir_office", aspect = 1376 / 768,
-        me = { feet = { 0.607, 0.885 }, height = 0.60, yaw = math.pi + 0.25, anim = SIT_CHAIR },
+        me = { feet = { 0.478, 0.811 }, height = 0.80, yaw = math.pi + 0.25, anim = SIT_CHAIR },
         light = { dir = { 0.5, 0.6, -0.6 }, ambient = 0.42, diffuse = 0.9 },
-        ember = { 0.0, 0.32 },              -- her hands, clasped in her lap
+        ember = { 0.367, 0.078 },           -- her hands, clasped over her knees
         fire = { 0.865, 0.63, 0.16 },       -- the fireplace's opening: across, down, size
     },
     street = {
@@ -214,8 +214,10 @@ function Noir.Build(screen)
             local f = Glow(top, "ARTWORK", 1100, 260, 0.55, 0.55, 0.6, 0.08, "BLEND")
             L.fog[i] = { tex = f, x = (i - 2) * 500, speed = 6 + i * 4 }
         end
-        -- the cigarette: an ember, and smoke rising from it
-        L.ember = Glow(top, "OVERLAY", 16, 16, 1, 0.45, 0.1, 0.7)
+        -- the cigarette: a thin white stick in her fingers, an ember at its tip, smoke rising
+        L.cig = top:CreateTexture(nil, "OVERLAY")
+        L.cig:SetTexture(WHITE); L.cig:SetVertexColor(0.93, 0.92, 0.88)
+        L.ember = Glow(top, "OVERLAY", 18, 18, 1, 0.45, 0.1, 0.8)
         local smoke = CreateFrame("Frame", nil, top)
         smoke:SetSize(60, 60)
         smoke.live, smoke.pool, smoke.W, smoke.acc, smoke.max = {}, {}, 40, 0, 50
@@ -329,11 +331,23 @@ function Noir.Show(L, which)
     local tall = S.me.height * ph
     L.handAt = { fx + S.ember[1] * tall, fy + S.ember[2] * tall }
     L.mouthAt = S.mouth and { fx + S.mouth[1] * tall, fy + S.mouth[2] * tall } or L.handAt
-    L.ember:ClearAllPoints()
-    L.ember:SetPoint("CENTER", L, "CENTER", L.handAt[1], L.handAt[2])
+    L.cigLen = math.max(10, 0.017 * ph)
+    L.cig:SetSize(L.cigLen, math.max(2, 0.0028 * ph))
+    Noir.HoldCigarette(L, L.handAt)
     L.smoke:ClearAllPoints(); L.smoke:SetPoint("CENTER", L.ember, "CENTER", 0, 0)
     L.drag, L.nextDrag, L.dragging = 0, GetTime() + 4, false
     L:Show()
+end
+
+-- The cigarette at a point (her hand, or her mouth for a drag), tilted up, the ember at its tip.
+local TILT = 0.35
+function Noir.HoldCigarette(L, at)
+    L.cig:ClearAllPoints()
+    L.cig:SetPoint("CENTER", L, "CENTER", at[1], at[2])
+    if L.cig.SetRotation then L.cig:SetRotation(TILT) end
+    local half = (L.cigLen or 12) / 2
+    L.ember:ClearAllPoints()
+    L.ember:SetPoint("CENTER", L, "CENTER", at[1] + half * math.cos(TILT), at[2] + half * math.sin(TILT))
 end
 
 -- The words go in a bottom corner: "left" or "right", whichever your chat isn't in.
@@ -375,7 +389,7 @@ function Noir.Step(L, dt, now)
         if S.me.drags and not L.posing then
             Try(L.me, "SetAnimation", DRAG)
             L.dragging = true
-            L.ember:ClearAllPoints(); L.ember:SetPoint("CENTER", L, "CENTER", L.mouthAt[1], L.mouthAt[2])
+            Noir.HoldCigarette(L, L.mouthAt)
         end
     end
     local drawing = (L.drag or 0) > 0
@@ -383,18 +397,18 @@ function Noir.Step(L, dt, now)
     if L.dragging and not drawing then
         L.dragging = false
         Try(L.me, "SetAnimation", S.me.anim)
-        L.ember:ClearAllPoints(); L.ember:SetPoint("CENTER", L, "CENTER", L.handAt[1], L.handAt[2])
+        Noir.HoldCigarette(L, L.handAt)
     end
-    L.ember:SetAlpha(drawing and 1 or (0.5 + 0.15 * math.sin(now * 3)))
-    L.ember:SetSize(drawing and 20 or 15, drawing and 20 or 15)
+    L.ember:SetAlpha(drawing and 1 or (0.6 + 0.15 * math.sin(now * 3)))
+    L.ember:SetSize(drawing and 26 or 18, drawing and 26 or 18)
     local fx = L.smoke
     if ns.FX and fx then
         fx.acc = fx.acc + dt * (drawing and 9 or 3.5)
         while fx.acc >= 1 do
             fx.acc = fx.acc - 1
-            pcall(ns.FX.Emit, fx, { tex = "wisp", blend = "BLEND", col = { 0.72, 0.72, 0.74 },
-                a = drawing and 0.45 or 0.3, x = 0, y = 4, vx = ns.FX.rand(-6, 8), vy = ns.FX.rand(22, 34),
-                wobble = math.random() * 6, life = ns.FX.rand(2.6, 3.6), s0 = 8, s1 = drawing and 64 or 44,
+            pcall(ns.FX.Emit, fx, { tex = "wisp", blend = "BLEND", col = { 0.88, 0.88, 0.9 },
+                a = drawing and 0.65 or 0.45, x = 0, y = 4, vx = ns.FX.rand(-6, 8), vy = ns.FX.rand(24, 38),
+                wobble = math.random() * 6, life = ns.FX.rand(3.0, 4.2), s0 = 9, s1 = drawing and 80 or 56,
                 vrot = ns.FX.rand(-0.6, 0.6), fadeIn = 0.15 })
         end
         pcall(ns.FX.Step, fx, dt)
