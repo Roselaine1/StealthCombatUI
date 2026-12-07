@@ -4,7 +4,7 @@
 -- your name, how long you've been away, a line in your class's voice, and the things your
 -- class keeps track of (a rogue's pickpocket haul and lockboxes, a warlock's soul shards, a
 -- hunter's pet and ammo, a mage's runes...).
--- Move, or click the screen, and you're back. A fight ends it at once.
+-- Move, or click the screen, and you're back. A fight ends it at once. Chat stays usable on top.
 --
 -- Music: your class's track plays while the screen is up, in place of the zone music, and stops
 -- when you're back. Included for every class but warlock (afk_rogue.ogg, afk_mage.ogg...). Your own
@@ -384,6 +384,38 @@ local function StopMusicHere()
     if ns.ResumeStealthMusic then ns.ResumeStealthMusic() end -- still stealthed? its music comes back
 end
 
+-- === CHAT =====================================================================
+-- The interface fades while you're away, but chat stays usable: the chat windows and their
+-- typing boxes are lifted onto the screen (above it) and put back where they were after.
+
+local lifted = {}
+
+local function Lift(f, toScreen)
+    if not (f and f.GetFrameStrata and not lifted[f]) then return end
+    local parent = f.GetParent and f:GetParent()
+    lifted[f] = { parent = parent, strata = f:GetFrameStrata() }
+    if toScreen and parent == UIParent then f:SetParent(screen) end
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+end
+
+local function LiftChat()
+    Lift(_G.GeneralDockManager, true)
+    for i = 1, NUM_CHAT_WINDOWS or 10 do
+        Lift(_G["ChatFrame" .. i], true)
+        Lift(_G["ChatFrame" .. i .. "EditBox"], true)
+    end
+end
+
+local function PutChatBack()
+    for f, was in pairs(lifted) do
+        pcall(function()
+            if was.parent and f:GetParent() ~= was.parent then f:SetParent(was.parent) end
+            if was.strata then f:SetFrameStrata(was.strata) end
+        end)
+    end
+    wipe(lifted)
+end
+
 local function Enter()
     local db = ns.db.afkScreen
     if not db.enabled or InCombatLockdown() or (screen and screen:IsShown()) then return end
@@ -407,6 +439,7 @@ local function Enter()
     uiAlpha = UIParent:GetAlpha()
     UIParent:SetAlpha(0)
     screen:Show()
+    pcall(LiftChat)
     if db.spin and not noirOn and MoveViewLeftStart then MoveViewLeftStart(db.spinSpeed or 0.035); spinning = true end
     StartMusic()
 end
@@ -414,6 +447,7 @@ end
 local function Leave()
     if not (screen and screen:IsShown()) then return end
     screen:Hide()
+    PutChatBack()
     if screen.noir then ns.AFKNoir.Hide(screen.noir) end
     noirOn, forcedScene = false, nil
     UIParent:SetAlpha(uiAlpha or 1)

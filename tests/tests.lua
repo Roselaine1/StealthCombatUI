@@ -1737,6 +1737,8 @@ do
   CreateFrame = function(kind, name, parent, template)
     local f = realCreate(kind, name, parent, template)
     if kind == "ModelScene" then
+      f.SetLightType = function(self, t) self.lightType = t end
+      f.SetCameraPosition = function(self, x, y, z) self.cam = { x, y, z } end
       f.CreateActor = function()
         local a = setmetatable({ shown = true, loaded = true }, ActorMT)
         a.SetModelByUnit = function(self, u) self.unit, self.file = u, nil end
@@ -1749,6 +1751,11 @@ do
         a.SetShown = function(self, v) self.shown = v and true or false end
         a.IsShown = function(self) return self.shown end
         a.IsLoaded = function(self) return self.loaded end
+        a.SetScale = function(self, v) self.scale = v end
+        a.GetActiveBoundingBox = function(self)
+          if self.file == 198303 then return { x = 0, y = 0, z = 0 }, { x = 1, y = 1, z = 2 } end -- the lamppost: 2 yards as made
+          return { x = 0, y = 0, z = 0 }, { x = 1, y = 1, z = 1 }
+        end
         table.insert(actors, a)
         return a
       end
@@ -1766,6 +1773,15 @@ do
   local L = s.noir
   ok(s:IsShown() and L and L:IsShown(), "noir: a rogue away at an inn gets the noir screen")
   ok(not s.stage:IsShown() and cameraSpin == nil, "noir: the classic stage is hidden and the camera stays still")
+  ok(L.scene.lightType == 0, "noir: a directional light (type 0), so she isn't a black silhouette")
+  local view = ns.AFKNoir.SCENES.office.view
+  local tanV = math.tan(view.fov / 2) / (140 / 100)
+  local back = view.center[1] - (view.height / 2) / tanV
+  ok(L.scene.cam and math.abs(L.scene.cam[1] - back) < 0.01 and L.scene.cam[3] == view.center[3],
+    "noir office: the camera stands back far enough for the whole scene: " .. tostring(L.scene.cam and L.scene.cam[1]))
+  local px, py = ns.AFKNoir.Project("office", { view.center[1] + 3, view.center[2], view.center[3] }, 140, 100)
+  local rx = ns.AFKNoir.Project("office", { view.center[1] + 3, view.center[2] - 1, view.center[3] }, 140, 100)
+  ok(math.abs(px) < 0.001 and math.abs(py) < 0.001 and rx > 0, "noir: points in the scene land where the camera sees them (+y is left)")
   local me = Me()
   ok(me and me.anim == 103, "noir office: she sits in a chair")
   ok(Shown(198175) and Shown(198114), "noir office: at a desk, in a chair")
@@ -1780,6 +1796,8 @@ do
   local inSet = false
   for _, line in ipairs(ns.AFKNoir.LINES.office) do if L.quote.text and L.quote.text:find(line, 1, true) then inSet = true end end
   ok(inSet, "noir office: a line from the office set: " .. tostring(L.quote.text))
+  for _ = 1, 3 do tick(0.05) end
+  ok(Shown(198175).scale and math.abs(Shown(198175).scale - 0.9) < 0.001, "noir office: the desk sized from its own model, to 0.9 yards")
   runTimers()
   ok(Shown(198067) and not Shown(1934825), "noir office: no Kul Tiras fireplace in this game, a brazier in its place")
   for _ = 1, 40 do tick(0.05) end
@@ -1787,6 +1805,8 @@ do
   -- leaving the rested area while away
   rested = false; fire("PLAYER_UPDATE_RESTING")
   ok(Shown(198303), "noir: out of the rested area, the street and its lamppost")
+  for _ = 1, 3 do tick(0.05) end
+  ok(math.abs((Shown(198303).scale or 0) - 1.8) < 0.001, "noir street: the lamppost sized to 3.6 yards from its own 2")
   me = Me()
   ok(me and me.anim == 0 and me.roll and me.roll ~= 0, "noir street: standing, leaning on the pole")
   ok(not Shown(198175) and not Shown(198114) and not Shown(198067), "noir street: no office furniture left behind")
@@ -1815,6 +1835,25 @@ do
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   db.afkScreen.noir = true
   CreateFrame, IsResting = realCreate, realResting
+end
+-- chat stays usable over the AFK screen
+do
+  local cf = ChatFrame1
+  local eb = CreateFrame("EditBox", "ChatFrame1EditBox", cf)
+  for _, f in ipairs({ cf, eb }) do
+    f.GetParent = function(self) return self.parent end
+    f.SetParent = function(self, p) self.parent = p end
+    f.GetFrameStrata = function(self) return self.strata end
+    f.SetFrameStrata = function(self, v) self.strata = v end
+  end
+  cf.parent, cf.strata, eb.strata = UIParent, "LOW", "DIALOG"
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  local s = SCUI_AFKScreen
+  ok(s:IsShown() and cf:GetParent() == s and cf.strata == "FULLSCREEN_DIALOG", "AFK: the chat window sits on the screen, above it")
+  ok(eb:GetParent() == cf and eb.strata == "FULLSCREEN_DIALOG", "AFK: its typing box comes with it, above the screen")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(cf:GetParent() == UIParent and cf.strata == "LOW" and eb.strata == "DIALOG", "back: chat where it was")
+  ChatFrame1EditBox = nil
 end
 -- rare alerts
 do

@@ -10,7 +10,11 @@
 -- Used by AFK.lua when you play a rogue and "Noir scenes" is on. Without a ModelScene (an old
 -- client) it gives up and the classic rogue screen shows.
 -- To line the pieces up, edit SCENES below: positions are in yards, x away from the camera,
--- y to the left, z up; yaw in radians, where pi faces the camera.
+-- y to the left, z up; yaw in radians, where pi faces the camera. The camera stands back far
+-- enough that view.height yards fit on screen around view.center. Props with a height are
+-- sized from their own model to that many yards, whatever scale the model was made at. The
+-- ember, the firelight and the lamp's glow are points in the scene too, drawn where the
+-- camera sees them.
 
 local _, ns = ...
 local Noir = {}
@@ -25,31 +29,32 @@ local SIT_CHAIR, STAND = 103, 0
 
 Noir.SCENES = {
     office = {
-        camera = { pos = { -4.2, 0, 1.45 }, yaw = 0, pitch = 0.12, fov = 0.85 },
-        light = { dir = { 0.4, -0.9, -0.5 }, ambient = 0.30, diffuse = 0.95 },
+        view = { center = { 0, -0.15, 1.05 }, height = 2.8, fov = 0.8 },
+        light = { dir = { 0.55, -0.45, -0.7 }, ambient = 0.45, diffuse = 0.9 },
         me = { pos = { 0.35, 0, 0 }, yaw = math.pi, anim = SIT_CHAIR },
         props = {
-            { file = CHAIR, pos = { 0.45, 0, 0 }, yaw = math.pi },
-            { file = DESK, pos = { -0.55, 0, 0 }, yaw = math.pi / 2 },
-            { file = LANTERN, pos = { -0.6, 0.55, 0.92 }, scale = 0.6 },
-            { file = BOOK, pos = { -0.6, -0.35, 0.92 }, yaw = 0.4 },
-            { file = MUG, pos = { -0.65, -0.65, 0.92 } },
+            { file = CHAIR, pos = { 0.5, 0, 0 }, yaw = math.pi, height = 1.2 },
+            { file = DESK, pos = { -0.45, 0, 0 }, yaw = math.pi / 2, height = 0.9 },
+            { file = LANTERN, pos = { -0.5, 0.55, 0.9 }, height = 0.4 },
+            { file = BOOK, pos = { -0.5, -0.35, 0.9 }, yaw = 0.4, height = 0.08 },
+            { file = MUG, pos = { -0.55, -0.6, 0.9 }, height = 0.15 },
             -- Kul Tiras's fireplace, if this game has it; the Stormwind brazier if not
-            { file = FIREPLACE, fallback = BRAZIER, pos = { 1.6, 2.1, 0 }, yaw = -math.pi / 2, colour = true },
+            { file = FIREPLACE, fallback = BRAZIER, pos = { 1.4, 1.9, 0 }, yaw = -math.pi / 2,
+              height = 1.8, fallbackHeight = 1.2, colour = true },
         },
-        ember = { 70, -95 },        -- the cigarette, in screen pixels from the centre
-        fire = { -330, -40 },       -- where the firelight comes from
+        ember = { -0.3, -0.35, 0.95 }, -- the cigarette: her hand, resting on the desk
+        fire = { 1.4, 1.9, 0.6 },      -- where the firelight comes from
         blinds = true,
     },
     street = {
-        camera = { pos = { -4.6, 0, 1.3 }, yaw = 0, pitch = 0.05, fov = 0.8 },
-        light = { dir = { 0.2, 0.3, -1 }, ambient = 0.22, diffuse = 1.0 },
+        view = { center = { 0, -0.35, 1.9 }, height = 4.4, fov = 0.8 },
+        light = { dir = { 0.6, 0.5, -0.65 }, ambient = 0.4, diffuse = 0.85 },
         me = { pos = { 0, 0, 0 }, yaw = math.pi - 0.35, roll = -0.1, anim = STAND },
         props = {
-            { file = LAMPPOST, pos = { 0.25, -0.5, 0 }, yaw = math.pi },
+            { file = LAMPPOST, pos = { 0.25, -0.55, 0 }, yaw = math.pi, height = 3.6 },
         },
-        ember = { 45, -40 },
-        lamp = { 150, 260 },        -- the lamp's head, where its cone of light starts
+        ember = { -0.1, -0.3, 0.95 },  -- her hand at her side
+        lamp = { 0.25, -0.55, 3.4 },   -- the lamp's head
         rain = true, fog = true,
     },
 }
@@ -85,6 +90,40 @@ end
 local function Try(obj, method, ...)
     local fn = obj and obj[method]
     if fn then return pcall(fn, obj, ...) end
+end
+
+-- The camera for a scene on a w x h layer: where it stands, and the tangents of half its
+-- horizontal and vertical field of view. The game's field of view is the horizontal one.
+local function Camera(which, w, h)
+    local v = Noir.SCENES[which].view
+    local aspect = (w and h and h > 0) and w / h or 16 / 9
+    local tanH = math.tan(v.fov / 2)
+    local tanV = tanH / aspect
+    local back = (v.height / 2) / tanV
+    return { v.center[1] - back, v.center[2], v.center[3] }, tanH, tanV
+end
+
+-- Where a point of the scene shows on the layer, in pixels from its centre (nil if behind the camera).
+function Noir.Project(which, p, w, h)
+    local cam, tanH, tanV = Camera(which, w, h)
+    local dx = p[1] - cam[1]
+    if dx < 0.01 then return nil end
+    return -((p[2] - cam[2]) / dx) / tanH * (w / 2), ((p[3] - cam[3]) / dx) / tanV * (h / 2)
+end
+
+-- How tall a loaded model is as made, in yards (its bounding box), or nil.
+local function ModelHeight(a)
+    if not a.GetActiveBoundingBox then return nil end
+    local ok, b, t, c, _, _, f = pcall(a.GetActiveBoundingBox, a)
+    if not ok then return nil end
+    if type(b) == "number" and type(f) == "number" then return f - c end -- six numbers: min x, y, z, max x, y, z
+    local function Z(v)
+        if type(v) ~= "table" then return nil end
+        if v.z then return v.z end
+        if v.GetXYZ then return select(3, v:GetXYZ()) end
+    end
+    local bz, tz = Z(b), Z(t)
+    if bz and tz then return tz - bz end
 end
 
 -- === BUILDING =================================================================
@@ -135,7 +174,7 @@ function Noir.Build(screen)
         local probe = scene.CreateActor and scene:CreateActor()
         if not probe then error("this client can't put actors in a scene") end
         probe:Hide()
-        L.scene, L.sets = scene, {}
+        L.scene, L.sets, L.sizing = scene, {}, {}
 
         -- everything 2D sits on a frame above the scene
         local top = CreateFrame("Frame", nil, L)
@@ -145,12 +184,12 @@ function Noir.Build(screen)
 
         -- light through the blinds: diagonal stripes across the right of the room
         L.blinds = {}
-        for i = 1, 9 do
+        for i = 1, 7 do
             local s = top:CreateTexture(nil, "BACKGROUND")
             s:SetTexture(WHITE); s:SetBlendMode("ADD")
-            s:SetVertexColor(0.85, 0.85, 0.9); s:SetAlpha(0.045)
-            s:SetSize(1800, 20)
-            s:SetPoint("CENTER", L, "CENTER", 260 + i * 18, 220 - i * 46)
+            s:SetVertexColor(0.85, 0.85, 0.9); s:SetAlpha(0.028)
+            s:SetSize(1400, 16)
+            s:SetPoint("CENTER", L, "CENTER", 380 + i * 16, 260 - i * 40)
             if s.SetRotation then s:SetRotation(-0.42) end
             L.blinds[i] = s
         end
@@ -230,6 +269,11 @@ local function Place(actor, spec)
     Try(actor, "SetScale", spec.scale or 1)
 end
 
+-- Once a prop's model has loaded, size it to the yards its spec asks for.
+local function SizeWhenLoaded(L, actor, height)
+    if height then L.sizing[#L.sizing + 1] = { actor = actor, height = height } end
+end
+
 local function BuildSet(L, which)
     local S = Noir.SCENES[which]
     local set = { props = {} }
@@ -241,6 +285,7 @@ local function BuildSet(L, which)
         a:SetModelByFileID(spec.file)
         Place(a, spec)
         if not spec.colour then Try(a, "SetDesaturation", 1) end
+        SizeWhenLoaded(L, a, spec.height)
         set.props[i] = { actor = a, spec = spec }
     end
     L.sets[which] = set
@@ -264,29 +309,34 @@ function Noir.Show(L, which)
     Try(set.me, "SetAnimation", S.me.anim)
     Try(set.me, "SetDesaturation", 1)
 
-    local scene, c, l = L.scene, S.camera, S.light
-    Try(scene, "SetCameraPosition", c.pos[1], c.pos[2], c.pos[3])
-    Try(scene, "SetCameraOrientationByYawPitchRoll", c.yaw, c.pitch, 0)
-    Try(scene, "SetCameraFieldOfView", c.fov)
+    local scene, l = L.scene, S.light
+    local w, h = L:GetWidth(), L:GetHeight()
+    local cam = Camera(which, w, h)
+    Try(scene, "SetCameraPosition", cam[1], cam[2], cam[3])
+    Try(scene, "SetCameraOrientationByYawPitchRoll", 0, 0, 0)
+    Try(scene, "SetCameraFieldOfView", S.view.fov)
     Try(scene, "SetCameraNearClip", 0.05)
-    Try(scene, "SetCameraFarClip", 100)
+    Try(scene, "SetCameraFarClip", 200)
     Try(scene, "SetLightVisible", true)
-    Try(scene, "SetLightType", 1) -- directional
+    Try(scene, "SetLightType", 0) -- Enum.ModelLightType: 0 directional, 1 point
     Try(scene, "SetLightDirection", l.dir[1], l.dir[2], l.dir[3])
     Try(scene, "SetLightAmbientColor", l.ambient, l.ambient, l.ambient)
     Try(scene, "SetLightDiffuseColor", l.diffuse, l.diffuse, l.diffuse)
 
-    for _, s in ipairs(L.blinds) do s:SetShown(S.blinds and true or false) end
-    L.firelight:SetShown(S.fire and true or false)
-    if S.fire then L.firelight:ClearAllPoints(); L.firelight:SetPoint("CENTER", L, "CENTER", S.fire[1], S.fire[2]) end
-    L.cone:SetShown(S.lamp and true or false); L.bulb:SetShown(S.lamp and true or false)
-    if S.lamp then
-        L.bulb:ClearAllPoints(); L.bulb:SetPoint("CENTER", L, "CENTER", S.lamp[1], S.lamp[2])
-        L.cone:ClearAllPoints(); L.cone:SetPoint("TOP", L.bulb, "CENTER", 0, 0)
+    -- the 2D light and the ember, where the camera sees their points in the scene
+    local function At(tex, point)
+        local x, y = point and Noir.Project(which, point, w, h)
+        tex:SetShown(x ~= nil)
+        if x then tex:ClearAllPoints(); tex:SetPoint("CENTER", L, "CENTER", x, y) end
+        return x ~= nil
     end
+    for _, s in ipairs(L.blinds) do s:SetShown(S.blinds and true or false) end
+    At(L.firelight, S.fire)
+    L.cone:SetShown(At(L.bulb, S.lamp))
+    if S.lamp then L.cone:ClearAllPoints(); L.cone:SetPoint("TOP", L.bulb, "CENTER", 0, 0) end
     for _, d in ipairs(L.rain) do d.tex:SetShown(S.rain and true or false) end
     for _, f in ipairs(L.fog) do f.tex:SetShown(S.fog and true or false) end
-    L.ember:ClearAllPoints(); L.ember:SetPoint("CENTER", L, "CENTER", S.ember[1], S.ember[2])
+    At(L.ember, S.ember)
     L.smoke:ClearAllPoints(); L.smoke:SetPoint("CENTER", L.ember, "CENTER", 0, 0)
     L.drag, L.nextDrag = 0, GetTime() + 4
 
@@ -301,6 +351,7 @@ function Noir.Show(L, which)
             if p.spec.fallback and a.IsLoaded and not a:IsLoaded() then
                 a:SetModelByFileID(p.spec.fallback)
                 Place(a, p.spec)
+                SizeWhenLoaded(L, a, p.spec.fallbackHeight or p.spec.height)
             end
         end
     end)
@@ -316,6 +367,16 @@ end
 
 function Noir.Step(L, dt, now)
     local S = Noir.SCENES[L.which or "office"]
+    -- props whose models have loaded since: sized to their yards
+    for i = #L.sizing, 1, -1 do
+        local job = L.sizing[i]
+        local a = job.actor
+        if not a.IsLoaded or a:IsLoaded() then
+            table.remove(L.sizing, i)
+            local made = ModelHeight(a)
+            if made and made > 0.01 then Try(a, "SetScale", math.max(0.05, math.min(20, job.height / made))) end
+        end
+    end
     -- the ember: glows, and now and then she draws on it and a puff of smoke follows
     if now >= (L.nextDrag or 0) then L.drag, L.nextDrag = 1.2, now + 6 + math.random() * 4 end
     local drawing = (L.drag or 0) > 0
