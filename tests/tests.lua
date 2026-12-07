@@ -3082,6 +3082,27 @@ do
   ok(music and music:find("my_evasion.ogg"), "the buff not to be found, the dodge hidden: your theme plays on")
   runTimers()
   ok(music == nil, "until Evasion's time runs out")
+  -- Works out of a fight, not in one (Rose, 18:44). What a fight changes on the way to the music:
+  -- if the game won't let the music volume be set mid-fight, the theme plays all the same
+  local oldSetCVar = SetCVar
+  SetCVar = function(name, v) if name == "Sound_MusicVolume" and fighting then error("blocked in combat") end return oldSetCVar(name, v) end
+  fighting = true
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-12", 5277)
+  ok(music and music:find("my_evasion.ogg"), "the music volume can't be set mid-fight: your theme plays all the same")
+  -- and anything else that changes the music while it plays is written down, with who did it
+  local oldStack = debugstack
+  debugstack = function() return '[string "@Interface/AddOns/SomeBossMod/Music.lua"]:42: in function <...>' end
+  PlayMusic("Sound\\Music\\Boss.mp3"); if hooks.PlayMusic then hooks.PlayMusic("Sound\\Music\\Boss.mp3") end
+  StopMusic(); if hooks.StopMusic then hooks.StopMusic() end
+  debugstack = oldStack
+  printed = {}
+  SlashCmdList.STEALTHUI("stealthmusic check")
+  local said = table.concat(printed, "\n")
+  ok(said:find("volume", 1, true) and said:find("blocked", 1, true), "check: the volume that couldn't be set")
+  ok(said:find("SomeBossMod/Music.lua", 1, true) and said:find("PlayMusic", 1, true) and said:find("StopMusic", 1, true),
+    "check: someone else's music over your theme, and who")
+  runTimers()
+  SetCVar = oldSetCVar
   -- what it saw, for finding out why it didn't play: the check says, with the version
   PlaySoundFile = function(path) table.insert(played, path); return true, 1 end
   dodge = 21

@@ -26,6 +26,14 @@ local _, ns = ...
 -- back the moment they stop. If you change the game's Music volume yourself meanwhile, yours stays.
 local volumeUsers = {}   -- [who] = true while that sound plays
 
+-- The game may refuse a settings change mid-fight. The music must play all the same (at whatever
+-- the Music volume is), so a refusal is kept for /stealthui stealthmusic check, never raised.
+local function SetMusicVolume(v)
+    local ok, err = pcall(SetCVar, "Sound_MusicVolume", v)
+    if not ok then ns.musicVolumeRefused = tostring(err) end
+    return ok
+end
+
 local function SetOurVolume()
     local db = ns.db.stealthMusic
     local want = tonumber(db.volume)
@@ -35,7 +43,7 @@ local function SetOurVolume()
         db.savedMusicVolume = now -- yours, to put back afterwards
     end
     db.setMusicVolume = ("%.2f"):format(want)
-    SetCVar("Sound_MusicVolume", db.setMusicVolume)
+    SetMusicVolume(db.setMusicVolume)
 end
 
 local function PutVolumeBack()
@@ -43,7 +51,7 @@ local function PutVolumeBack()
     if not db or db.savedMusicVolume == nil or not (GetCVar and SetCVar) then return end
     local now = GetCVar("Sound_MusicVolume")
     if db.setMusicVolume == nil or tonumber(now) == tonumber(db.setMusicVolume) then
-        SetCVar("Sound_MusicVolume", db.savedMusicVolume)
+        SetMusicVolume(db.savedMusicVolume)
     end
     db.savedMusicVolume, db.setMusicVolume = nil, nil
 end
@@ -88,6 +96,26 @@ local castsSeen, castsHidden = 0, 0
 local function Note(text)
     table.insert(evasionLog, { at = GetTime(), text = text })
     while #evasionLog > 10 do table.remove(evasionLog, 1) end
+end
+
+-- Anything else that changes the music while your theme plays (another addon, another part of this
+-- one, the game's own UI) is noted with who did it: the first addon file on the call's stack.
+local ourMusicCall = false
+local function WhoCalled()
+    local ok, stack = pcall(debugstack, 3)
+    if not ok or type(stack) ~= "string" then return "?" end
+    for file in stack:gmatch("AddOns[/\\]([^:\"%]]-%.lua)") do
+        if not file:find("StealthMusic.lua", 1, true) then return file end
+    end
+    return "the game"
+end
+if hooksecurefunc then
+    hooksecurefunc("PlayMusic", function(file)
+        if evading and not ourMusicCall then Note("PlayMusic by " .. WhoCalled() .. ": " .. tostring(file)) end
+    end)
+    hooksecurefunc("StopMusic", function()
+        if evading and not ourMusicCall then Note("StopMusic by " .. WhoCalled()) end
+    end)
 end
 
 local function Stealthed()
@@ -240,7 +268,9 @@ local function StopEvasion(why)
     Note("stopped: " .. (why or "?"))
     evading = false
     evasionToken = evasionToken + 1
+    ourMusicCall = true
     StopMusic() -- the zone music comes back by itself
+    ourMusicCall = false
     ns.OurMusicVolume("evasion", false)
 end
 
@@ -264,8 +294,12 @@ local function StartEvasion(spellID)
     evading = true
     evasionToken = evasionToken + 1
     local mine = evasionToken
+    ns.musicVolumeRefused = nil
     ns.OurMusicVolume("evasion", true)
+    if ns.musicVolumeRefused then Note("the game wouldn't let the music volume be set: " .. ns.musicVolumeRefused) end
+    ourMusicCall = true
     PlayMusic(FOLDER .. db.evasionFile) -- loops by itself
+    ourMusicCall = false
     Note("started: Sounds\\" .. db.evasionFile)
     -- In "buff" mode it ends with Evasion; otherwise when the fight does (or with Evasion, if no fight comes).
     C_Timer.After(EvasionSeconds(spellID or 5277), function()
