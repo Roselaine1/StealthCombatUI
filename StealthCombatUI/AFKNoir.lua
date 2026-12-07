@@ -51,8 +51,9 @@ Noir.SCENES = {
                     glass = { { 0.1235, 0.1563, 0.2311, 0.5703 }, { 0.2456, 0.1563, 0.3532, 0.5625 } },
                     hearth = { clip = { 0.8081, 0.4427, 0.9448, 0.7135 }, bed = { 0.835, 0.93, 0.69 } },
                     -- her video of this painting (see MOTION below), made by tools/noir_motion.py
-                    motion = { name = "noir_office_motion", frames = 112, fps = 12, count = 7,
-                               cols = 4, rows = 4, cw = 512, ch = 512, size = 2048,
+                    -- (from the 4K clip: 1365-pixel frames, nine to a 4096 atlas)
+                    motion = { name = "noir_office_motion", frames = 112, fps = 12, count = 13,
+                               cols = 3, rows = 3, cw = 1365, ch = 1365, size = 4096,
                                region = { 0.3372, 0.0, 0.7713, 0.75 } } },
     },
     street = {

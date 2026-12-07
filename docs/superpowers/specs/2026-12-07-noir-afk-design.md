@@ -65,5 +65,9 @@ new painting (no chalk outline, a taller lamp).
   rain, splashes, window rain, fire and lamp halo are still drawn.
 - On by default for the painted scenes, per character: `/stealthui afk motion` falls back to the
   still paintings with their drag frames (also the fallback if the BLPs don't load).
-- The clips are 720p, so on a 4K screen her area is magnified about 3x, like the paintings.
+- Rose plays on a 4K TV. The office is built from a 4K upscale of its clip (Google Flow): frames
+  of 1365 pixels, nine to a 4096x4096 atlas, 13 atlases (about 145 MB, the same in video memory
+  while the screen shows), with a 4096x2048 backdrop; shown about 1.2x at 4K. The street is still
+  the 720p clip (2048 atlases, about 3.3x at 4K) until its 4K version comes. Every rebuild stays
+  in git history, so settle a clip at 720p before committing its 4K textures.
 - Veo didn't add separate blinks; her eyes close while she draws on the cigarette, once a loop.

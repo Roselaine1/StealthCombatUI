@@ -8,16 +8,19 @@ The video (e.g. from Google Veo, image-to-video from the painting) is cut down t
   * flipbook frames of the area around her that moves, packed into atlases;
   * a soft-edged mask for that area, so it fades into the backdrop.
 
-Textures are BLP2 with DXT1 compression and mipmaps (a 2048x2048 atlas is about 2.7 MB);
-the mask is a small TGA. The loop's end is blended into its start, at the point where the
-two match best, so it plays round without a jump.
+Textures are BLP2 with DXT1 compression and mipmaps (a 2048x2048 atlas is about 2.7 MB, a
+4096x4096 one about 11 MB); the mask is a small TGA. The loop's end is blended into its start,
+at the point where the two match best, so it plays round without a jump. Any 16:9 video works
+(720p, 1080p, 4K): it's streamed a frame at a time, so a 4K clip fits in a couple of GB.
 
 Usage (Python 3.10+, Pillow, numpy, ffmpeg on PATH):
 
   python tools/noir_motion.py VIDEO --name noir_office_motion --region 430,0,990,540 \
       --cell 512x512 --grid 4x4 --feather 0.07,0,0.07,0.07 --out StealthCombatUI/Textures
 
-Region is in the video's pixels: left, top, right, bottom. Feather is the soft edge on each
+Region is in 1280x720 pixels whatever the video's size (so it carries over when a clip is
+upscaled): left, top, right, bottom. For a 4K clip, try --cell 1365x1365 --grid 3x3
+--atlas 4096 --base 4096x2048. Feather is the soft edge on each
 side (left, top, right, bottom) as a share of the region; 0 where the region meets the
 picture's own edge. It prints the Lua to paste into Noir.SCENES[...].painted.motion.
 
@@ -36,27 +39,40 @@ import tempfile
 import numpy as np
 from PIL import Image
 
-PAINT_W, PAINT_H = 1290, 720  # the painting (1376x768) at the video's height
+PAINT_W, PAINT_H = 1290, 720  # the painting (1376x768) at 720 tall
 PAD = (PAINT_W - 1280) // 2
 
 
-def read_frames(video):
-    """Every frame as an HxWx3 uint8 array (the clips are short)."""
-    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                            "stream=width,height,r_frame_rate", "-of", "csv=p=0", video],
-                           check=True, capture_output=True, text=True).stdout.strip().split(",")
-    w, h = int(probe[0]), int(probe[1])
-    num, den = probe[2].split("/")
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                         check=True, capture_output=True).stdout
-    frames = np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
-    return frames, float(num) / float(den)
+def probe(video):
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                          "stream=width,height,r_frame_rate", "-of", "csv=p=0", video],
+                         check=True, capture_output=True, text=True).stdout.strip().split(",")
+    num, den = out[2].split("/")
+    return int(out[0]), int(out[1]), float(num) / float(den)
 
 
-def to_canvas(img):
-    """A 1280x720 video frame onto the painting's shape (1290x720), edges copied out."""
-    a = np.asarray(img)
-    return np.concatenate([a[:, :1].repeat(PAD, 1), a, a[:, -1:].repeat(PAD, 1)], axis=1)
+def stream(video, size, gray=False):
+    """The video's frames one at a time, as HxWx3 uint8 arrays (HxW if gray), scaled to size."""
+    w, h = size
+    args = ["ffmpeg", "-v", "error", "-i", video, "-vf", "scale=%d:%d:flags=area" % size,
+            "-f", "rawvideo", "-pix_fmt", "gray" if gray else "rgb24", "-"]
+    n = w * h * (1 if gray else 3)
+    p = subprocess.Popen(args, stdout=subprocess.PIPE)
+    try:
+        while True:
+            buf = p.stdout.read(n)
+            if len(buf) < n:
+                break
+            a = np.frombuffer(buf, np.uint8)
+            yield a.reshape(h, w) if gray else a.reshape(h, w, 3)
+    finally:
+        p.stdout.close()
+        p.wait()
+
+
+def to_canvas(a, pad):
+    """A 16:9 video frame onto the painting's shape (pad columns copied out at each side)."""
+    return np.concatenate([a[:, :1].repeat(pad, 1), a, a[:, -1:].repeat(pad, 1)], axis=1)
 
 
 def dxt1(img):
@@ -128,12 +144,12 @@ def write_mask(path, feather, size=128):
     Image.fromarray(np.dstack([v, v, v, v]), "RGBA").save(path)
 
 
-def best_loop(frames, step, fade, box):
-    """Pick start S and end E (source frame indices) so the last `fade` output frames blend
-    into the `fade` frames just before S with the least difference."""
+def best_loop(small, step, fade, box):
+    """Pick start S and end E (frame indices) so the last `fade` output frames blend into the
+    `fade` frames just before S with the least difference. small: gray frames, box on them."""
     x0, y0, x1, y1 = box
-    small = [np.asarray(Image.fromarray(f[y0:y1, x0:x1]).convert("L").reduce(2), np.float32) for f in frames]
-    n = len(frames)
+    small = [f[y0:y1, x0:x1].astype(np.float32) for f in small]
+    n = len(small)
     best = None
     for s in range(fade * step, min(n // 3, fade * step + 40) + 1, step):
         for e in range(max(s + step * 40, n - 80), n, step):
@@ -148,10 +164,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
     ap.add_argument("--name", required=True, help="texture name, e.g. noir_office_motion")
-    ap.add_argument("--region", required=True, help="left,top,right,bottom in video pixels")
+    ap.add_argument("--region", required=True, help="left,top,right,bottom in 1280x720 pixels")
     ap.add_argument("--cell", default="512x512", help="each frame's size in the atlas")
     ap.add_argument("--grid", default="4x4", help="frames across x down in each atlas")
     ap.add_argument("--atlas", type=int, default=2048)
+    ap.add_argument("--base", default="2048x1024", help="the backdrop's size")
     ap.add_argument("--step", type=int, default=2, help="keep every Nth video frame (24 fps / 2 = 12)")
     ap.add_argument("--fade", type=int, default=8, help="frames blended across the loop's seam")
     ap.add_argument("--feather", default="0.07,0.07,0.07,0.07")
@@ -166,32 +183,54 @@ def main():
     feather = tuple(float(v) for v in a.feather.split(","))
     os.makedirs(a.out, exist_ok=True)
 
-    frames, fps = read_frames(a.video)
-    if frames.shape[1:3] != (720, 1280):
-        sys.exit("expected a 1280x720 video, got %dx%d" % (frames.shape[2], frames.shape[1]))
-    print("%d frames at %g fps" % (len(frames), fps), file=sys.stderr)
+    vw, vh, fps = probe(a.video)
+    if abs(vw / vh - 16 / 9) > 0.01:
+        sys.exit("expected a 16:9 video, got %dx%d" % (vw, vh))
+    k = vh / 720
+    bw, bh = (int(v) for v in a.base.split("x"))
+    x0, y0, x1, y1 = (round(v * k) for v in box)
+    pad = round(PAD * k)
 
-    # the backdrop: the median of every other frame, on the painting's shape, at 2048x1024
-    still = np.median(frames[::2], axis=0).astype(np.uint8)
-    base = Image.fromarray(to_canvas(still)).resize((2048, 1024), Image.LANCZOS)
+    # the loop, found on small gray frames
+    small = list(stream(a.video, (640, 360), gray=True))
+    d, s, e = best_loop(small, a.step, a.fade, tuple(v // 2 for v in box))
+    idx = list(range(s, e + 1, a.step))
+    need = set(range(s - a.step * a.fade, e + 1, a.step))
+    print("%d frames of %dx%d at %g fps; loop: frames %d..%d (%d frames, seam difference %.2f)"
+          % (len(small), vw, vh, fps, s, e, len(idx), d), file=sys.stderr)
+    del small
+
+    # one pass at full size: a frame in every 8 for the backdrop, her area of the loop's frames
+    samples, cells = [], {}
+    for i, f in enumerate(stream(a.video, (vw, vh))):
+        if i % 8 == 0:
+            samples.append(np.asarray(Image.fromarray(to_canvas(f, pad)).resize((bw, bh), Image.LANCZOS)))
+        if i in need:
+            cells[i] = np.asarray(Image.fromarray(f[y0:y1, x0:x1]).resize((cw, ch), Image.LANCZOS))
+
+    # the backdrop: their median, worked out a band at a time
+    stack = np.stack(samples)
+    del samples
+    still = np.empty(stack.shape[1:], np.uint8)
+    for y in range(0, bh, 128):
+        still[y:y + 128] = np.median(stack[:, y:y + 128], axis=0)
+    del stack
+    base = Image.fromarray(still)
     write_blp(base, os.path.join(a.out, a.name + "_base.blp"))
     err = check_blp(os.path.join(a.out, a.name + "_base.blp"), base)
-    print("backdrop: read back, mean error %.2f" % err, file=sys.stderr)
+    print("backdrop %dx%d: read back, mean error %.2f" % (bw, bh, err), file=sys.stderr)
 
-    # the loop: from S to E, its last `fade` frames blending into the ones just before S
-    d, s, e = best_loop(frames, a.step, a.fade, box)
-    idx = list(range(s, e + 1, a.step))
+    # the loop's frames, its last `fade` blending into the ones just before S
     out = []
     for j, i in enumerate(idx):
-        f = frames[i].astype(np.float32)
-        k = j - (len(idx) - a.fade)
-        if k >= 0:
-            w = (k + 1) / (a.fade + 1)
-            f = f * (1 - w) + frames[s - a.step * (a.fade - k)].astype(np.float32) * w
+        f = cells[i].astype(np.float32)
+        q = j - (len(idx) - a.fade)
+        if q >= 0:
+            w = (q + 1) / (a.fade + 1)
+            f = f * (1 - w) + cells[s - a.step * (a.fade - q)].astype(np.float32) * w
         out.append(f.clip(0, 255).astype(np.uint8))
-    print("loop: video frames %d..%d (%d frames, seam difference %.2f)" % (s, e, len(out), d), file=sys.stderr)
+    del cells
 
-    x0, y0, x1, y1 = box
     per = cols * rows
     count = (len(out) + per - 1) // per
     worst = 0.0
@@ -201,8 +240,7 @@ def main():
             i = n * per + c
             if i >= len(out):
                 break
-            cell = Image.fromarray(out[i][y0:y1, x0:x1]).resize((cw, ch), Image.LANCZOS)
-            atlas.paste(cell, ((c % cols) * cw, (c // cols) * ch))
+            atlas.paste(Image.fromarray(out[i]), ((c % cols) * cw, (c // cols) * ch))
         path = os.path.join(a.out, "%s_%d.blp" % (a.name, n + 1))
         write_blp(atlas, path)
         worst = max(worst, check_blp(path, atlas))
@@ -214,7 +252,7 @@ def main():
     v = lambda y: y / PAINT_H
     print('motion = { name = "%s", frames = %d, fps = %g, count = %d,' % (a.name, len(out), fps / a.step, count))
     print('          cols = %d, rows = %d, cw = %d, ch = %d, size = %d,' % (cols, rows, cw, ch, a.atlas))
-    print('          region = { %.4f, %.4f, %.4f, %.4f } },' % (u(x0), v(y0), u(x1), v(y1)))
+    print('          region = { %.4f, %.4f, %.4f, %.4f } },' % (u(box[0]), v(box[1]), u(box[2]), v(box[3])))
 
 
 if __name__ == "__main__":
