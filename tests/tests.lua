@@ -1765,6 +1765,16 @@ do
   local still = false
   for _, v in pairs(playing) do if v then still = true end end
   ok(not still and music == nil, "back: your soundtrack stops, the zone music back")
+  -- none of your own: the soundtrack that comes with the addon (afk_rogue, then afk_rogue_2 ...)
+  tracks = { ["afk_rogue.ogg"] = true, ["afk_rogue_2.ogg"] = true }
+  playing, started = {}, {}
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(#started == 1 and (started[1] == "afk_rogue.ogg" or started[1] == "afk_rogue_2.ogg"),
+    "none of your own: the addon's soundtrack plays, " .. tostring(started[1]))
+  for k in pairs(playing) do playing[k] = false end
+  clock = clock + 3; tick(0.05)
+  ok(#started == 2 and started[2] ~= started[1], "and moves on to its next track")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   StopSound, C_Sound = realStop, realCSound
   PlaySoundFile = oldPSF
 end

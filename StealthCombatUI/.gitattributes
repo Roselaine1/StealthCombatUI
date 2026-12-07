@@ -3,4 +3,6 @@
 # with git archive, which leaves these out.
 Textures/noir_*_motion_* export-ignore
 Sounds/noir_motion_here.ogg export-ignore
+# and her rogue AFK soundtrack's other tracks (afk_rogue.ogg itself stays in the download)
+Sounds/afk_rogue_[2-9].* export-ignore
 .gitattributes export-ignore

@@ -5,6 +5,9 @@ Drum sounds: FluidR3 GM soundfont by Frank Wen, MIT licence.
 
 AFK music (afk_rogue, afk_mage, afk_priest, afk_paladin, afk_druid, afk_warrior, afk_hunter, afk_shaman .ogg):
 made by Rose with an AI music generator for this addon; trimmed into loops.
+Rogue AFK soundtrack (afk_rogue_2 "Rain on the Venetian Blinds", afk_rogue_3 "Midnight Ledger", afk_rogue_4
+"Rain After Midnight", afk_rogue_5 "Rain on the Venetian Blinds" (II)): made by Rose with an AI music
+generator, matched in loudness to afk_rogue. Rose's own: in a GitHub Desktop copy only, not the download.
 
 Codec ring (codec.ogg): original, made for StealthCombatUI by tools/music/codec_ring.py.
 Codec font (Fonts/Orbitron-*.ttf): Orbitron by The League of Moveable Type / the Orbitron Project Authors,

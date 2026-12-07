@@ -371,23 +371,30 @@ local function ClassMusic()
 end
 ns.AFKClassMusic = ClassMusic
 
--- Your own soundtrack: my_afk_<class>.ogg (or .mp3), then my_afk_<class>_2, _3 ... up to _9.
+-- A soundtrack: my_afk_<class>.ogg (or .mp3), then my_afk_<class>_2, _3 ... up to _9, your
+-- own; with none of your own, the addon's afk_<class>, then afk_<class>_2 ... the same way.
 -- With two or more, they play one after another, round and round, from a random one; the
 -- game's music channel plays a moment of silence on a loop meanwhile, to hold the zone music
 -- off. One track loops on its own, as before.
 local SILENCE = "silence.ogg"
 local tracks, trackAt, trackHandle, trackStarted
 
-local function OwnTracks()
-    local class = (ns.CLASS or ""):lower()
+local function Series(prefix)
     local list = {}
     for i = 1, 9 do
-        local base = "my_afk_" .. class .. (i > 1 and ("_" .. i) or "")
+        local base = prefix .. (i > 1 and ("_" .. i) or "")
         for _, ext in ipairs({ ".ogg", ".mp3" }) do
             if FileThere(base .. ext) then list[#list + 1] = base .. ext; break end
         end
     end
     return list
+end
+
+local function Soundtrack()
+    local class = (ns.CLASS or ""):lower()
+    local own = Series("my_afk_" .. class)
+    if #own > 0 then return own end
+    return Series("afk_" .. class)
 end
 
 local function PlayTrack()
@@ -408,9 +415,9 @@ end
 
 local function StartMusic()
     if not ns.db.afkScreen.music then return end
-    local own = OwnTracks()
-    if #own >= 2 and C_Sound and C_Sound.IsPlaying then
-        tracks, trackAt = own, math.random(#own)
+    local list = Soundtrack()
+    if #list >= 2 and C_Sound and C_Sound.IsPlaying then
+        tracks, trackAt = list, math.random(#list)
         if ns.OurMusicVolume then ns.OurMusicVolume("afk", true) end
         PlayMusic(FOLDER .. SILENCE); musicOn = true
         PlayTrack()
