@@ -63,6 +63,7 @@ local OPTIONS = {
     { "afkScreen.enabled", "AFK screen", "A screen in your class's style while you're AFK. Move or click to return. Preview it with /stealthui afk test." },
     { "afkScreen.music", "AFK music", "Plays your class's track while the AFK screen is up. Included for every class but warlock; your own Sounds\\my_afk_<class>.ogg (or .mp3) takes its place. A class without one stays quiet." },
     { "afkScreen.spin", "Camera circles", "The camera slowly circles your character while you're AFK." },
+    { "afkScreen.noir", "Noir scenes", "A gray film-noir scene instead: in a rested area she sits smoking at a desk by the fire; anywhere else she leans on a lamppost in the rain. Preview with /stealthui afk test office (or street).", nil, nil, classes = { ROGUE = true } },
     { "stealthMusic.enabled", "Stealth soundtrack", "Music while you're stealthed (Sounds\\stealth.ogg, or your own: /stealthui stealthmusic). Music must be on in the game's Sound settings; set how loud below." },
     { "stealthMusic.alert", "Alert when knocked out of stealth", "Your alert sound (Sounds\\my_alert.ogg) when something knocks you out of stealth into a fight. Opening on a mob yourself plays nothing. Without the file, nothing plays." },
     { "stealthMusic.alertMusic", "Alert music", "Then your alert music (Sounds\\my_alertphase.ogg) until you drop combat, then the zone music." },

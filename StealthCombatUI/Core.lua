@@ -82,6 +82,7 @@ ns.DEFAULTS = {
         spin      = true,         -- the camera slowly circles your character
         spinSpeed = 0.035,
         music     = true,         -- play Sounds\\my_afk_<class>.ogg while the screen is up, if you have one
+        noir      = true,         -- rogues: a gray noir scene (office when rested, street when not), AFKNoir.lua
     },
     stealthMusic = {
         enabled   = true,         -- music while stealthed (Sounds\\stealth.ogg, or your own my_ file)

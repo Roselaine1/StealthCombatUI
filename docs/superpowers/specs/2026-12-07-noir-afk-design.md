@@ -1,0 +1,52 @@
+# Noir AFK screen (rogue): short design
+
+## Why
+Rose wants the rogue's away screen to match the noir feel of its music: gray, smoky, a
+detective film still, built from the game's own graphics.
+
+## What it does
+- **Rogue only.** It's on by default, with a setting ("Noir scenes") to go back to the
+  classic rogue screen. Other classes are unchanged.
+- **Two scenes**, both gray. `IsResting()` picks one, and `PLAYER_UPDATE_RESTING` switches
+  between them while away:
+  - **Office (rested):**
+    - her own model sits in a chair (`SitChairMed`, anim 103) behind a desk
+      (`fancydesk01`, 198175)
+    - an unlit lantern, a book and a mug on the desk
+    - a fireplace to one side, trying Kul Tiras `8hu_kultiras_fireplace01` (1934825); if it
+      isn't loaded after 2 s, the Stormwind brazier (198067) takes its place
+    - light through window blinds falls in diagonal stripes, and the firelight flickers warm
+  - **Street (not rested):**
+    - she stands beside a Duskwood lamppost (198303), tilted slightly so her shoulder rests
+      on it
+    - a cone of lamplight, rain streaks and low fog
+- **The gray look:**
+  - everything is drained of colour (`SetDesaturation(1)`) except the fire
+  - an opaque dark backdrop covers the world, the camera doesn't circle, and the edges are
+    darkened, with a faint film flicker
+- **The cigarette:** there's no model for it. A small orange ember glows brighter now and
+  then, and a thin line of gray smoke rises from it (the addon's particles, `wisp`).
+- **Text:** in the bottom-left corner, in plain white:
+  - her name
+  - her level and race
+  - "After hours" or "Waiting in the rain" with the zone
+  - lines in a detective's inner-monologue voice, a set for each scene
+  
+  The away timer stays at the top. The classic crest, the bands, the effect and the class
+  rows are hidden.
+- **Music:** unchanged.
+- `/stealthui afk test office` or `test street` previews a scene, so Rose can take the
+  screenshots used to line up the 3D pieces.
+
+## Approaches
+1. **A staged ModelScene (picked):** her model plus props. This is the only way to get a desk,
+   a chair and a lamppost wherever she is.
+2. A gray overlay on the real world with the circling camera. Dropped: she can't sit at a desk
+   or lean on a pole that isn't there.
+
+## Constraints and fallbacks
+- If the client has no `ModelScene` or actors, the classic rogue screen shows (as in the
+  tests' mocks).
+- Positions, the camera and the ember's screen point live in one data table
+  (`ns.AFKNoir.SCENES`), so tuning from screenshots means editing numbers only.
+- Nothing is seen in game yet. The first version will be lined up from Rose's screenshots.

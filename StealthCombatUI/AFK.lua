@@ -138,6 +138,7 @@ local screen, driver
 local afkSince, lastLine, lineIndex = 0, 0, 1
 local uiAlpha
 local spinning = false
+local noirOn, forcedScene = false, nil -- a rogue's noir scene (AFKNoir.lua) instead of the classic screen
 local MAX_ROWS = 8
 
 local function ClassColor()
@@ -182,11 +183,14 @@ local function Build()
     line:SetPoint("BOTTOMLEFT", 0, 200); line:SetPoint("BOTTOMRIGHT", 0, 200); line:SetHeight(2)
     line:SetColorTexture(cc[1], cc[2], cc[3], 0.8)
     screen.line = line
+    screen.classic = { shade, top, band, tint, line } -- hidden while a noir scene shows
 
     -- your character, with your class's effect behind and around it
     local stage = CreateFrame("Frame", nil, screen)
     stage:SetSize(420, 520)
     stage:SetPoint("BOTTOMLEFT", 40, 20)
+    screen.stage = stage
+    table.insert(screen.classic, stage)
     local halo = stage:CreateTexture(nil, "BACKGROUND")
     halo:SetTexture(ns.FX and (ns.FX.TEX .. "glow") or "Interface\\Buttons\\WHITE8X8")
     halo:SetPoint("CENTER", 0, -20); halo:SetSize(520, 520)
@@ -238,6 +242,7 @@ local function Build()
     quote:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
     quote:SetTextColor(0.75, 0.75, 0.8)
     screen.quote = quote
+    for _, r in ipairs({ crest, ring, name, sub, title, quote }) do table.insert(screen.classic, r) end
 
     -- how long you've been away, top centre
     local away = screen:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
@@ -262,6 +267,7 @@ local function Build()
         value:SetPoint("LEFT", label, "RIGHT", 14, 0)
         value:SetJustifyH("LEFT")
         screen.rows[i] = { label = label, value = value }
+        table.insert(screen.classic, label); table.insert(screen.classic, value)
     end
 
     screen:SetScript("OnMouseDown", function()
@@ -280,6 +286,10 @@ local function Build()
         local secs = math.floor(now - afkSince)
         screen.away:SetText(("Away  %d:%02d"):format(math.floor(secs / 60), secs % 60))
         if now - lastLine > 15 then ns.AFKNextLine() end
+        if noirOn then
+            pcall(ns.AFKNoir.Step, screen.noir, dt, now)
+            return
+        end
         local fx = screen.fx
         if fx and screen.effect then
             fx.acc = fx.acc + dt * (screen.effect.rate or 8) * 0.8
@@ -294,21 +304,39 @@ local function Build()
     screen:SetScale(UIParent:GetEffectiveScale() / math.max(0.01, WorldFrame:GetEffectiveScale()))
 end
 
+local function Lines()
+    if noirOn then return ns.AFKNoir.LINES[screen.noir.which] or ns.AFKNoir.LINES.office end
+    return (CLASSES[ns.CLASS or ""] or CLASSES.WARRIOR).lines
+end
+
 function ns.AFKNextLine()
-    local c = CLASSES[ns.CLASS or ""] or CLASSES.WARRIOR
-    lineIndex = lineIndex % #c.lines + 1
-    screen.quote:SetText("\"" .. c.lines[lineIndex] .. "\"")
+    local lines = Lines()
+    lineIndex = lineIndex % #lines + 1
+    local quote = noirOn and screen.noir.quote or screen.quote
+    quote:SetText("\"" .. lines[lineIndex] .. "\"")
     lastLine = GetTime()
 end
 
+local function Zone() return (GetMinimapZoneText and GetMinimapZoneText()) or (GetRealZoneText and GetRealZoneText()) or "" end
+
+local function FillNoir()
+    local L = screen.noir
+    L.name:SetText(UnitName("player") or "")
+    L.sub:SetText(("Level %d %s"):format(UnitLevel("player") or 0, UnitRace("player") or ""))
+    L.title:SetText((ns.AFKNoir.TITLES[L.which] or "") .. "   ·   " .. Zone())
+    lineIndex = math.random(#Lines()) - 1
+    ns.AFKNextLine()
+end
+
 local function Fill()
+    if noirOn then return FillNoir() end
     local c = CLASSES[ns.CLASS or ""] or CLASSES.WARRIOR
     screen.name:SetText(UnitName("player") or "")
     local guild = GetGuildInfo and GetGuildInfo("player")
     local race = UnitRace("player") or ""
     screen.sub:SetText(("Level %d %s %s%s"):format(UnitLevel("player") or 0, race, ns.ClassName and ns.ClassName() or "",
         guild and ("   ·   <" .. guild .. ">") or ""))
-    screen.title:SetText(c.title .. "   ·   " .. ((GetMinimapZoneText and GetMinimapZoneText()) or (GetRealZoneText and GetRealZoneText()) or ""))
+    screen.title:SetText(c.title .. "   ·   " .. Zone())
     lineIndex = math.random(#c.lines) - 1
     ns.AFKNextLine()
     local rows = Rows()
@@ -361,19 +389,33 @@ local function Enter()
     if not db.enabled or InCombatLockdown() or (screen and screen:IsShown()) then return end
     if not screen then Build() end
     afkSince = GetTime()
+    -- a rogue's noir scene, if this client can stage one
+    local wantNoir = ns.AFKNoir and ns.AFKNoir.Wanted()
+    if wantNoir and not screen.noir then screen.noir = ns.AFKNoir.Build(screen) end
+    noirOn = wantNoir and screen.noir ~= nil or false
+    for _, r in ipairs(screen.classic) do r:SetShown(not noirOn) end
+    if noirOn then
+        ns.AFKNoir.Show(screen.noir, forcedScene or ns.AFKNoir.Which())
+    elseif screen.noir then
+        ns.AFKNoir.Hide(screen.noir)
+    end
     Fill()
-    screen.model:SetUnit("player")
-    if screen.model.SetFacing then screen.model:SetFacing(0.5) end
+    if not noirOn then
+        screen.model:SetUnit("player")
+        if screen.model.SetFacing then screen.model:SetFacing(0.5) end
+    end
     uiAlpha = UIParent:GetAlpha()
     UIParent:SetAlpha(0)
     screen:Show()
-    if db.spin and MoveViewLeftStart then MoveViewLeftStart(db.spinSpeed or 0.035); spinning = true end
+    if db.spin and not noirOn and MoveViewLeftStart then MoveViewLeftStart(db.spinSpeed or 0.035); spinning = true end
     StartMusic()
 end
 
 local function Leave()
     if not (screen and screen:IsShown()) then return end
     screen:Hide()
+    if screen.noir then ns.AFKNoir.Hide(screen.noir) end
+    noirOn, forcedScene = false, nil
     UIParent:SetAlpha(uiAlpha or 1)
     if spinning and MoveViewLeftStop then MoveViewLeftStop() end
     spinning = false
@@ -390,12 +432,22 @@ ns.On("PLAYER_FLAGS_CHANGED", function(_, unit) if unit == "player" then Check()
 ns.On("PLAYER_REGEN_DISABLED", Leave)
 ns.On("PLAYER_LEAVING_WORLD", Leave)
 ns.On("PLAYER_DEAD", Leave)
+-- in or out of a rested area while away: the other noir scene
+ns.On("PLAYER_UPDATE_RESTING", function()
+    if not (noirOn and screen and screen:IsShown()) or forcedScene then return end
+    local which = ns.AFKNoir.Which()
+    if which == screen.noir.which then return end
+    ns.AFKNoir.Show(screen.noir, which)
+    FillNoir()
+end)
 
 ns.Command("afk", function(rest)
     local db = ns.db.afkScreen
     local arg = (rest or ""):lower()
-    if arg == "test" then
+    local test, scene = arg:match("^(test)%s*(%a*)$")
+    if test then
         if ns.AFKScreenShown() then Leave() else
+            if scene == "office" or scene == "street" then forcedScene = scene end
             local was = db.enabled; db.enabled = true; Enter(); db.enabled = was
             ns.Print("AFK screen preview. /stealthui afk test again to close it.")
         end
@@ -403,6 +455,9 @@ ns.Command("afk", function(rest)
     else
         ns.Print(("AFK screen: %s, camera spin %s."):format(ns.OnOff(db.enabled), ns.OnOff(db.spin)))
         print("  |cffffd100/stealthui afk test|r — see it now (again to close)")
+        if ns.CLASS == "ROGUE" then
+            print("  |cffffd100/stealthui afk test office|r or |cffffd100street|r — a noir scene, wherever you are")
+        end
         print("  |cffffd100/stealthui afk spin|r — the camera circling on or off")
     end
 end, "a screen in your class's style while you're AFK", 6)

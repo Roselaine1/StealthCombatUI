@@ -1729,6 +1729,93 @@ do
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   PlaySoundFile = oldPSF
 end
+-- noir AFK screen for rogues: an office when rested, a lamppost street when not
+do
+  local realCreate, realResting = CreateFrame, IsResting
+  local actors = {}
+  local ActorMT = { __index = function(t, k) if type(k) == "string" and k:match("^%u") then return function() end end end }
+  CreateFrame = function(kind, name, parent, template)
+    local f = realCreate(kind, name, parent, template)
+    if kind == "ModelScene" then
+      f.CreateActor = function()
+        local a = setmetatable({ shown = true, loaded = true }, ActorMT)
+        a.SetModelByUnit = function(self, u) self.unit, self.file = u, nil end
+        a.SetModelByFileID = function(self, id) self.file, self.unit = id, nil; self.loaded = id ~= 1934825 end
+        a.SetAnimation = function(self, id) self.anim = id end
+        a.SetRoll = function(self, v) self.roll = v end
+        a.SetDesaturation = function(self, v) self.desat = v end
+        a.Show = function(self) self.shown = true end
+        a.Hide = function(self) self.shown = false end
+        a.SetShown = function(self, v) self.shown = v and true or false end
+        a.IsShown = function(self) return self.shown end
+        a.IsLoaded = function(self) return self.loaded end
+        table.insert(actors, a)
+        return a
+      end
+    end
+    return f
+  end
+  local function Shown(id) for _, a in ipairs(actors) do if a.shown and a.file == id then return a end end end
+  local function Me() for _, a in ipairs(actors) do if a.shown and a.unit == "player" then return a end end end
+  local rested = true
+  IsResting = function() return rested end
+  ns.AFKNoir.failed = nil
+  cameraSpin = nil
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  local s = SCUI_AFKScreen
+  local L = s.noir
+  ok(s:IsShown() and L and L:IsShown(), "noir: a rogue away at an inn gets the noir screen")
+  ok(not s.stage:IsShown() and cameraSpin == nil, "noir: the classic stage is hidden and the camera stays still")
+  local me = Me()
+  ok(me and me.anim == 103, "noir office: she sits in a chair")
+  ok(Shown(198175) and Shown(198114), "noir office: at a desk, in a chair")
+  ok(Shown(198327) and Shown(198016) and Shown(198360), "noir office: a lantern, a book and a mug")
+  ok(Shown(1934825), "noir office: a fireplace")
+  local gray = true
+  for _, a in ipairs(actors) do
+    if a.shown and a.file ~= 1934825 and a.desat ~= 1 then gray = false end
+  end
+  ok(gray and Shown(1934825).desat ~= 1, "noir office: everything gray but the fire")
+  ok(L.title.text and L.title.text:find("After hours", 1, true), "noir office: \"After hours\": " .. tostring(L.title.text))
+  local inSet = false
+  for _, line in ipairs(ns.AFKNoir.LINES.office) do if L.quote.text and L.quote.text:find(line, 1, true) then inSet = true end end
+  ok(inSet, "noir office: a line from the office set: " .. tostring(L.quote.text))
+  runTimers()
+  ok(Shown(198067) and not Shown(1934825), "noir office: no Kul Tiras fireplace in this game, a brazier in its place")
+  for _ = 1, 40 do tick(0.05) end
+  ok(#errors == 0, "noir office: runs cleanly " .. table.concat(errors, " | "))
+  -- leaving the rested area while away
+  rested = false; fire("PLAYER_UPDATE_RESTING")
+  ok(Shown(198303), "noir: out of the rested area, the street and its lamppost")
+  me = Me()
+  ok(me and me.anim == 0 and me.roll and me.roll ~= 0, "noir street: standing, leaning on the pole")
+  ok(not Shown(198175) and not Shown(198114) and not Shown(198067), "noir street: no office furniture left behind")
+  ok(L.title.text:find("Waiting in the rain", 1, true), "noir street: \"Waiting in the rain\"")
+  for _ = 1, 40 do tick(0.05) end
+  ok(#errors == 0, "noir street: runs cleanly " .. table.concat(errors, " | "))
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(not s:IsShown(), "noir: back, the screen goes")
+  -- the fireplace check after the screen has closed: nothing happens
+  rested = true; afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  runTimers()
+  ok(not s:IsShown() and #errors == 0, "noir: a late fireplace check after closing does nothing")
+  -- previews of each scene
+  SlashCmdList.STEALTHUI("afk test street")
+  ok(s:IsShown() and Shown(198303) and not Shown(198175), "/stealthui afk test street: the street, even at an inn")
+  SlashCmdList.STEALTHUI("afk test")
+  ok(not s:IsShown(), "and closes")
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(Shown(198175) and not Shown(198303), "noir: the next real AFK follows where you are again")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  -- switched off: the classic rogue screen
+  db.afkScreen.noir = false
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(s:IsShown() and not L:IsShown() and s.stage:IsShown() and cameraSpin, "noir off: the classic rogue screen")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  db.afkScreen.noir = true
+  CreateFrame, IsResting = realCreate, realResting
+end
 -- rare alerts
 do
   local oldClass, oldFriend, oldExists, oldName = UnitClassification, UnitIsFriend, UnitExists, UnitName
