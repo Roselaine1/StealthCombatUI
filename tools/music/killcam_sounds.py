@@ -77,7 +77,7 @@ def write(name, x, peak=0.85):
     with tempfile.TemporaryDirectory() as d:
         wav = os.path.join(d, name + ".wav")
         wavfile.write(wav, SR, (x * 32767).astype(np.int16))
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-c:a", "libvorbis", "-q:a", "6",
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "libvorbis", "-q:a", "6",
                         os.path.join(OUT, name + ".ogg")], check=True)
 
 

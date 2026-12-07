@@ -18,6 +18,6 @@ for name in EFFECTS:
         continue
     for pct in (75, 50, 25):
         dst = os.path.join(SOUNDS, "%s_%d.ogg" % (name, pct))
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-af", "volume=%.2f" % (pct / 100),
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-fflags", "+bitexact", "-flags:a", "+bitexact", "-af", "volume=%.2f" % (pct / 100),
                         "-c:a", "libvorbis", "-q:a", "5", dst], check=True)
     print(name, "copies made")
