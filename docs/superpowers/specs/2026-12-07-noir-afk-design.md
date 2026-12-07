@@ -50,3 +50,20 @@ detective film still, built from the game's own graphics.
 - Positions, the camera and the ember's screen point live in one data table
   (`ns.AFKNoir.SCENES`), so tuning from screenshots means editing numbers only.
 - Nothing is seen in game yet. The first version will be lined up from Rose's screenshots.
+
+## Motion (her videos)
+Rose asked for a fully animated scene where she blinks now and then. She made image-to-video
+clips of the painted scenes with Google Veo (8–10 s, 1280x720, camera locked), the street from a
+new painting (no chalk outline, a taller lamp).
+- `tools/noir_motion.py` cuts each clip to a still backdrop (the median frame), the area around
+  her as a loop at 12 fps packed into 2048x2048 atlases, and a feathered mask. Textures are BLP2,
+  DXT1 with mipmaps (Pillow writes the DXT1 blocks; Pillow's BLP reader checks the result). The
+  loop's last frames blend into the frames just before its start, where the two match best.
+- In game each frame fades into the next (two textures, one mask), timed from the clock. Every
+  atlas is set on a speck of a texture when the scene shows, so none loads mid-loop, and all
+  are let go when the screen closes. The ember, smoke and eye glow are the video's own; the
+  rain, splashes, window rain, fire and lamp halo are still drawn.
+- On by default for the painted scenes, per character: `/stealthui afk motion` falls back to the
+  still paintings with their drag frames (also the fallback if the BLPs don't load).
+- The clips are 720p, so on a 4K screen her area is magnified about 3x, like the paintings.
+- Veo didn't add separate blinks; her eyes close while she draws on the cigarette, once a loop.

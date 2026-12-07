@@ -56,6 +56,9 @@ function Frame(kind)
   f.SetValue = function(self, v) self.value = v end
   f.SetMinMaxValues = function(self, a, b) self.minV, self.maxV = a, b end
   f.SetTexture = function(self, t) self.texture = t end
+  f.SetTexCoord = function(self, ...) self.texCoord = { ... } end
+  f.CreateMaskTexture = function() return Frame("MaskTexture") end
+  f.AddMaskTexture = function(self, mask) self.masks = self.masks or {}; table.insert(self.masks, mask) end
   if not f.SetShown then f.SetShown = function(self, v) self.shown = v and true or false end end
   f.GetScale = function(self) return self.scale end
   f.SetScale = function(self, v) self.scale = v end

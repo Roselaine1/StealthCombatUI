@@ -5,6 +5,8 @@
 --   · anywhere else: the street. She leans on the lamppost in the rain, by a chalk outline.
 -- The game has no cigarette, so its ember and smoke are drawn on top, with the rain, the fog,
 -- the firelight's flicker and the lamp's halo.
+-- Painted in (Rose's own portraits), the scenes play from her videos of the paintings (MOTION
+-- below), or show the still paintings with a few frames of her taking a drag.
 --
 -- Used by AFK.lua when you play a rogue and "Noir scenes" is on. Without a ModelScene (an old
 -- client) it gives up and the classic rogue screen shows.
@@ -47,7 +49,11 @@ Noir.SCENES = {
                     -- rain running down the two window panes, and the fireplace's opening
                     -- (clip) with the line the flames rise from (bed: left, right, down)
                     glass = { { 0.1235, 0.1563, 0.2311, 0.5703 }, { 0.2456, 0.1563, 0.3532, 0.5625 } },
-                    hearth = { clip = { 0.8081, 0.4427, 0.9448, 0.7135 }, bed = { 0.835, 0.93, 0.69 } } },
+                    hearth = { clip = { 0.8081, 0.4427, 0.9448, 0.7135 }, bed = { 0.835, 0.93, 0.69 } },
+                    -- her video of this painting (see MOTION below), made by tools/noir_motion.py
+                    motion = { name = "noir_office_motion", frames = 112, fps = 12, count = 7,
+                               cols = 4, rows = 4, cw = 512, ch = 512, size = 2048,
+                               region = { 0.3372, 0.0, 0.7713, 0.75 } } },
     },
     street = {
         art = "noir_street", aspect = 1376 / 768,
@@ -64,7 +70,13 @@ Noir.SCENES = {
                     frames = { { file = "noir_street_rose_half", tip = { 0.3575, 0.2987 } },
                                { file = "noir_street_rose_lips", tip = { 0.3601, 0.2947 } } },
                     mouth = { 0.3256, 0.3099 },
-                    splash = { 0.0, 0.70, 1.0, 0.99 } }, -- where the rain splashes on the cobbles
+                    splash = { 0.0, 0.70, 1.0, 0.99 },  -- where the rain splashes on the cobbles
+                    -- her video: a new painting (no chalk outline, a taller lamp), so its own
+                    -- lantern and cobbles
+                    motion = { name = "noir_street_motion", frames = 80, fps = 12, count = 5,
+                               cols = 6, rows = 3, cw = 340, ch = 680, size = 2048,
+                               region = { 0.2054, 0.0, 0.5, 1.0 },
+                               lamp = { 0.3351, 0.1184, 0.20 }, splash = { 0.0, 0.76, 1.0, 0.99 } } },
     },
 }
 
@@ -106,6 +118,108 @@ end
 
 function Noir.Which()
     return (IsResting and IsResting()) and "office" or "street"
+end
+
+-- === MOTION ===================================================================
+-- Rose's videos of her paintings (Google Veo, image to video), on by default for the painted
+-- scenes ("/stealthui afk motion" turns them off, per character). Each scene's video is cut
+-- down by tools/noir_motion.py to: a still backdrop (<name>_base.blp, the whole picture), the
+-- area around her that moves as a loop of frames packed into atlases (<name>_1.blp onwards,
+-- cols x rows cells of cw x ch pixels each), and a soft-edged mask for that area
+-- (<name>_mask.tga). The frames play at fps over region (measured on the painting like
+-- everything else), each fading into the next. The weather, fire and lamp are still drawn on
+-- top; the cigarette's ember, smoke and her eyes are in the video.
+
+function Noir.Motion()
+    return not (ns.charDB and ns.charDB.noirMotion == false)
+end
+
+-- Frame i (from 0) of a motion: which atlas (from 1), and its cell's left, right, top and bottom,
+-- half a texel in from each edge so the cell beside it never bleeds in.
+function Noir.MotionCell(m, i)
+    local per = m.cols * m.rows
+    local cell = i % per
+    local col, row = cell % m.cols, math.floor(cell / m.cols)
+    local s = m.size
+    return math.floor(i / per) + 1,
+        (col * m.cw + 0.5) / s, ((col + 1) * m.cw - 0.5) / s,
+        (row * m.ch + 0.5) / s, ((row + 1) * m.ch - 0.5) / s
+end
+
+local function SetCell(tex, m, i)
+    local n, l, r, t, b = Noir.MotionCell(m, i)
+    local file = TEX .. m.name .. "_" .. n .. ".blp"
+    if tex.motionFile ~= file then tex:SetTexture(file); tex.motionFile = file end
+    tex:SetTexCoord(l, r, t, b)
+end
+
+-- Where the video is at this moment: the frame due shows in full (A), the next fades in over it
+-- (B). It runs from the clock, so a hitch never slows it down.
+function Noir.ApplyMotion(L, now)
+    local m = L.motion
+    -- a whisker forward, so a whole frame's worth of time lands on that frame
+    local pos = ((now - (L.motionStart or now)) * m.fps + 1e-6) % m.frames
+    local i = math.floor(pos)
+    SetCell(L.motionA, m, i)
+    SetCell(L.motionB, m, (i + 1) % m.frames)
+    L.motionA:SetAlpha(1)
+    L.motionB:SetAlpha(pos - i)
+end
+
+-- Her video over the area around her (m, measured with Spot on a pw x ph painting), or none
+-- (m nil), which also lets its textures go.
+function Noir.ShowMotion(L, m, Spot, pw, ph)
+    L.motion = m
+    if not L.motionA then
+        if not m then return end
+        L.motionA = L:CreateTexture(nil, "BACKGROUND", nil, 2)
+        L.motionB = L:CreateTexture(nil, "BACKGROUND", nil, 3)
+        -- soft edges: a mask over both (an old client without masks gets hard ones)
+        local mask = L.CreateMaskTexture and L:CreateMaskTexture()
+        if mask then
+            mask:SetAllPoints(L.motionA)
+            L.motionA:AddMaskTexture(mask)
+            L.motionB:AddMaskTexture(mask)
+            L.motionMask = mask
+        end
+        L.motionPreload = {}
+    end
+    local count = m and m.count or 0
+    -- every atlas set on a speck of a texture up front, so each is loaded before it's needed
+    for k = 1, math.max(count, #L.motionPreload) do
+        local p = L.motionPreload[k]
+        if not p and k <= count then
+            p = L:CreateTexture(nil, "BACKGROUND", nil, 0)
+            p:SetPoint("BOTTOMLEFT", L, "BOTTOMLEFT", 0, 0)
+            p:SetSize(1, 1)
+            p:SetAlpha(0)
+            L.motionPreload[k] = p
+        end
+        if p then
+            p:SetTexture(k <= count and (TEX .. m.name .. "_" .. k .. ".blp") or nil)
+            p:SetShown(k <= count)
+        end
+    end
+    for _, tex in ipairs({ L.motionA, L.motionB }) do
+        tex.motionFile = nil
+        if m then
+            local r = m.region
+            local left, top = Spot(r[1], r[2])
+            tex:ClearAllPoints()
+            tex:SetPoint("TOPLEFT", L, "CENTER", left, top)
+            tex:SetSize((r[3] - r[1]) * pw, (r[4] - r[2]) * ph)
+            tex:Show()
+        else
+            tex:SetTexture(nil)
+            tex:Hide()
+        end
+    end
+    if not m then return end
+    if L.motionMask then
+        L.motionMask:SetTexture(TEX .. m.name .. "_mask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    end
+    L.motionStart = GetTime()
+    Noir.ApplyMotion(L, L.motionStart)
 end
 
 local function Try(obj, method, ...)
@@ -369,6 +483,8 @@ function Noir.Show(L, which)
     L.which = which
     L.painted = Noir.Painted() and S.painted or nil
     if L.painted then return Noir.ShowPainted(L, which) end
+    Noir.ShowMotion(L, nil)
+    L.ember:Show()
     for _, e in ipairs(L.eyes) do e:Hide() end
     for _, f in ipairs(L.frames) do f:Hide() end
     for _, pane in ipairs(L.panes) do pane:Hide() end
@@ -443,9 +559,15 @@ end
 -- weather, fire, lamp). Her 3D model stays hidden.
 function Noir.ShowPainted(L, which)
     local S, P = Noir.SCENES[which], L.painted
+    -- her video, if there is one: its own backdrop, and its own lamp and cobbles where it differs
+    local M = Noir.Motion() and P.motion or nil
+    local function Pick(key)
+        if M and M[key] ~= nil then return M[key] end
+        return P[key]
+    end
     local w, h = L:GetWidth(), L:GetHeight()
     local pw, ph = Noir.Fit(which, w, h)
-    L.art:SetTexture(TEX .. P.art)
+    L.art:SetTexture(TEX .. (M and (M.name .. "_base.blp") or P.art))
     L.art:ClearAllPoints()
     L.art:SetPoint("CENTER", L, "CENTER", 0, 0)
     L.art:SetSize(pw, ph)
@@ -460,17 +582,18 @@ function Noir.ShowPainted(L, which)
         tex:ClearAllPoints(); tex:SetPoint("CENTER", L, "CENTER", x, y)
         tex:SetSize(spot[3] * ph, spot[3] * ph)
     end
-    At(L.firelight, P.fire)
-    At(L.halo, P.lamp)
+    At(L.firelight, Pick("fire"))
+    At(L.halo, Pick("lamp"))
     for _, d in ipairs(L.rain) do d.tex:SetShown(S.rain and true or false) end
     for _, f in ipairs(L.fog) do f.tex:SetShown(S.fog and true or false) end
     local ex, ey = Spot(P.ember[1], P.ember[2])
     L.handAt = { ex, ey }
     L.mouthAt = L.handAt
     L.ember:ClearAllPoints(); L.ember:SetPoint("CENTER", L, "CENTER", ex, ey)
+    L.ember:SetShown(not M)
     L.smoke:ClearAllPoints(); L.smoke:SetPoint("CENTER", L.ember, "CENTER", 0, 0)
     for i, e in ipairs(L.eyes) do
-        local eye = P.eyes[i]
+        local eye = not M and P.eyes[i] or nil
         e:SetShown(eye ~= nil)
         if eye then
             local x, y = Spot(eye[1], eye[2])
@@ -478,11 +601,13 @@ function Noir.ShowPainted(L, which)
             e:SetSize(P.eyeSize * ph, P.eyeSize * ph)
         end
     end
-    -- the frames of her taking a drag, over the area around her, hidden until she does
-    local n = P.frames and #P.frames or 0
+    -- the frames of her taking a drag, over the area around her, hidden until she does (none
+    -- while her video plays)
+    local still = not M and P.frames or nil
+    local n = still and #still or 0
     local tips = { { ex, ey } }
     for i = 1, math.max(n, #L.frames) do
-        local f = P.frames and P.frames[i]
+        local f = still and still[i]
         local tex = L.frames[i]
         if f and not tex then
             tex = L:CreateTexture(nil, "BACKGROUND", nil, math.min(7, 1 + i))
@@ -510,23 +635,24 @@ function Noir.ShowPainted(L, which)
         frame:SetPoint("TOPLEFT", L, "CENTER", left, top)
         frame:SetSize((r[3] - r[1]) * pw, (r[4] - r[2]) * ph)
     end
+    local glass, hearth, splash = Pick("glass"), Pick("hearth"), Pick("splash")
     for i, pane in ipairs(L.panes) do
-        local r = P.glass and P.glass[i]
+        local r = glass and glass[i]
         pane:SetShown(r ~= nil)
         if r then Rect(pane, r) end
     end
-    for _, d in ipairs(L.glass) do d.tex:SetShown(P.glass ~= nil) end
-    L.hearth:SetShown(P.hearth ~= nil)
-    if P.hearth then
-        Rect(L.hearth, P.hearth.clip)
-        local c = P.hearth.clip
+    for _, d in ipairs(L.glass) do d.tex:SetShown(glass ~= nil) end
+    L.hearth:SetShown(hearth ~= nil)
+    if hearth then
+        Rect(L.hearth, hearth.clip)
+        local c = hearth.clip
         local cx, cy = Spot((c[1] + c[3]) / 2, (c[2] + c[4]) / 2)
-        local x0 = Spot(P.hearth.bed[1], P.hearth.bed[3])
-        local x1, by = Spot(P.hearth.bed[2], P.hearth.bed[3])
+        local x0 = Spot(hearth.bed[1], hearth.bed[3])
+        local x1, by = Spot(hearth.bed[2], hearth.bed[3])
         L.bed = { x0 - cx, x1 - cx, by - cy, ph }
     end
-    if P.splash then
-        local a = P.splash
+    if splash then
+        local a = splash
         local x0, y0 = Spot(a[1], a[2])
         local x1, y1 = Spot(a[3], a[4])
         L.splashArea = { x0, x1, y1, y0, ph }
@@ -538,6 +664,7 @@ function Noir.ShowPainted(L, which)
     L.breath:ClearAllPoints(); L.breath:SetPoint("CENTER", L, "CENTER", L.mouth[1], L.mouth[2])
     L.drawing, L.eyesOpen = nil, 1
     L.drag, L.nextDrag, L.dragging = 0, GetTime() + 4, false
+    Noir.ShowMotion(L, M, Spot, pw, ph)
     L:Show()
 end
 
@@ -606,6 +733,7 @@ end
 function Noir.Hide(L)
     if not L then return end
     L:Hide()
+    Noir.ShowMotion(L, nil) -- her video's textures go until the next time
 end
 
 -- === EACH FRAME ===============================================================
@@ -623,6 +751,8 @@ function Noir.Step(L, dt, now)
             Pose(L)
         end
     end
+    -- her video plays
+    if L.motion then Noir.ApplyMotion(L, now) end
     -- painted, with frames: now and then she raises the cigarette to her lips, draws on it, lowers
     -- it and breathes the smoke out
     local paintedDrag = L.painted and (L.nframes or 0) > 0
@@ -663,6 +793,7 @@ function Noir.Step(L, dt, now)
     local fx = L.smoke
     if ns.FX and fx then
         fx.acc = fx.acc + dt * ((L.drawing and not drawing) and 1 or (drawing and 9 or 3.5))
+        if L.motion then fx.acc = 0 end -- the video has its own smoke
         while fx.acc >= 1 do
             fx.acc = fx.acc - 1
             pcall(ns.FX.Emit, fx, { tex = "wisp", blend = "BLEND", col = { 0.88, 0.88, 0.9 },
