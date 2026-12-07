@@ -2284,6 +2284,179 @@ do
   ok(s:IsShown() and s:GetAlpha() == 1 and UIParent:GetAlpha() == 0 and s.mouse == true, "fade: away again mid-fade, the screen back in full")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
 end
+-- narrator captions: a noir voice-over as subtitles, now and then
+do
+  local N = ns.Narrator
+  ok(N and N.LINES, "narrator: loaded")
+  N.roll = function() return 0 end -- every chance taken
+  N.lastAt = -1e9
+  local function seconds(n) for _ = 1, n * 20 do clock = clock + 0.05; tick(0.05) end end
+  local function isLine(kind, text, clean)
+    for _, pair in ipairs(N.LINES[kind]) do
+      local want = clean and pair[2] or pair[1]
+      if text == N.Fill(want, N.args or {}) then return true end
+    end
+    return false
+  end
+  -- a lockbox opened (the Shadow Ledger says so)
+  ns.OnLedgerLoot("box", 1234)
+  ok(N.frame:IsShown() and N.kind == "lockbox", "narrator: a lockbox opened: a line")
+  local full = N.line
+  ok(#(N.text.text or "") < #full, "narrator: typed out, not all at once")
+  seconds(2)
+  ok(N.text.text == full and isLine("lockbox", full), "narrator: then the whole line, one of the lockbox lines")
+  seconds(8)
+  ok(not N.frame:IsShown(), "narrator: held a few seconds, then gone")
+  -- rarely: not again within a few minutes
+  ns.OnLedgerLoot("box", 1234)
+  seconds(1)
+  ok(not N.frame:IsShown(), "narrator: no second line so soon")
+  -- a pickpocket haul of 50 silver or more, with the coins in the line where it fits
+  N.lastAt = -1e9
+  ns.OnLedgerLoot("pick", 120)
+  seconds(1)
+  ok(not N.frame:IsShown(), "narrator: a few coppers: not worth a line")
+  ns.OnLedgerLoot("pick", 12345)
+  seconds(1)
+  ok(N.frame:IsShown() and N.kind == "pickpocket" and N.args.coins == "1 gold 23 silver", "narrator: a fat pickpocket haul: a line")
+  seconds(9)
+  -- never mid-fight: it waits for the fight to end
+  N.lastAt = -1e9
+  combat = true
+  ns.OnSpotted()
+  seconds(1)
+  ok(not N.frame:IsShown(), "narrator: spotted mid-fight: nothing yet")
+  combat = false
+  fire("PLAYER_REGEN_ENABLED")
+  seconds(2)
+  ok(N.frame:IsShown() and N.kind == "spotted", "narrator: the fight over, then the line")
+  seconds(9)
+  -- slipping out of a fight: stealth gained mid-fight, the fight over soon after
+  N.lastAt = -1e9
+  combat = true; stealthNow = true
+  fire("UPDATE_STEALTH")
+  combat = false
+  fire("PLAYER_REGEN_ENABLED")
+  seconds(2)
+  ok(N.frame:IsShown() and N.kind == "escape", "narrator: Vanished out of a fight: a line")
+  seconds(9)
+  -- a long stalk: two minutes stealthed (a fresh stealth)
+  N.lastAt = -1e9
+  stealthNow = false; fire("UPDATE_STEALTH")
+  stealthNow = true; fire("UPDATE_STEALTH")
+  seconds(125)
+  ok(N.kind == "stalk", "narrator: two minutes in stealth: a line")
+  stealthNow = false; fire("UPDATE_STEALTH")
+  seconds(9)
+  -- a capital at night
+  N.lastAt = -1e9
+  local realTime, realZone, realRest = GetGameTime, GetRealZoneText, IsResting
+  GetGameTime = function() return 23, 10 end
+  GetRealZoneText = function() return "Stormwind City" end
+  IsResting = function() return true end
+  fire("ZONE_CHANGED_NEW_AREA")
+  seconds(1)
+  ok(N.kind == "city" and N.line:find("Stormwind City", 1, true), "narrator: Stormwind at night: a line, by name")
+  seconds(9)
+  N.lastAt = -1e9
+  GetGameTime = function() return 13, 0 end
+  N.kind = nil
+  fire("ZONE_CHANGED_NEW_AREA")
+  seconds(1)
+  ok(N.kind == nil, "narrator: by day, nothing")
+  GetGameTime, GetRealZoneText, IsResting = realTime, realZone, realRest
+  -- dying comes through even right after another line
+  ns.OnLedgerLoot("box", 1)
+  fire("PLAYER_DEAD")
+  seconds(1)
+  ok(N.kind == "death", "narrator: dying: a line, whatever was said before")
+  seconds(9)
+  -- coming back from AFK
+  N.lastAt = -1e9
+  ns.OnAFKBack()
+  seconds(1)
+  ok(N.kind == "back", "narrator: back from AFK: a line")
+  seconds(9)
+  -- clean language: every line has a clean twin
+  ns.db.narrator.clean = true
+  N.lastAt = -1e9
+  ns.OnLedgerLoot("box", 1)
+  seconds(2)
+  ok(isLine("lockbox", N.line, true), "narrator: clean language: the clean line")
+  ns.db.narrator.clean = false
+  seconds(9)
+  local cussing, twins = false, true
+  for kind, list in pairs(N.LINES) do
+    for _, pair in ipairs(list) do
+      twins = twins and type(pair[1]) == "string" and type(pair[2]) == "string"
+      for _, w in ipairs({ "fuck", "shit", "bastard", "damn", "hell", "ass", "bitch" }) do
+        if pair[2]:lower():find(w, 1, true) then cussing = kind .. ": " .. pair[2] end
+      end
+    end
+  end
+  ok(twins and not cussing, "narrator: every clean line is clean " .. tostring(cussing or ""))
+  -- no line again until the rest of its kind have been said
+  local seen, again = {}, false
+  N.bags.lockbox = nil -- a fresh shuffle
+  for _ = 1, #N.LINES.lockbox do
+    local i = N.Next("lockbox")
+    if seen[i] then again = true end
+    seen[i] = true
+  end
+  ok(not again, "narrator: every lockbox line once before any repeats")
+  -- a preview
+  printed = {}
+  SlashCmdList.STEALTHUI("narrator")
+  ok(N.frame:IsShown(), "/stealthui narrator: a line now")
+  seconds(10)
+end
+-- lockpicking tumblers: a lock above the cast bar while Pick Lock casts
+do
+  local T = ns.Tumblers
+  ok(T and T.frame, "tumblers: loaded")
+  local realCI, realPlay = UnitCastingInfo, PlaySoundFile
+  local sounds = {}
+  PlaySoundFile = function(path) sounds[#sounds + 1] = path; return true, #sounds end
+  local castStart
+  UnitCastingInfo = function(u)
+    if u == "player" and castStart then return "Pick Lock", "", nil, castStart * 1000, (castStart + 5) * 1000, false, "g", false, 1804 end
+  end
+  local function setCount() local n = 0 for _, p in ipairs(T.pins) do if p.set then n = n + 1 end end return n end
+  local function heard(name) local n = 0 for _, s in ipairs(sounds) do if s:find(name, 1, true) then n = n + 1 end end return n end
+  castStart = clock
+  fire("UNIT_SPELLCAST_START", "player", "g", 1804)
+  ok(T.frame:IsShown() and #T.pins == 5 and setCount() == 0, "tumblers: Pick Lock: a lock with five pins, none set")
+  clock = clock + 2.5; tick(0.05)
+  ok(setCount() >= 2 and setCount() <= 3, "tumblers: halfway through the cast, about half the pins up")
+  ok(heard("lock_click") == setCount(), "tumblers: a click for each pin")
+  clock = clock + 2.4; tick(0.05)
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 1804)
+  ok(setCount() == 5 and T.opened and heard("lock_open") == 1, "tumblers: picked: every pin up, the plug turns, a heavier clack")
+  for _ = 1, 40 do clock = clock + 0.05; tick(0.05) end
+  ok(not T.frame:IsShown(), "tumblers: then it fades away")
+  -- interrupted: the pins drop
+  castStart = clock
+  fire("UNIT_SPELLCAST_START", "player", "g2", 1804)
+  clock = clock + 2.5; tick(0.05)
+  fire("UNIT_SPELLCAST_INTERRUPTED", "player", "g2", 1804)
+  ok(setCount() == 0 and not T.opened and heard("lock_fail") == 1, "tumblers: interrupted: the pins drop, with a rattle")
+  for _ = 1, 40 do clock = clock + 0.05; tick(0.05) end
+  ok(not T.frame:IsShown(), "tumblers: and it fades away")
+  -- any other spell: nothing
+  fire("UNIT_SPELLCAST_START", "player", "g3", 2098)
+  ok(not T.frame:IsShown(), "tumblers: other spells: no lock")
+  -- sounds off
+  ns.db.tumblers.sound = false
+  local before = #sounds
+  castStart = clock
+  fire("UNIT_SPELLCAST_START", "player", "g4", 1804)
+  clock = clock + 4.9; tick(0.05)
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g4", 1804)
+  ok(#sounds == before and T.opened, "tumblers: sounds off: the lock still turns, silently")
+  ns.db.tumblers.sound = true
+  for _ = 1, 40 do clock = clock + 0.05; tick(0.05) end
+  UnitCastingInfo, PlaySoundFile = realCI, realPlay
+end
 -- glints over NPCs (on their nameplates) don't show through the AFK screen
 do
   local keep = { UnitIsPlayer = UnitIsPlayer, UnitIsFriend = UnitIsFriend, UnitPlayerControlled = UnitPlayerControlled,

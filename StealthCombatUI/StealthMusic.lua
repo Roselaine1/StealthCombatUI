@@ -319,6 +319,7 @@ end
 local spotToken = 0
 -- Mark the mobs targeting you; again a moment later for any that turn on you just after.
 local function Spotted(again)
+    if not again and ns.OnSpotted then pcall(ns.OnSpotted) end -- (the narrator)
     if not DB().exclaim then return end
     if not again then spotToken = spotToken + 1; wipe(markFor) end
     local token = spotToken

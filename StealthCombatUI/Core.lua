@@ -114,6 +114,14 @@ ns.DEFAULTS = {
     lure = {
         enabled = true,           -- one-click lure button while a fishing pole is equipped
     },
+    narrator = {
+        enabled = true,           -- a noir voice-over as subtitles, now and then (Narrator.lua)
+        clean   = false,          -- clean lines instead of salty ones
+    },
+    tumblers = {
+        enabled = true,           -- a lock's pins clicking up while Pick Lock casts (Tumblers.lua)
+        sound   = true,           -- with their clicks
+    },
     camp = {
         enabled = true,           -- the camp button at a campfire with room (Camp.lua)
         point   = nil,            -- where you moved it
@@ -480,6 +488,8 @@ ns.MODULE_INFO = {
     { key = "Bags",        cat = "gear",      label = "Bags",                desc = "Keeps your bags in a fixed order, and B opens the reagent bag too." },
     { key = "Merchant",    cat = "gear",      label = "Merchant",            desc = "Sells gray items and repairs your gear at vendors." },
     { key = "Lure",        cat = "gear",      label = "Lure button",         desc = "One click puts your best lure on your fishing pole.", setting = "lure.enabled" },
+    { key = "Narrator",    cat = "social",    label = "Narrator captions",   desc = "A detective's voice-over as subtitles, now and then: a lockbox cracked, a fat pickpocket haul, slipping out of a fight, a rare dead, a capital at night, dying. Rarely, and never mid-fight. Salty unless you pick clean language.", setting = "narrator.enabled" },
+    { key = "Tumblers",    cat = "class",     label = "Lockpicking tumblers", desc = "While Pick Lock casts, a lock above the cast bar: its pins click up one by one, then the plug turns (or the pins drop if it fails).", classes = { ROGUE = true }, setting = "tumblers.enabled" },
     { key = "Camp",        cat = "social",    label = "Camp button",         desc = "At a campfire with room, a button opens a ring of the camp items in your bags (Camp Tent, Camp Chair...) to put one down. It stays away once the game says the camp is full, and while your hour is running.", setting = "camp.enabled" },
     { key = "Auction",     cat = "economy",   label = "Auction prices",      desc = "Auction house prices in tooltips (Artisan Ledger's prices when it's installed)." },
     { key = "Restock",     cat = "economy",   label = "Restock",             desc = "Keeps reagents, poisons and the like topped up at vendors." },

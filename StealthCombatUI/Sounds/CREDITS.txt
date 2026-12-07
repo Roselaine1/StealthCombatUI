@@ -10,6 +10,8 @@ Rogue AFK soundtrack (afk_rogue_2 "Rain on the Venetian Blinds", afk_rogue_3 "Mi
 generator, matched in loudness to afk_rogue. Rose's own: in a GitHub Desktop copy only, not the download.
 
 Codec ring (codec.ogg): original, made for StealthCombatUI by tools/music/codec_ring.py.
+Lock sounds (lock_click.ogg, lock_open.ogg, lock_fail.ogg): original, made for StealthCombatUI by tools/music/lock_sounds.py.
+Silence (silence.ogg, noir_motion_here.ogg): a moment of silence, made with ffmpeg.
 Codec font (Fonts/Orbitron-*.ttf): Orbitron by The League of Moveable Type / the Orbitron Project Authors,
 SIL Open Font License 1.1 (Fonts/OFL.txt).
 

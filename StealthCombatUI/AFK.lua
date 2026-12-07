@@ -627,6 +627,7 @@ function Finish()
     if screen.noir then ns.AFKNoir.Hide(screen.noir) end
     noirOn, forcedScene = false, nil
     UIParent:SetAlpha(uiAlpha or 1)
+    if ns.OnAFKBack then pcall(ns.OnAFKBack) end -- (the narrator)
 end
 
 local function Leave(now)

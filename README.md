@@ -32,7 +32,8 @@ An all-in-one interface addon for **World of Warcraft: Forever** (modern client,
 - **Farming tracker.** Any items, reputations (with cloth turn-in maths), gold and XP: per hour, goals and time left, with loot valued at Artisan Ledger's best price (`/stealthui farm`).
 - **Interrupt cue.** Your interrupt (Kick, Pummel, Counterspell...) glows blue on your bars while the target casts something you can stop (`/stealthui interrupt`).
 - **Cooldown strip.** Your big cooldowns in a row under your character, with a dark sweep while they recharge and a flash when they're ready (`/stealthui cooldowns`).
-- **Rogue extras.** The Shadow Ledger (pickpocket and lockbox gold tracking) and one-click lockpicking. The poison button glows green while a weapon has no poison.
+- **Narrator captions.** Now and then, a line in a noir detective's voice types out at the bottom of the screen after something worth one: a lockbox cracked, a fat pickpocket haul, slipping out of a fight, a rare dead, a capital at night, dying, a long stalk in stealth, being spotted, a Sap, coming back from AFK. Rarely (at most one every few minutes) and never mid-fight. Salty by default; "Clean language" in the settings for clean lines. `/stealthui narrator` for a line now.
+- **Rogue extras.** The Shadow Ledger (pickpocket and lockbox gold tracking) and one-click lockpicking. While Pick Lock casts, a lock's tumblers click up one by one above the cast bar, then the plug turns (or the pins drop if it fails); `/stealthui tumblers` for a look. The poison button glows green while a weapon has no poison.
 - **Small extras.** Custom PvP kill and death sounds, loot pop-ups, and a UI scale below the game's 64% minimum.
 - **Window sizes.** Every window can be resized on its own: hold Ctrl and scroll over it, or use `/stealthui size`.
 

@@ -26,6 +26,8 @@ ClassTools.lua
 Buffs.lua
 Lure.lua
 Camp.lua
+Narrator.lua
+Tumblers.lua
 Wardrobe.lua
 Bags.lua
 HUD.lua

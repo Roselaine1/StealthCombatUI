@@ -303,6 +303,7 @@ ns.On("LOOT_CLOSED", function()
     C_Timer.After(0.3, function()
         local gained = GetMoney() - done.money
         if gained > 0 then AddCoins(done.kind, gained) end
+        if ns.OnLedgerLoot then pcall(ns.OnLedgerLoot, done.kind, gained) end -- (the narrator)
         ns.lootKind = nil
         Refresh()
     end)
