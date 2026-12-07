@@ -1729,7 +1729,7 @@ do
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   PlaySoundFile = oldPSF
 end
--- noir AFK screen for rogues: an office when rested, a lamppost street when not
+-- noir AFK screen for rogues: painted backdrops, with your own character placed in them
 do
   local realCreate, realResting = CreateFrame, IsResting
   local actors = {}
@@ -1741,29 +1741,26 @@ do
       f.SetCameraPosition = function(self, x, y, z) self.cam = { x, y, z } end
       f.CreateActor = function()
         local a = setmetatable({ shown = true, loaded = true }, ActorMT)
-        a.SetModelByUnit = function(self, u) self.unit, self.file = u, nil end
-        a.SetModelByFileID = function(self, id) self.file, self.unit = id, nil; self.loaded = id ~= 1934825 end
+        a.SetModelByUnit = function(self, u) self.unit = u end
         a.SetAnimation = function(self, id) self.anim = id end
+        a.SetPosition = function(self, x, y, z) self.pos = { x, y, z } end
         a.SetRoll = function(self, v) self.roll = v end
         a.SetDesaturation = function(self, v) self.desat = v end
+        a.SetScale = function(self, v) self.scale = v end
+        a.SetAlpha = function(self, v) self.alpha = v end
         a.Show = function(self) self.shown = true end
         a.Hide = function(self) self.shown = false end
-        a.SetShown = function(self, v) self.shown = v and true or false end
         a.IsShown = function(self) return self.shown end
         a.IsLoaded = function(self) return self.loaded end
-        a.SetScale = function(self, v) self.scale = v end
-        a.GetActiveBoundingBox = function(self)
-          if self.file == 198303 then return { x = 0, y = 0, z = 0 }, { x = 1, y = 1, z = 2 } end -- the lamppost: 2 yards as made
-          return { x = 0, y = 0, z = 0 }, { x = 1, y = 1, z = 1 }
-        end
+        a.GetActiveBoundingBox = function(self) return { x = 0, y = 0, z = 0 }, { x = 1, y = 1, z = 2 } end -- 2 yards standing
         table.insert(actors, a)
         return a
       end
     end
     return f
   end
-  local function Shown(id) for _, a in ipairs(actors) do if a.shown and a.file == id then return a end end end
   local function Me() for _, a in ipairs(actors) do if a.shown and a.unit == "player" then return a end end end
+  local function Near(a, b) return a and b and math.abs(a - b) < 0.001 end
   local rested = true
   IsResting = function() return rested end
   ns.AFKNoir.failed = nil
@@ -1775,62 +1772,59 @@ do
   local L = s.noir
   ok(s:IsShown() and L and L:IsShown(), "noir: a rogue away at an inn gets the noir screen")
   ok(not s.stage:IsShown() and cameraSpin == nil, "noir: the classic stage is hidden and the camera stays still")
+  ok(L.art.texture and L.art.texture:find("noir_office", 1, true), "noir office: the painted office behind her: " .. tostring(L.art.texture))
   ok(L.scene.lightType == 0, "noir: a directional light (type 0), so she isn't a black silhouette")
-  local view = ns.AFKNoir.SCENES.office.view
-  local tanV = math.tan(view.fov / 2) / (140 / 100)
-  local back = view.center[1] - (view.height / 2) / tanV
-  ok(L.scene.cam and math.abs(L.scene.cam[1] - back) < 0.01 and L.scene.cam[3] == view.center[3],
-    "noir office: the camera stands back far enough for the whole scene: " .. tostring(L.scene.cam and L.scene.cam[1]))
-  local px, py = ns.AFKNoir.Project("office", { view.center[1] + 3, view.center[2], view.center[3] }, 140, 100)
-  local rx = ns.AFKNoir.Project("office", { view.center[1] + 3, view.center[2] - 1, view.center[3] }, 140, 100)
-  ok(math.abs(px) < 0.001 and math.abs(py) < 0.001 and rx > 0, "noir: points in the scene land where the camera sees them (+y is left)")
+  -- the painting covers the screen without stretching: 140 x 100 is narrower than the painting,
+  -- so it's as tall as the screen and a little is trimmed off the sides
+  local pw, ph = ns.AFKNoir.Fit("office", 140, 100)
+  ok(Near(ph, 100) and Near(pw, 100 * ns.AFKNoir.SCENES.office.aspect), "noir: the painting covers the screen at its own shape")
+  local ww, wh = ns.AFKNoir.Fit("office", 2576, 1000)
+  ok(Near(ww, 2576) and wh > 1000, "noir: on a wider screen, as wide as the screen and trimmed top and bottom")
+  -- the middle of the painting is straight ahead of the camera
+  local cy, cz = ns.AFKNoir.PaintingToScene("office", 0.5, 0.5, 140, 100)
+  ok(Near(cy, 0) and Near(cz, ns.AFKNoir.CAMERA.z), "noir: the painting's centre is straight ahead of the camera")
+  local ry = ns.AFKNoir.PaintingToScene("office", 0.8, 0.5, 140, 100)
+  ok(ry > 0, "noir: right in the painting is +y in the scene")
+  -- her: in the armchair, sized from her own model
   local me = Me()
-  ok(me and me.anim == 103, "noir office: she sits in a chair")
-  ok(Shown(198175) and Shown(198114), "noir office: at a desk, in a chair")
-  ok(Shown(198327) and Shown(198016) and Shown(198360), "noir office: a lantern, a book and a mug")
-  ok(Shown(1934825), "noir office: a fireplace")
-  local gray = true
-  for _, a in ipairs(actors) do
-    if a.shown and a.file ~= 1934825 and a.desat ~= 1 then gray = false end
-  end
-  ok(gray and Shown(1934825).desat ~= 1, "noir office: everything gray but the fire")
-  ok(L.title.text and L.title.text:find("After hours", 1, true), "noir office: \"After hours\": " .. tostring(L.title.text))
+  local spec = ns.AFKNoir.SCENES.office.me
+  local fy, fz, k = ns.AFKNoir.PaintingToScene("office", spec.feet[1], spec.feet[2], 140, 100)
+  ok(me and Near(me.pos[1], 0) and Near(me.pos[2], fy) and Near(me.pos[3], fz), "noir office: her feet where the armchair stands in the painting")
+  ok(me.alpha == 0, "noir: hidden until she's sized, so she doesn't pop")
+  tick(0.05)
+  ok(Near(me.scale, spec.height * ph * k / 2), "noir office: sized from her own model to fit the chair: " .. tostring(me.scale))
+  ok(me.anim == 103 and me.alpha == 1 and me.desat == 1, "noir office: then she sits, in gray")
   local nameAt = L.name.anchors[#L.name.anchors]
   ok(nameAt[1] == "BOTTOMRIGHT", "noir: chat on the left, so the words sit bottom right, clear of it")
+  ok(L.title.text and L.title.text:find("After hours", 1, true), "noir office: \"After hours\": " .. tostring(L.title.text))
   local inSet = false
   for _, line in ipairs(ns.AFKNoir.LINES.office) do if L.quote.text and L.quote.text:find(line, 1, true) then inSet = true end end
   ok(inSet, "noir office: a line from the office set: " .. tostring(L.quote.text))
-  for _ = 1, 3 do tick(0.05) end
-  ok(Shown(198175).scale and math.abs(Shown(198175).scale - 0.9) < 0.001, "noir office: the desk sized from its own model, to 0.9 yards")
-  runTimers()
-  ok(Shown(198067) and not Shown(1934825), "noir office: no Kul Tiras fireplace in this game, a brazier in its place")
+  ok(L.firelight:IsShown() and not L.halo:IsShown(), "noir office: firelight flickers over the fireplace")
   for _ = 1, 40 do tick(0.05) end
   ok(#errors == 0, "noir office: runs cleanly " .. table.concat(errors, " | "))
   -- leaving the rested area while away
   rested = false; fire("PLAYER_UPDATE_RESTING")
-  ok(Shown(198303), "noir: out of the rested area, the street and its lamppost")
-  for _ = 1, 3 do tick(0.05) end
-  ok(math.abs((Shown(198303).scale or 0) - 1.8) < 0.001, "noir street: the lamppost sized to 3.6 yards from its own 2")
+  ok(L.art.texture:find("noir_street", 1, true), "noir: out of the rested area, the painted street")
   me = Me()
-  ok(me and me.anim == 0 and me.roll and me.roll ~= 0, "noir street: standing, leaning on the pole")
-  ok(not Shown(198175) and not Shown(198114) and not Shown(198067), "noir street: no office furniture left behind")
+  local st = ns.AFKNoir.SCENES.street.me
+  local sy, sz = ns.AFKNoir.PaintingToScene("street", st.feet[1], st.feet[2], 140, 100)
+  tick(0.05)
+  ok(Near(me.pos[2], sy) and Near(me.pos[3], sz) and me.anim == 0 and me.roll == st.roll, "noir street: by the lamppost, standing, leaning on it")
+  ok(L.halo:IsShown() and not L.firelight:IsShown(), "noir street: the lamp's halo breathes, no firelight")
   ok(L.title.text:find("Waiting in the rain", 1, true), "noir street: \"Waiting in the rain\"")
   for _ = 1, 40 do tick(0.05) end
   ok(#errors == 0, "noir street: runs cleanly " .. table.concat(errors, " | "))
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(not s:IsShown(), "noir: back, the screen goes")
-  -- the fireplace check after the screen has closed: nothing happens
-  rested = true; afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
-  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
-  runTimers()
-  ok(not s:IsShown() and #errors == 0, "noir: a late fireplace check after closing does nothing")
   -- previews of each scene
+  rested = true
   SlashCmdList.STEALTHUI("afk test street")
-  ok(s:IsShown() and Shown(198303) and not Shown(198175), "/stealthui afk test street: the street, even at an inn")
+  ok(s:IsShown() and L.art.texture:find("noir_street", 1, true), "/stealthui afk test street: the street, even at an inn")
   SlashCmdList.STEALTHUI("afk test")
   ok(not s:IsShown(), "and closes")
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
-  ok(Shown(198175) and not Shown(198303), "noir: the next real AFK follows where you are again")
+  ok(L.art.texture:find("noir_office", 1, true), "noir: the next real AFK follows where you are again")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   -- switched off: the classic rogue screen
   db.afkScreen.noir = false

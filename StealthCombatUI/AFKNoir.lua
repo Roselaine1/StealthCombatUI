@@ -1,20 +1,19 @@
 -- StealthCombatUI — Noir AFK scenes (rogues)
--- The rogue's AFK screen as a gray detective-film still, built from the game's own models:
---   · rested (an inn, a city): the office. She sits in a chair at a desk, smoking, with a
---     lantern, a book and a mug, a fireplace to one side and light falling through blinds.
---   · anywhere else: the street. She leans on a Duskwood lamppost in its cone of light, in
---     the rain.
--- Everything is drained of colour but the fire and the cigarette's ember. The game has no
--- cigarette, so the ember and its smoke are drawn on top.
+-- The rogue's AFK screen as a gray film-noir still: a painted backdrop (Rose's own art, in
+-- Textures/noir_*.tga) with your own character placed into it, drained of colour.
+--   · rested (an inn, a city): the office. She sits in the armchair by the fire, smoking.
+--   · anywhere else: the street. She leans on the lamppost in the rain, by a chalk outline.
+-- The game has no cigarette, so its ember and smoke are drawn on top, with the rain, the fog,
+-- the firelight's flicker and the lamp's halo.
 --
 -- Used by AFK.lua when you play a rogue and "Noir scenes" is on. Without a ModelScene (an old
 -- client) it gives up and the classic rogue screen shows.
--- To line the pieces up, edit SCENES below: positions are in yards, x away from the camera,
--- y to the left, z up; yaw in radians, where pi faces the camera. The camera stands back far
--- enough that view.height yards fit on screen around view.center. Props with a height are
--- sized from their own model to that many yards, whatever scale the model was made at. The
--- ember, the firelight and the lamp's glow are points in the scene too, drawn where the
--- camera sees them.
+--
+-- Lining her up: everything in SCENES is measured on the painting, from its top-left corner
+-- (0, 0) to its bottom-right (1, 1). me.feet is where her feet go; me.height is how tall she
+-- stands, as a share of the painting's height (she's sized from her own model, so every race
+-- fits). ember is her hand, in her own standing heights: across (+ is right) and up from her
+-- feet.
 
 local _, ns = ...
 local Noir = {}
@@ -22,39 +21,25 @@ ns.AFKNoir = Noir
 
 local TEX = "Interface\\AddOns\\StealthCombatUI\\Textures\\"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-
-local DESK, CHAIR, LANTERN, BOOK, MUG = 198175, 198114, 198327, 198016, 198360
-local FIREPLACE, BRAZIER, LAMPPOST = 1934825, 198067, 198303
 local SIT_CHAIR, STAND = 103, 0
+
+-- She stands this far in front of the camera; any distance works, as she's sized to the painting.
+Noir.CAMERA = { distance = 12, z = 1.5, fov = 0.8 }
 
 Noir.SCENES = {
     office = {
-        view = { center = { 0, -0.15, 1.05 }, height = 2.8, fov = 0.8 },
-        light = { dir = { 0.55, -0.45, -0.7 }, ambient = 0.45, diffuse = 0.9 },
-        me = { pos = { 0.35, 0, 0 }, yaw = math.pi, anim = SIT_CHAIR },
-        props = {
-            { file = CHAIR, pos = { 0.5, 0, 0 }, yaw = math.pi, height = 1.2 },
-            { file = DESK, pos = { -0.45, 0, 0 }, yaw = math.pi / 2, height = 0.9 },
-            { file = LANTERN, pos = { -0.5, 0.55, 0.9 }, height = 0.4 },
-            { file = BOOK, pos = { -0.5, -0.35, 0.9 }, yaw = 0.4, height = 0.08 },
-            { file = MUG, pos = { -0.55, -0.6, 0.9 }, height = 0.15 },
-            -- Kul Tiras's fireplace, if this game has it; the Stormwind brazier if not
-            { file = FIREPLACE, fallback = BRAZIER, pos = { 1.4, 1.9, 0 }, yaw = -math.pi / 2,
-              height = 1.8, fallbackHeight = 1.2, colour = true },
-        },
-        ember = { -0.3, -0.35, 0.95 }, -- the cigarette: her hand, resting on the desk
-        fire = { 1.4, 1.9, 0.6 },      -- where the firelight comes from
-        blinds = true,
+        art = "noir_office", aspect = 1376 / 768,
+        me = { feet = { 0.607, 0.885 }, height = 0.60, yaw = math.pi + 0.25, anim = SIT_CHAIR },
+        light = { dir = { 0.5, 0.6, -0.6 }, ambient = 0.42, diffuse = 0.9 },
+        ember = { 0.17, 0.33 },             -- her hand on the armrest
+        fire = { 0.865, 0.63, 0.16 },       -- the fireplace's opening: across, down, size
     },
     street = {
-        view = { center = { 0, -0.35, 1.9 }, height = 4.4, fov = 0.8 },
-        light = { dir = { 0.6, 0.5, -0.65 }, ambient = 0.4, diffuse = 0.85 },
-        me = { pos = { 0, 0, 0 }, yaw = math.pi - 0.35, roll = -0.1, anim = STAND },
-        props = {
-            { file = LAMPPOST, pos = { 0.25, -0.55, 0 }, yaw = math.pi, height = 3.6 },
-        },
-        ember = { -0.1, -0.3, 0.95 },  -- her hand at her side
-        lamp = { 0.25, -0.55, 3.4 },   -- the lamp's head
+        art = "noir_street", aspect = 1376 / 768,
+        me = { feet = { 0.30, 0.865 }, height = 0.47, yaw = math.pi - 0.35, roll = 0.12, anim = STAND },
+        light = { dir = { 0.3, 0.6, -0.75 }, ambient = 0.4, diffuse = 0.85 },
+        ember = { 0.13, 0.47 },             -- her hand at her side
+        lamp = { 0.235, 0.10, 0.20 },       -- the lantern
         rain = true, fog = true,
     },
 }
@@ -73,7 +58,7 @@ Noir.LINES = {
         "This city never sleeps. It just closes one eye.",
         "The lamp keeps me honest. The shadows keep me employed.",
         "Rain washes the streets. It never washes the names.",
-        "I don't go looking for trouble. I lean on a lamppost and let it find me.",
+        "Somebody drew a line around the last fellow who leaned here. I don't plan on needing one.",
         "Every footstep out here has a price. I'm just here to collect.",
         "Somewhere a guard is counting coins that aren't there anymore.",
     },
@@ -92,26 +77,33 @@ local function Try(obj, method, ...)
     if fn then return pcall(fn, obj, ...) end
 end
 
--- The camera for a scene on a w x h layer: where it stands, and the tangents of half its
--- horizontal and vertical field of view. The game's field of view is the horizontal one.
-local function Camera(which, w, h)
-    local v = Noir.SCENES[which].view
-    local aspect = (w and h and h > 0) and w / h or 16 / 9
-    local tanH = math.tan(v.fov / 2)
-    local tanV = tanH / aspect
-    local back = (v.height / 2) / tanV
-    return { v.center[1] - back, v.center[2], v.center[3] }, tanH, tanV
+-- === THE PAINTING AND THE SCENE ===============================================
+
+-- The painting's size on a w x h layer: it covers the whole layer at its own shape, so on a
+-- screen of another shape a little is cut off the sides or the top and bottom.
+function Noir.Fit(which, w, h)
+    local aspect = Noir.SCENES[which].aspect
+    if w / h > aspect then return w, w / aspect end
+    return h * aspect, h
 end
 
--- Where a point of the scene shows on the layer, in pixels from its centre (nil if behind the camera).
-function Noir.Project(which, p, w, h)
-    local cam, tanH, tanV = Camera(which, w, h)
-    local dx = p[1] - cam[1]
-    if dx < 0.01 then return nil end
-    return -((p[2] - cam[2]) / dx) / tanH * (w / 2), ((p[3] - cam[3]) / dx) / tanV * (h / 2)
+-- A point on the painting (0..1 across and down) as a place in the scene, in yards: y (+ is
+-- right on screen) and z, at the depth she stands; and how many yards one layer pixel is there.
+function Noir.PaintingToScene(which, u, v, w, h)
+    local pw, ph = Noir.Fit(which, w, h)
+    local ox, oy = (u - 0.5) * pw, (0.5 - v) * ph
+    local c = Noir.CAMERA
+    local k = c.distance * math.tan(c.fov / 2) / (w / 2)
+    return ox * k, c.z + oy * k, k
 end
 
--- How tall a loaded model is as made, in yards (its bounding box), or nil.
+-- A point on the painting as an offset in layer pixels from the layer's centre.
+local function PaintingToLayer(which, u, v, w, h)
+    local pw, ph = Noir.Fit(which, w, h)
+    return (u - 0.5) * pw, (0.5 - v) * ph
+end
+
+-- How tall a loaded model stands, in yards (its bounding box), or nil.
 local function ModelHeight(a)
     if not a.GetActiveBoundingBox then return nil end
     local ok, b, t, c, _, _, f = pcall(a.GetActiveBoundingBox, a)
@@ -156,8 +148,8 @@ local function Glow(L, layer, w, h, r, g, b, a, blend)
     return t
 end
 
--- The layer over the AFK screen: a dark room, the 3D scene, the light, the weather, the text.
--- Returns nil (and gives up for the session) when this client can't stage a scene.
+-- The layer over the AFK screen: the painting, her in a 3D scene, the weather, the ember and
+-- the words. Returns nil (and gives up for the session) when this client can't stage a scene.
 function Noir.Build(screen)
     if Noir.failed then return nil end
     local L = CreateFrame("Frame", nil, screen)
@@ -166,43 +158,29 @@ function Noir.Build(screen)
         L:SetAllPoints(screen)
         L:SetFrameLevel((screen:GetFrameLevel() or 1) + 1)
         local back = L:CreateTexture(nil, "BACKGROUND")
-        back:SetAllPoints(); back:SetColorTexture(0.075, 0.075, 0.08, 1)
+        back:SetAllPoints(); back:SetColorTexture(0.03, 0.03, 0.035, 1)
+        L.art = L:CreateTexture(nil, "BACKGROUND", nil, 1)
 
         local scene = CreateFrame("ModelScene", nil, L)
         scene:SetAllPoints(L)
         scene:SetFrameLevel(L:GetFrameLevel() + 1)
-        local probe = scene.CreateActor and scene:CreateActor()
-        if not probe then error("this client can't put actors in a scene") end
-        probe:Hide()
-        L.scene, L.sets, L.sizing = scene, {}, {}
+        local me = scene.CreateActor and scene:CreateActor()
+        if not me then error("this client can't put actors in a scene") end
+        L.scene, L.me = scene, me
 
-        -- everything 2D sits on a frame above the scene
+        -- everything 2D in front of her sits on a frame above the scene
         local top = CreateFrame("Frame", nil, L)
         top:SetAllPoints(L)
         top:SetFrameLevel(scene:GetFrameLevel() + 5)
         L.top = top
 
-        -- light through the blinds: diagonal stripes across the right of the room
-        L.blinds = {}
-        for i = 1, 7 do
-            local s = top:CreateTexture(nil, "BACKGROUND")
-            s:SetTexture(WHITE); s:SetBlendMode("ADD")
-            s:SetVertexColor(0.85, 0.85, 0.9); s:SetAlpha(0.028)
-            s:SetSize(1400, 16)
-            s:SetPoint("CENTER", L, "CENTER", 380 + i * 16, 260 - i * 40)
-            if s.SetRotation then s:SetRotation(-0.42) end
-            L.blinds[i] = s
-        end
-        -- firelight, warm: the only colour in the room besides the ember
-        L.firelight = Glow(top, "BACKGROUND", 900, 900, 1, 0.55, 0.2, 0.22)
-        -- the street lamp's cone and its bulb
-        L.cone = Glow(top, "BACKGROUND", 420, 820, 0.9, 0.9, 0.85, 0.13)
-        L.bulb = Glow(top, "ARTWORK", 90, 90, 1, 1, 0.92, 0.6)
+        L.firelight = Glow(top, "BACKGROUND", 200, 200, 1, 0.5, 0.15, 0.12)
+        L.halo = Glow(top, "BACKGROUND", 200, 200, 1, 1, 0.95, 0.12)
         -- rain
         L.rain = {}
-        for i = 1, 70 do
+        for i = 1, 60 do
             local d = top:CreateTexture(nil, "ARTWORK")
-            d:SetTexture(WHITE); d:SetVertexColor(0.8, 0.82, 0.88); d:SetAlpha(0.16)
+            d:SetTexture(WHITE); d:SetVertexColor(0.8, 0.82, 0.88); d:SetAlpha(0.12)
             d:SetSize(1, 26)
             if d.SetRotation then d:SetRotation(0.14) end
             L.rain[i] = { tex = d, x = math.random() * 1.1, y = math.random() * 1.05, v = 0.8 + math.random() * 0.5 }
@@ -210,7 +188,7 @@ function Noir.Build(screen)
         -- low fog
         L.fog = {}
         for i = 1, 3 do
-            local f = Glow(top, "ARTWORK", 1100, 300, 0.55, 0.55, 0.6, 0.12, "BLEND")
+            local f = Glow(top, "ARTWORK", 1100, 260, 0.55, 0.55, 0.6, 0.08, "BLEND")
             L.fog[i] = { tex = f, x = (i - 2) * 500, speed = 6 + i * 4 }
         end
         -- the cigarette: an ember, and smoke rising from it
@@ -222,10 +200,10 @@ function Noir.Build(screen)
         L.smoke = smoke
         -- the edges darkened, and an old film's flicker
         local edges = {
-            { "TOPLEFT", "TOPRIGHT", "VERTICAL", 0, 0.85, "height", 220 },
-            { "BOTTOMLEFT", "BOTTOMRIGHT", "VERTICAL", 0.9, 0, "height", 260 },
-            { "TOPLEFT", "BOTTOMLEFT", "HORIZONTAL", 0.8, 0, "width", 300 },
-            { "TOPRIGHT", "BOTTOMRIGHT", "HORIZONTAL", 0, 0.8, "width", 300 },
+            { "TOPLEFT", "TOPRIGHT", "VERTICAL", 0, 0.7, "height", 200 },
+            { "BOTTOMLEFT", "BOTTOMRIGHT", "VERTICAL", 0.75, 0, "height", 230 },
+            { "TOPLEFT", "BOTTOMLEFT", "HORIZONTAL", 0.65, 0, "width", 260 },
+            { "TOPRIGHT", "BOTTOMRIGHT", "HORIZONTAL", 0, 0.65, "width", 260 },
         }
         for _, e in ipairs(edges) do
             local t = top:CreateTexture(nil, "BORDER")
@@ -234,18 +212,15 @@ function Noir.Build(screen)
             Gradient(t, e[3], e[4], e[5])
         end
         L.flicker = top:CreateTexture(nil, "OVERLAY")
-        L.flicker:SetAllPoints(); L.flicker:SetColorTexture(0, 0, 0, 0.05)
+        L.flicker:SetAllPoints(); L.flicker:SetColorTexture(0, 0, 0, 0.04)
 
-        -- the words, bottom left, plain white
+        -- the words, in a bottom corner, plain white
         L.name = Text(top, "GameFontNormalHuge", 34, 0.95, 0.95, 0.95)
-        L.name:SetPoint("BOTTOMLEFT", L, "BOTTOMLEFT", 70, 150)
         L.sub = Text(top, "GameFontHighlight", 14, 0.65, 0.65, 0.68)
-        L.sub:SetPoint("TOPLEFT", L.name, "BOTTOMLEFT", 2, -6)
         L.title = Text(top, "GameFontHighlightLarge", 17, 0.85, 0.85, 0.85)
-        L.title:SetPoint("TOPLEFT", L.sub, "BOTTOMLEFT", 0, -12)
         L.quote = Text(top, "GameFontHighlight", 15, 1, 1, 1)
-        L.quote:SetPoint("TOPLEFT", L.title, "BOTTOMLEFT", 0, -8)
         L.quote:SetWidth(620)
+        Noir.PlaceText(L, "left")
     end)
     if not ok then
         Noir.failed = true
@@ -260,61 +235,30 @@ end
 
 -- === SHOWING A SCENE ==========================================================
 
-local function Place(actor, spec)
-    local p = spec.pos
-    Try(actor, "SetPosition", p[1], p[2], p[3])
-    Try(actor, "SetYaw", spec.yaw or 0)
-    Try(actor, "SetPitch", spec.pitch or 0)
-    Try(actor, "SetRoll", spec.roll or 0)
-    Try(actor, "SetScale", spec.scale or 1)
-end
-
--- Once a prop's model has loaded, size it to the yards its spec asks for.
-local function SizeWhenLoaded(L, actor, height)
-    if height then L.sizing[#L.sizing + 1] = { actor = actor, height = height } end
-end
-
-local function BuildSet(L, which)
-    local S = Noir.SCENES[which]
-    local set = { props = {} }
-    set.me = L.scene:CreateActor()
-    Place(set.me, S.me)
-    Try(set.me, "SetDesaturation", 1)
-    for i, spec in ipairs(S.props) do
-        local a = L.scene:CreateActor()
-        a:SetModelByFileID(spec.file)
-        Place(a, spec)
-        if not spec.colour then Try(a, "SetDesaturation", 1) end
-        SizeWhenLoaded(L, a, spec.height)
-        set.props[i] = { actor = a, spec = spec }
-    end
-    L.sets[which] = set
-    return set
-end
-
-local function ShowSet(set, on)
-    if not set then return end
-    Try(set.me, on and "Show" or "Hide")
-    for _, p in ipairs(set.props) do Try(p.actor, on and "Show" or "Hide") end
+-- Her size and pose, once her model has loaded and could be measured standing.
+local function Pose(L)
+    local S = Noir.SCENES[L.which]
+    local scale = S.me.height * L.ph * L.k / (L.myHeight or 2.2)
+    Try(L.me, "SetScale", math.max(0.05, math.min(50, scale)))
+    Try(L.me, "SetAnimation", S.me.anim)
+    Try(L.me, "SetAlpha", 1)
+    L.posing = false
 end
 
 function Noir.Show(L, which)
     local S = Noir.SCENES[which] or Noir.SCENES.office
     L.which = which
-    for name, set in pairs(L.sets) do if name ~= which then ShowSet(set, false) end end
-    local set = L.sets[which] or BuildSet(L, which)
-    ShowSet(set, true)
-    -- her, as she is now (gear changes between visits), weapons put away
-    Try(set.me, "SetModelByUnit", "player", true, true)
-    Try(set.me, "SetAnimation", S.me.anim)
-    Try(set.me, "SetDesaturation", 1)
-
-    local scene, l = L.scene, S.light
     local w, h = L:GetWidth(), L:GetHeight()
-    local cam = Camera(which, w, h)
-    Try(scene, "SetCameraPosition", cam[1], cam[2], cam[3])
+    local pw, ph = Noir.Fit(which, w, h)
+    L.art:SetTexture(TEX .. S.art)
+    L.art:ClearAllPoints()
+    L.art:SetPoint("CENTER", L, "CENTER", 0, 0)
+    L.art:SetSize(pw, ph)
+
+    local scene, c, l = L.scene, Noir.CAMERA, S.light
+    Try(scene, "SetCameraPosition", -c.distance, 0, c.z)
     Try(scene, "SetCameraOrientationByYawPitchRoll", 0, 0, 0)
-    Try(scene, "SetCameraFieldOfView", S.view.fov)
+    Try(scene, "SetCameraFieldOfView", c.fov)
     Try(scene, "SetCameraNearClip", 0.05)
     Try(scene, "SetCameraFarClip", 200)
     Try(scene, "SetLightVisible", true)
@@ -323,38 +267,47 @@ function Noir.Show(L, which)
     Try(scene, "SetLightAmbientColor", l.ambient, l.ambient, l.ambient)
     Try(scene, "SetLightDiffuseColor", l.diffuse, l.diffuse, l.diffuse)
 
-    -- the 2D light and the ember, where the camera sees their points in the scene
-    local function At(tex, point)
-        local x, y = point and Noir.Project(which, point, w, h)
-        tex:SetShown(x ~= nil)
-        if x then tex:ClearAllPoints(); tex:SetPoint("CENTER", L, "CENTER", x, y) end
-        return x ~= nil
+    -- her: dressed as she is now, weapons put away, in gray; feet where the painting wants them
+    local me = L.me
+    local y, z, k = Noir.PaintingToScene(which, S.me.feet[1], S.me.feet[2], w, h)
+    L.ph, L.k = ph, k
+    Try(me, "SetModelByUnit", "player", true, true)
+    Try(me, "SetDesaturation", 1)
+    Try(me, "SetPosition", 0, y, z)
+    Try(me, "SetYaw", S.me.yaw or math.pi)
+    Try(me, "SetRoll", S.me.roll or 0)
+    Try(me, "SetPitch", 0)
+    Try(me, "Show")
+    if L.myHeight then
+        Pose(L)
+    else
+        -- measured standing once her model is in, then sized and posed (hidden until then)
+        Try(me, "SetScale", 1)
+        Try(me, "SetAnimation", STAND)
+        Try(me, "SetAlpha", 0)
+        L.posing = true
     end
-    for _, s in ipairs(L.blinds) do s:SetShown(S.blinds and true or false) end
+
+    -- the 2D touches, on the painting
+    local function At(tex, spot)
+        tex:SetShown(spot ~= nil)
+        if not spot then return end
+        local x, yy = PaintingToLayer(which, spot[1], spot[2], w, h)
+        tex:ClearAllPoints(); tex:SetPoint("CENTER", L, "CENTER", x, yy)
+        tex:SetSize(spot[3] * ph, spot[3] * ph)
+    end
     At(L.firelight, S.fire)
-    L.cone:SetShown(At(L.bulb, S.lamp))
-    if S.lamp then L.cone:ClearAllPoints(); L.cone:SetPoint("TOP", L.bulb, "CENTER", 0, 0) end
+    At(L.halo, S.lamp)
     for _, d in ipairs(L.rain) do d.tex:SetShown(S.rain and true or false) end
     for _, f in ipairs(L.fog) do f.tex:SetShown(S.fog and true or false) end
-    At(L.ember, S.ember)
+    -- the ember at her hand
+    local fx, fy = PaintingToLayer(which, S.me.feet[1], S.me.feet[2], w, h)
+    local tall = S.me.height * ph
+    L.ember:ClearAllPoints()
+    L.ember:SetPoint("CENTER", L, "CENTER", fx + S.ember[1] * tall, fy + S.ember[2] * tall)
     L.smoke:ClearAllPoints(); L.smoke:SetPoint("CENTER", L.ember, "CENTER", 0, 0)
     L.drag, L.nextDrag = 0, GetTime() + 4
-
     L:Show()
-    -- a fireplace this game doesn't have never loads: put the fallback in its place
-    local token = {}
-    L.token = token
-    C_Timer.After(2, function()
-        if L.token ~= token or not L:IsShown() or L.which ~= which then return end
-        for _, p in ipairs(set.props) do
-            local a = p.actor
-            if p.spec.fallback and a.IsLoaded and not a:IsLoaded() then
-                a:SetModelByFileID(p.spec.fallback)
-                Place(a, p.spec)
-                SizeWhenLoaded(L, a, p.spec.fallbackHeight or p.spec.height)
-            end
-        end
-    end)
 end
 
 -- The words go in a bottom corner: "left" or "right", whichever your chat isn't in.
@@ -373,7 +326,6 @@ end
 
 function Noir.Hide(L)
     if not L then return end
-    L.token = nil
     L:Hide()
 end
 
@@ -381,14 +333,13 @@ end
 
 function Noir.Step(L, dt, now)
     local S = Noir.SCENES[L.which or "office"]
-    -- props whose models have loaded since: sized to their yards
-    for i = #L.sizing, 1, -1 do
-        local job = L.sizing[i]
-        local a = job.actor
-        if not a.IsLoaded or a:IsLoaded() then
-            table.remove(L.sizing, i)
-            local made = ModelHeight(a)
-            if made and made > 0.01 then Try(a, "SetScale", math.max(0.05, math.min(20, job.height / made))) end
+    -- her model has come in: measure her standing, then size and pose her
+    if L.posing then
+        local me = L.me
+        if not me.IsLoaded or me:IsLoaded() then
+            local tall = ModelHeight(me)
+            if tall and tall > 0.2 then L.myHeight = tall end
+            Pose(L)
         end
     end
     -- the ember: glows, and now and then she draws on it and a puff of smoke follows
@@ -409,8 +360,9 @@ function Noir.Step(L, dt, now)
         end
         pcall(ns.FX.Step, fx, dt)
     end
-    -- firelight flickers
-    if S.fire then L.firelight:SetAlpha(0.17 + 0.09 * math.random()) end
+    -- the fire flickers, the lamp breathes
+    if S.fire then L.firelight:SetAlpha(0.08 + 0.1 * math.random()) end
+    if S.lamp then L.halo:SetAlpha(0.1 + 0.04 * math.sin(now * 1.3)) end
     -- rain falls, fog drifts
     local w, h = L:GetWidth() or 1920, L:GetHeight() or 1080
     if S.rain then
@@ -428,9 +380,9 @@ function Noir.Step(L, dt, now)
             f.x = f.x + f.speed * dt
             if f.x > w * 0.6 then f.x = -w * 0.6 end
             f.tex:ClearAllPoints()
-            f.tex:SetPoint("CENTER", L, "BOTTOM", f.x, 60)
+            f.tex:SetPoint("CENTER", L, "BOTTOM", f.x, 50)
         end
     end
     -- an old film's flicker
-    L.flicker:SetAlpha(0.03 + 0.05 * math.random())
+    L.flicker:SetAlpha(0.02 + 0.04 * math.random())
 end
