@@ -176,22 +176,25 @@ local function UpdatePlate(unit)
     if not IsSafeFrame(plate) then return end
     local w = ns.db.wisp
 
+    -- nameplates draw over everything, the AFK screen too: nothing of ours on them while it's up
+    local away = ns.AFKScreenShown and ns.AFKScreenShown()
     local isOtherPlayer = UnitIsPlayer(unit) and not UnitIsUnit(unit, "player")
-    local isContact = w.enabled and isOtherPlayer and IsContact(Key(UnitIdentity(unit)))
+    local isContact = not away and w.enabled and isOtherPlayer and IsContact(Key(UnitIdentity(unit)))
     if isContact then
         (orbs[plate] or CreateOrb(plate)):Show()
     elseif orbs[plate] then
         orbs[plate]:Hide()
     end
 
-    local isGlintNPC = ns.db.sparkles.npcs and IsFriendlyNPC(unit)
+    local isGlintNPC = not away and ns.db.sparkles.npcs and IsFriendlyNPC(unit)
     if isGlintNPC then
         (glints[plate] or CreateNPCGlint(plate)):Show()
     elseif glints[plate] then
         glints[plate]:Hide()
     end
 
-    SetQuiet(plate, isGlintNPC or (w.enabled and w.quietPlates and isOtherPlayer
+    -- while away, every plate we may touch goes quiet too, so no names show through the screen
+    SetQuiet(plate, away or isGlintNPC or (w.enabled and w.quietPlates and isOtherPlayer
         and UnitIsFriend("player", unit) and not isContact))
 end
 

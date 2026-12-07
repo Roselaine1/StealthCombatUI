@@ -450,6 +450,7 @@ local function Enter()
     UIParent:SetAlpha(0)
     screen:Show()
     pcall(LiftChat)
+    if ns.RefreshAllPlates then pcall(ns.RefreshAllPlates) end -- wisps and glints off the nameplates
     if db.spin and not noirOn and MoveViewLeftStart then MoveViewLeftStart(db.spinSpeed or 0.035); spinning = true end
     StartMusic()
 end
@@ -458,6 +459,7 @@ local function Leave()
     if not (screen and screen:IsShown()) then return end
     screen:Hide()
     PutChatBack()
+    if ns.RefreshAllPlates then pcall(ns.RefreshAllPlates) end -- and back on
     if screen.noir then ns.AFKNoir.Hide(screen.noir) end
     noirOn, forcedScene = false, nil
     UIParent:SetAlpha(uiAlpha or 1)

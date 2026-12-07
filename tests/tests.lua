@@ -1841,6 +1841,31 @@ do
   ChatFrame1.GetCenter = chatCenter
   CreateFrame, IsResting = realCreate, realResting
 end
+-- glints over NPCs (on their nameplates) don't show through the AFK screen
+do
+  local keep = { UnitIsPlayer = UnitIsPlayer, UnitIsFriend = UnitIsFriend, UnitPlayerControlled = UnitPlayerControlled,
+    UnitIsDead = UnitIsDead, plateFor = plateFor, platesList = platesList, CreateGlint = ns.CreateGlint, npcs = db.sparkles.npcs }
+  local npcPlate = Frame(); npcPlate.UnitFrame = Frame(); npcPlate.namePlateUnitToken = "nameplate7"
+  plateFor, platesList = { nameplate7 = npcPlate }, { npcPlate }
+  UnitIsPlayer = function() return false end
+  UnitIsFriend = function() return true end
+  UnitPlayerControlled = function() return false end
+  UnitIsDead = function() return false end
+  db.sparkles.npcs = true
+  local made
+  ns.CreateGlint = function(...) made = keep.CreateGlint(...); return made end
+  fire("NAME_PLATE_UNIT_ADDED", "nameplate7")
+  ok(made and made:IsShown(), "a glint over a friendly NPC")
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(SCUI_AFKScreen:IsShown() and not made:IsShown(), "AFK: NPC glints hidden, so they don't show through the screen")
+  ok(npcPlate.UnitFrame:GetAlpha() == 0, "AFK: and the nameplate itself stays quiet, no names over the screen")
+  fire("NAME_PLATE_UNIT_ADDED", "nameplate7")
+  ok(not made:IsShown(), "AFK: and a plate that comes along while you're away stays plain")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(made:IsShown(), "back: the glints return")
+  UnitIsPlayer, UnitIsFriend, UnitPlayerControlled, UnitIsDead = keep.UnitIsPlayer, keep.UnitIsFriend, keep.UnitPlayerControlled, keep.UnitIsDead
+  plateFor, platesList, ns.CreateGlint, db.sparkles.npcs = keep.plateFor, keep.platesList, keep.CreateGlint, keep.npcs
+end
 -- chat stays usable over the AFK screen
 do
   local cf = ChatFrame1
