@@ -1902,11 +1902,39 @@ do
   for _ = 1, 300 do tick(0.05); clock = clock + 0.05 end
   ok(anims == 0 and #errors == 0, "painted: smoke and drags run on the painting alone, cleanly " .. table.concat(errors, " | "))
   L.me.SetAnimation = realSet
+  -- she raises the cigarette: the "at her lips" frame fades in over her, then back down, then she exhales
+  local lips = L.frames[1]
+  ok(lips and lips.texture and lips.texture:find("noir_office_rose_lips", 1, true), "painted office: her \"at her lips\" frame")
+  local peaked, down, emberAtLips, eyesDim = false, false, false, false
+  local tip = P.frames[1].tip
+  local exhales = L.exhales or 0
+  for _ = 1, 400 do
+    tick(0.05); clock = clock + 0.05
+    if lips.alpha == 1 then
+      peaked = true
+      local x, y = At(L.ember)
+      if math.abs(x - (tip[1] - 0.5) * pw) < 0.01 and math.abs(y - (0.5 - tip[2]) * ph) < 0.01 then emberAtLips = true end
+      if L.eyes[1].alpha < 0.05 then eyesDim = true end
+    elseif peaked and lips.alpha == 0 then down = true end
+  end
+  ok(peaked and down, "painted office: the cigarette goes to her lips, then back down")
+  ok(emberAtLips, "painted office: the ember follows it to her lips")
+  ok(eyesDim, "painted office: her eyes close while she draws on it, so their glow goes")
+  ok((L.exhales or 0) > exhales, "painted office: and she breathes out the smoke")
   rested = false; fire("PLAYER_UPDATE_RESTING")
   ok(L.art.texture:find("noir_street_rose", 1, true) and not L.me:IsShown(), "painted: the street with her by the lamppost")
   local SP = ns.AFKNoir.SCENES.street.painted
   ex, ey = At(L.ember)
   ok(math.abs(ex - (SP.ember[1] - 0.5) * pw) < 0.01 and math.abs(ey - (0.5 - SP.ember[2]) * ph) < 0.01, "painted street: the ember at her cigarette")
+  ok(L.frames[1]:IsShown() and L.frames[1].texture:find("noir_street_rose_half", 1, true)
+    and L.frames[2].texture:find("noir_street_rose_lips", 1, true), "painted street: halfway, then at her lips")
+  local half, both = false, false
+  for _ = 1, 400 do
+    tick(0.05); clock = clock + 0.05
+    if L.frames[1].alpha == 1 and L.frames[2].alpha < 0.5 then half = true end
+    if L.frames[2].alpha == 1 then both = true end
+  end
+  ok(half and both, "painted street: the move passes through halfway on its way to her lips")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   -- this character only, and switchable
   printed = {}

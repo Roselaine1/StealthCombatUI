@@ -37,7 +37,12 @@ Noir.SCENES = {
         -- painted cigarette and her eyes' glow, all measured on the painting
         painted = { art = "noir_office_rose", ember = { 0.5254, 0.3639 },
                     eyes = { { 0.6341, 0.3418 }, { 0.6584, 0.3424 } }, eyeSize = 0.035,
-                    fire = { 0.872, 0.612, 0.16 } },
+                    fire = { 0.872, 0.612, 0.16 },
+                    -- taking a drag: these frames fade in over the area around her, one after
+                    -- another, then back; tip is where the cigarette's end is in each
+                    region = { 0.4491, 0.1615, 0.7805, 0.7448 },
+                    frames = { { file = "noir_office_rose_lips", tip = { 0.6132, 0.3793 } } },
+                    mouth = { 0.6483, 0.3854 } },
     },
     street = {
         art = "noir_street", aspect = 1376 / 768,
@@ -49,7 +54,11 @@ Noir.SCENES = {
         rain = true, fog = true,
         painted = { art = "noir_street_rose", ember = { 0.3770, 0.2978 },
                     eyes = { { 0.3177, 0.2757 }, { 0.3317, 0.2777 } }, eyeSize = 0.03,
-                    lamp = { 0.234, 0.098, 0.20 } },
+                    lamp = { 0.234, 0.098, 0.20 },
+                    region = { 0.2166, 0.1667, 0.4128, 0.5833 },
+                    frames = { { file = "noir_street_rose_half", tip = { 0.3575, 0.2987 } },
+                               { file = "noir_street_rose_lips", tip = { 0.3601, 0.2947 } } },
+                    mouth = { 0.3256, 0.3099 } },
     },
 }
 
@@ -246,6 +255,14 @@ function Noir.Build(screen)
         smoke.live, smoke.pool, smoke.W, smoke.acc, smoke.max = {}, {}, 40, 0, 50
         smoke.style = { color = { 0.7, 0.7, 0.72 } }
         L.smoke = smoke
+        -- the smoke she breathes out after a drag
+        local breath = CreateFrame("Frame", nil, top)
+        breath:SetSize(60, 60)
+        breath.live, breath.pool, breath.W, breath.max = {}, {}, 60, 40
+        breath.style = { color = { 0.85, 0.85, 0.88 } }
+        L.breath = breath
+        -- frames of her taking a drag, laid over the painting (filled per scene)
+        L.frames = {}
         -- the edges darkened, and an old film's flicker
         local edges = {
             { "TOPLEFT", "TOPRIGHT", "VERTICAL", 0, 0.7, "height", 200 },
@@ -408,8 +425,73 @@ function Noir.ShowPainted(L, which)
             e:SetSize(P.eyeSize * ph, P.eyeSize * ph)
         end
     end
+    -- the frames of her taking a drag, over the area around her, hidden until she does
+    local n = P.frames and #P.frames or 0
+    local tips = { { ex, ey } }
+    for i = 1, math.max(n, #L.frames) do
+        local f = P.frames and P.frames[i]
+        local tex = L.frames[i]
+        if f and not tex then
+            tex = L:CreateTexture(nil, "BACKGROUND", nil, math.min(7, 1 + i))
+            L.frames[i] = tex
+        end
+        if tex then
+            tex:SetShown(f ~= nil)
+            if f then
+                local r = P.region
+                local left, top = Spot(r[1], r[2])
+                tex:SetTexture(TEX .. f.file)
+                tex:ClearAllPoints()
+                tex:SetPoint("TOPLEFT", L, "CENTER", left, top)
+                tex:SetSize((r[3] - r[1]) * pw, (r[4] - r[2]) * ph)
+                tex:SetAlpha(0)
+                tips[i + 1] = { Spot(f.tip[1], f.tip[2]) }
+            end
+        end
+    end
+    L.tips, L.nframes = tips, n
+    L.mouth = P.mouth and { Spot(P.mouth[1], P.mouth[2]) } or L.handAt
+    L.breath:ClearAllPoints(); L.breath:SetPoint("CENTER", L, "CENTER", L.mouth[1], L.mouth[2])
+    L.drawing, L.eyesOpen = nil, 1
     L.drag, L.nextDrag, L.dragging = 0, GetTime() + 4, false
     L:Show()
+end
+
+-- Taking a drag in a painted scene: p runs 0 (resting) up to n (the last frame, at her lips),
+-- holds, and comes back down. Frame floor(p) shows in full, the next fades in over it.
+local UP, HOLD = 0.4, 1.8
+local function DragPosition(t, n)
+    local up = UP * n
+    if t < up then return t / up * n end
+    if t < up + HOLD then return n end
+    if t < up + HOLD + up then return (1 - (t - up - HOLD) / up) * n end
+    return nil
+end
+
+local function ApplyDrag(L, p)
+    local n = L.nframes
+    local lower = math.floor(p)
+    local frac = p - lower
+    for i, tex in ipairs(L.frames) do
+        if i <= n then
+            tex:SetAlpha(i == lower and 1 or (i == lower + 1 and frac) or 0)
+        end
+    end
+    local a, b = L.tips[lower + 1], L.tips[math.min(lower + 2, n + 1)]
+    local x, y = a[1] + (b[1] - a[1]) * frac, a[2] + (b[2] - a[2]) * frac
+    L.ember:ClearAllPoints(); L.ember:SetPoint("CENTER", L, "CENTER", x, y)
+    L.eyesOpen = 1 - math.max(0, math.min(1, p - (n - 1)))
+end
+
+local function Exhale(L)
+    L.exhales = (L.exhales or 0) + 1
+    if not ns.FX then return end
+    for _ = 1, 10 do
+        pcall(ns.FX.Emit, L.breath, { tex = "wisp", blend = "BLEND", col = { 0.86, 0.86, 0.9 }, a = 0.5,
+            x = 0, y = 0, vx = ns.FX.rand(-30, 30), vy = ns.FX.rand(10, 40), drag = 0.4,
+            wobble = math.random() * 6, life = ns.FX.rand(2.8, 4.0), s0 = 14, s1 = ns.FX.rand(80, 120),
+            vrot = ns.FX.rand(-0.5, 0.5), fadeIn = 0.1 })
+    end
 end
 
 -- The cigarette at a point (her hand, or her mouth for a drag), tilted up, the ember at its tip.
@@ -457,9 +539,27 @@ function Noir.Step(L, dt, now)
             Pose(L)
         end
     end
+    -- painted, with frames: now and then she raises the cigarette to her lips, draws on it, lowers
+    -- it and breathes the smoke out
+    local paintedDrag = L.painted and (L.nframes or 0) > 0
+    if paintedDrag then
+        if not L.drawing and now >= (L.nextDrag or 0) then L.drawing, L.nextDrag = 0, nil end
+        if L.drawing then
+            L.drawing = L.drawing + dt
+            local p = DragPosition(L.drawing, L.nframes)
+            if p then
+                ApplyDrag(L, p)
+                L.drag = (p >= L.nframes) and 1 or 0 -- the ember flares while it's at her lips
+            else
+                ApplyDrag(L, 0)
+                L.drawing, L.drag, L.nextDrag = nil, 0, now + 9 + math.random() * 5
+                Exhale(L)
+            end
+        end
+    end
     -- the ember: glows, and now and then she draws on it and a puff of smoke follows; standing,
     -- she lifts it to her mouth for that (hand to mouth, then back)
-    if now >= (L.nextDrag or 0) then
+    if not paintedDrag and now >= (L.nextDrag or 0) then
         L.drag, L.nextDrag = S.me.drags and 2.2 or 1.2, now + 8 + math.random() * 5
         if S.me.drags and not L.posing and not L.painted then
             Try(L.me, "SetAnimation", DRAG)
@@ -468,7 +568,7 @@ function Noir.Step(L, dt, now)
         end
     end
     local drawing = (L.drag or 0) > 0
-    if drawing then L.drag = L.drag - dt end
+    if drawing and not paintedDrag then L.drag = L.drag - dt end
     if L.dragging and not drawing then
         L.dragging = false
         Try(L.me, "SetAnimation", S.me.anim)
@@ -478,7 +578,7 @@ function Noir.Step(L, dt, now)
     L.ember:SetSize(drawing and 26 or 18, drawing and 26 or 18)
     local fx = L.smoke
     if ns.FX and fx then
-        fx.acc = fx.acc + dt * (drawing and 9 or 3.5)
+        fx.acc = fx.acc + dt * ((L.drawing and not drawing) and 1 or (drawing and 9 or 3.5))
         while fx.acc >= 1 do
             fx.acc = fx.acc - 1
             pcall(ns.FX.Emit, fx, { tex = "wisp", blend = "BLEND", col = { 0.88, 0.88, 0.9 },
@@ -487,12 +587,13 @@ function Noir.Step(L, dt, now)
                 vrot = ns.FX.rand(-0.6, 0.6), fadeIn = 0.15 })
         end
         pcall(ns.FX.Step, fx, dt)
+        if L.breath then pcall(ns.FX.Step, L.breath, dt) end
     end
     -- the fire flickers, the lamp breathes, her painted eyes glow
     if L.firelight:IsShown() then L.firelight:SetAlpha(0.08 + 0.1 * math.random()) end
     if L.halo:IsShown() then L.halo:SetAlpha(0.1 + 0.04 * math.sin(now * 1.3)) end
     if L.painted then
-        local glow = 0.22 + 0.12 * math.sin(now * 0.9)
+        local glow = (0.22 + 0.12 * math.sin(now * 0.9)) * (L.eyesOpen or 1)
         for _, e in ipairs(L.eyes) do e:SetAlpha(glow) end
     end
     -- rain falls, fog drifts
