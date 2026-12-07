@@ -514,6 +514,9 @@ ns.Command("afk", function(rest)
     elseif arg == "painted" then
         ns.charDB.noirPainted = not ns.AFKNoir.Painted()
         ns.Print("Noir scenes with you painted in (this character): " .. ns.OnOff(ns.charDB.noirPainted) .. ".")
+    elseif arg == "rain" then
+        db.noirRain = db.noirRain == false
+        ns.Print("Noir scenes' rain sound: " .. ns.OnOff(db.noirRain) .. " (the game's Ambience volume sets how loud).")
     elseif arg == "motion" then
         ns.charDB.noirMotion = not ns.AFKNoir.Motion()
         ns.Print("Noir scenes play your videos (this character): " .. ns.OnOff(ns.charDB.noirMotion)
@@ -525,6 +528,7 @@ ns.Command("afk", function(rest)
             print("  |cffffd100/stealthui afk test office|r or |cffffd100street|r — a noir scene, wherever you are")
             print("  |cffffd100/stealthui afk painted|r — you painted into the scenes, or your 3D self (this character)")
             print("  |cffffd100/stealthui afk motion|r — the painted scenes as your videos, or as stills (this character)")
+            print("  |cffffd100/stealthui afk rain|r — the rain's patter in the noir scenes on or off")
         end
         print("  |cffffd100/stealthui afk spin|r — the camera circling on or off")
     end

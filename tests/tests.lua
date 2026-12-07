@@ -2105,6 +2105,50 @@ do
   ns.charDB.noirPainted, ns.charDB.noirMotion = nil, nil
   IsResting = realResting
 end
+-- noir AFK screen: the rain's patter (cut from Rose's street video), on the Ambience channel
+do
+  local realResting, realPlay, realStop = IsResting, PlaySoundFile, StopSound
+  local rested = true
+  IsResting = function() return rested end
+  local plays, stops, nextHandle = {}, {}, 0
+  PlaySoundFile = function(path, channel)
+    nextHandle = nextHandle + 1
+    plays[#plays + 1] = { path = path, channel = channel, handle = nextHandle }
+    return true, nextHandle
+  end
+  StopSound = function(handle, fade) stops[handle] = fade or 0 end
+  local function Rain(kind, from)
+    local n = 0
+    for i = from or 1, #plays do if plays[i].path:find("noir_rain_" .. kind, 1, true) then n = n + 1 end end
+    return n
+  end
+  ns.charDB.noirPainted, ns.charDB.noirMotion = nil, nil
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  local first
+  for _, p in ipairs(plays) do if p.path:find("noir_rain", 1, true) then first = p end end
+  ok(Rain("inside") == 1 and first.channel == "Ambience", "noir rain: in the office, the rain through the window, on the Ambience channel")
+  ok(Rain("outside") == 0, "noir rain: and only that")
+  -- round and round: the next copy starts half a second before one ends, so they overlap
+  for _ = 1, 25 * 20 do clock = clock + 0.05; tick(0.05) end
+  ok(Rain("inside") == 2, "noir rain: it loops (20.5 s long, the next one starting at 20 s)")
+  rested = false; fire("PLAYER_UPDATE_RESTING")
+  ok(Rain("outside") == 1 and stops[first.handle] ~= nil, "noir rain: on the street, the rain outside; the office's stops")
+  local street
+  for _, p in ipairs(plays) do if p.path:find("noir_rain_outside", 1, true) then street = p end end
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(stops[street.handle] and stops[street.handle] > 0, "noir rain: back from AFK, it fades out")
+  printed = {}
+  SlashCmdList.STEALTHUI("afk rain")
+  ok(ns.db.afkScreen.noirRain == false and table.concat(printed, " "):find("rain", 1, true), "/stealthui afk rain: off")
+  local n = #plays
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  for _ = 1, 10 do clock = clock + 0.05; tick(0.05) end
+  ok(Rain("inside", n + 1) + Rain("outside", n + 1) == 0, "noir rain: off, no rain sound")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  SlashCmdList.STEALTHUI("afk rain")
+  ok(ns.db.afkScreen.noirRain == true, "and back on")
+  PlaySoundFile, StopSound, IsResting = realPlay, realStop, realResting
+end
 -- glints over NPCs (on their nameplates) don't show through the AFK screen
 do
   local keep = { UnitIsPlayer = UnitIsPlayer, UnitIsFriend = UnitIsFriend, UnitPlayerControlled = UnitPlayerControlled,

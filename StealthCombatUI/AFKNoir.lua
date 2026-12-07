@@ -245,6 +245,39 @@ function Noir.ShowMotion(L, m, Spot, pw, ph)
     Noir.ApplyMotion(L, L.motionStart)
 end
 
+-- === THE RAIN'S PATTER ========================================================
+-- Cut from Rose's street video (its quiet stretches, stitched): 20.5 s loops with half-second
+-- fades at each end, on the Ambience channel. The next copy starts half a second before one
+-- ends, so they overlap and the rain never breaks. Indoors it's muffled, through the window.
+Noir.RAIN = { office = "noir_rain_inside.ogg", street = "noir_rain_outside.ogg", length = 20.5, overlap = 0.5 }
+local SOUNDS = "Interface\\AddOns\\StealthCombatUI\\Sounds\\"
+
+function Noir.StopRain(L)
+    for _, h in ipairs(L.rainHandles or {}) do
+        if StopSound then pcall(StopSound, h, 1500) end
+    end
+    L.rainHandles, L.rainFile, L.rainNext = {}, nil, nil
+end
+
+local function PlayRain(L, now)
+    local ok, _, handle = pcall(PlaySoundFile, SOUNDS .. L.rainFile, "Ambience")
+    if ok and handle then
+        table.insert(L.rainHandles, handle)
+        if #L.rainHandles > 2 then table.remove(L.rainHandles, 1) end -- that one has finished
+    end
+    L.rainNext = now + Noir.RAIN.length - Noir.RAIN.overlap
+end
+
+function Noir.StartRain(L, which)
+    local on = ns.db and ns.db.afkScreen and ns.db.afkScreen.noirRain ~= false
+    local file = on and Noir.RAIN[which] or nil
+    if file == L.rainFile then return end
+    Noir.StopRain(L)
+    if not file then return end
+    L.rainFile = file
+    PlayRain(L, GetTime())
+end
+
 local function Try(obj, method, ...)
     local fn = obj and obj[method]
     if fn then return pcall(fn, obj, ...) end
@@ -505,6 +538,7 @@ function Noir.Show(L, which)
     local S = Noir.SCENES[which] or Noir.SCENES.office
     L.which = which
     L.painted = Noir.Painted() and S.painted or nil
+    Noir.StartRain(L, which)
     if L.painted then return Noir.ShowPainted(L, which) end
     Noir.ShowMotion(L, nil)
     L.ember:Show()
@@ -760,6 +794,7 @@ function Noir.Hide(L)
     if not L then return end
     L:Hide()
     Noir.ShowMotion(L, nil) -- her video's textures go until the next time
+    Noir.StopRain(L)
 end
 
 -- === EACH FRAME ===============================================================
@@ -777,8 +812,9 @@ function Noir.Step(L, dt, now)
             Pose(L)
         end
     end
-    -- her video plays
+    -- her video plays, and the rain patters on
     if L.motion then Noir.ApplyMotion(L, now) end
+    if L.rainFile and now >= (L.rainNext or math.huge) then PlayRain(L, now) end
     -- painted, with frames: now and then she raises the cigarette to her lips, draws on it, lowers
     -- it and breathes the smoke out
     local paintedDrag = L.painted and (L.nframes or 0) > 0

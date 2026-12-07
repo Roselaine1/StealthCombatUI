@@ -24,3 +24,5 @@ Noir AFK backdrops (Textures/noir_office.tga, noir_street.tga, noir_office_rose.
 made by Rose with an AI image generator for this addon.
 Noir AFK videos (Textures/noir_office_motion_*, noir_street_motion_*): made by Rose from those
 paintings with an AI video generator (Google Veo) for this addon, cut down by tools/noir_motion.py.
+Noir rain (noir_rain_outside.ogg, noir_rain_inside.ogg): the quiet stretches of that street video's own
+rain, stitched into a loop (inside: muffled).
