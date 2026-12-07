@@ -4,7 +4,10 @@
 -- the caller's frequency light up, the frame slides open to both sides with the caller's face on
 -- the left and yours on the right, and the subtitle box appears below with their words typing
 -- out while the meter jumps. Answer them and your reply shows on your side.
--- Several messages from the same person play one after another.
+-- One person whispering again and again doesn't ring again and again: their messages stack up in
+-- the one call's box, the new words typing out under the old. And when they whisper again soon
+-- after it closed (within CONVERSATION seconds, nobody else in between, you didn't hang up), the
+-- codec comes straight back without the CALL sign, the ring or the opening and hang-up sounds.
 --
 -- CALL sign: left-click answers, right-click declines (it answers by itself unless you turn that off).
 -- Open codec: left-click replies, right-click hangs up. Shift-drag moves it, Ctrl-scroll sizes it.
@@ -54,9 +57,14 @@ local FADE = 18                -- characters in the soft edge of the typing
 local NEXT_GAP = 2.5           -- seconds a finished line waits when another is already waiting
 local QUEUE_MAX = 5            -- calls waiting (a fight, the AFK screen)
 local LINES_MAX = 8            -- messages kept per waiting call
+local STACK_MAX = 4            -- one person's messages stacked in the box at once
+local STACK_GAP = 0.6          -- seconds before the next of theirs stacks under (nothing to read twice)
+local CONVERSATION = 120       -- seconds: the same person again this soon carries on quietly
+local QUIET_FADE = 0.2         -- coming straight back: a quick fade in
 
 local codec, current = nil, nil
 local queue = {}
+local recent -- the last conversation (a call that ended by itself, or a fight broke off); .at: when
 
 local function DB() return ns.db.codec end
 local function Plain(v) if ns.IsSecret(v) then return nil end return v end
@@ -446,7 +454,7 @@ local function Build()
     call:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     call:RegisterForDrag("LeftButton")
     call:SetScript("OnClick", function(_, button)
-        if button == "RightButton" then Close() else Answer() end
+        if button == "RightButton" then Close(false, true) else Answer() end
     end)
     call:SetScript("OnDragStart", function() if IsShiftKeyDown() then f:StartMoving() end end)
     call:SetScript("OnDragStop", function() SavePlace(f) end)
@@ -465,7 +473,7 @@ local function Build()
     f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnClick", function(_, button)
-        if button == "RightButton" then Close() else Reply() end
+        if button == "RightButton" then Close(false, true) else Reply() end
     end)
     f:SetScript("OnDragStart", function(self) if IsShiftKeyDown() then self:StartMoving() end end)
     f:SetScript("OnDragStop", SavePlace)
@@ -531,11 +539,25 @@ local function PrepareLine()
         elseif c then f.speaker:SetTextColor(c.r, c.g, c.b)
         else f.speaker:SetTextColor(1, 1, 1) end
     end
-    f.sub:SetText(line.text)
+    -- the same person still talking: their words stack up, and only the new ones type out
+    local stack = current.stack
     local plain = Plain(line.text)
-    f.textLen = plain and math.min(#plain, 400) or 255
-    f.progress, f.typing, f.meterClock = 0, false, 0
-    if f.sub.SetAlphaGradient then f.sub:SetAlphaGradient(0, FADE) end
+    if not (plain and stack and #stack > 0 and current.stackSide == line.side and Plain(stack[1])) then
+        stack = {}
+        current.stack, current.stackSide = stack, line.side
+    end
+    table.insert(stack, line.text)
+    while #stack > STACK_MAX do table.remove(stack, 1) end
+    local before = 0
+    if #stack > 1 then
+        before = #table.concat(stack, "\n", 1, #stack - 1) + 1
+        f.sub:SetText(table.concat(stack, "\n"))
+    else
+        f.sub:SetText(line.text)
+    end
+    f.textLen = before + (plain and math.min(#plain, 400) or 255)
+    f.progress, f.typing, f.meterClock = before, false, 0
+    if f.sub.SetAlphaGradient then f.sub:SetAlphaGradient(before, FADE) end
     local h = math.max(18, tonumber(Plain(f.sub:GetStringHeight())) or 36)
     f.subbox:SetHeight(SUB_PAD + h)
     f:SetHeight(OUTER_H + GAP + SUB_PAD + h)
@@ -567,8 +589,9 @@ local function Talk(f, elapsed)
             if f.sub.SetAlphaGradient then f.sub:SetAlphaGradient(1024, FADE) end
             Meter(f, 0)
             Talking(f.left, false); Talking(f.right, false)
-            f.holdLeft = HoldFor(current.lines[current.idx].text)
-            if current.idx < #current.lines then f.holdLeft = math.min(f.holdLeft, NEXT_GAP) end
+            local line, nextLine = current.lines[current.idx], current.lines[current.idx + 1]
+            f.holdLeft = HoldFor(#current.stack > 1 and Plain(current.stack[1]) and table.concat(current.stack, " ") or line.text)
+            if nextLine then f.holdLeft = math.min(f.holdLeft, nextLine.side == line.side and STACK_GAP or NEXT_GAP) end
         end
         return
     end
@@ -591,6 +614,11 @@ local function OnUpdate(f, elapsed)
         f.outer:SetWidth(WIDTH - (WIDTH - PANEL_W) * p)
         if p >= 1 then f.closing = false; f:Hide() end
         return
+    end
+    if f.fadeIn then
+        f.fadeIn = f.fadeIn + elapsed
+        f:SetAlpha(math.min(1, f.fadeIn / QUIET_FADE))
+        if f.fadeIn >= QUIET_FADE then f.fadeIn = nil end
     end
     -- a big step (a lag spike, or the tests) runs through as many steps as it covers
     while current and elapsed > 0 do
@@ -624,11 +652,17 @@ local function OnUpdate(f, elapsed)
     end
 end
 
-local function Open(call)
+-- quiet: carrying on a conversation (see CONVERSATION): straight to talking, no CALL sign, no sounds
+local function Open(call, quiet)
     if not codec then Build(); codec:SetScript("OnUpdate", OnUpdate) end
     local f = codec
     current = call
     call.idx = 1
+    call.quiet = quiet
+    if quiet and recent.stackSide == "left" and recent.stack then
+        call.stack, call.stackSide = { unpack(recent.stack) }, "left" -- their earlier words stay in the box
+    end
+    recent = nil
     call.shortName = ShortName(call)
     local guid = call.bnet and BNetGUID(call.bnetID) or call.guid
     local class, race, sex = WhoIs(guid)
@@ -636,16 +670,24 @@ local function Open(call)
     f.freq:SetText(Frequency(call.bnet and call.bnetID or call.sender))
     f.closing = false
     Reset(f)
-    f:SetAlpha(1)
-    f:EnableMouse(false) -- only the CALL sign takes clicks until it's answered
-    f.call:Show(); f.call:SetAlpha(1)
-    f.step, f.t, f.rings, f.nextRing = "ring", 0, 1, RING_AGAIN
+    if quiet then
+        for _, step in ipairs({ "draw", "fill", "widen", "sub" }) do Render(f, step, 1) end
+        f:SetAlpha(0); f.fadeIn = 0
+        f:EnableMouse(true)
+        f.call:Hide()
+        f.step, f.t = "talk", 0
+    else
+        f:SetAlpha(1); f.fadeIn = nil
+        f:EnableMouse(false) -- only the CALL sign takes clicks until it's answered
+        f.call:Show(); f.call:SetAlpha(1)
+        f.step, f.t, f.rings, f.nextRing = "ring", 0, 1, RING_AGAIN
+    end
     f:Show()
     -- faces once the window is showing (3D models only take a character while shown)
     SetFace(f.left, { unit = UnitFor(guid), class = class, race = race, sex = sex, bnet = call.bnet and not race })
     SetFace(f.right, { unit = "player" })
     PrepareLine()
-    Ring()
+    if quiet then StartTyping() else Ring() end
 end
 
 function Answer()
@@ -656,25 +698,36 @@ function Answer()
     f.step, f.t = "draw", 0
 end
 
-function Close(now)
+-- hungUp: you hung up (or declined): that conversation is over, and their next whisper rings again.
+function Close(now, hungUp)
     if not codec then return end
     local wasOpen = current and codec.step ~= "ring"
+    local call = current
+    if call and not hungUp then call.at = GetTime(); recent = call else recent = nil end
     current = nil
+    codec.fadeIn = nil
     codec.typing = false
     if now or not codec:IsShown() then
         codec.closing = false
         codec:Hide()
     else
-        if wasOpen then CloseSound() end
+        if wasOpen and not call.quiet then CloseSound() end
         codec.closing, codec.closeT = true, 0
         C_Timer.After(CLOSE_TIME + 0.05, function() if not current then codec.closing = false; codec:Hide() end end)
     end
     C_Timer.After(0.5, function() Flush() end)
 end
 
+-- The same person as the last conversation, soon enough after it to carry on quietly.
+local function Continues(call)
+    return recent and recent.at and GetTime() - recent.at < CONVERSATION
+        and recent.bnet == call.bnet and Same(recent.sender, call.sender) and true or false
+end
+
 function Flush()
     if current or #queue == 0 or not CanShow() then return end
-    Open(table.remove(queue, 1))
+    local call = table.remove(queue, 1)
+    Open(call, Continues(call))
 end
 
 local function Enqueue(call)
@@ -692,7 +745,10 @@ end
 -- Another line for the call on screen (theirs or your reply).
 local function AddLine(text, side)
     table.insert(current.lines, { text = text, side = side })
-    if codec.step == "talk" and not codec.typing then codec.holdLeft = math.min(codec.holdLeft or 0, NEXT_GAP) end
+    if codec.step == "talk" and not codec.typing and current.idx == #current.lines - 1 then
+        local same = current.lines[current.idx].side == side -- theirs again: it stacks right under
+        codec.holdLeft = math.min(codec.holdLeft or 0, same and STACK_GAP or NEXT_GAP)
+    end
 end
 
 -- Spam blockers and other chat filters get their say first.
@@ -715,7 +771,7 @@ local function Incoming(call)
         return
     end
     if current or not CanShow() then Enqueue(call) return end
-    Open(call)
+    Open(call, Continues(call))
 end
 ns.CodecIncoming = Incoming
 

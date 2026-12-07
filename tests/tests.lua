@@ -3290,7 +3290,7 @@ do
   whisper("Bring the poisons.", "Vexa-Forever")
   local onUpdate = scripts[f].OnUpdate
   onUpdate(f, 5); onUpdate(f, 5)
-  ok(f.sub.text == "Bring the poisons.", "their next message follows")
+  ok(f.sub.text == "Meet me behind the inn.\nBring the poisons.", "their next message stacks under the first, in the same box")
   -- your reply shows on your side
   fire("CHAT_MSG_WHISPER_INFORM", "On my way.", "Vexa-Forever")
   onUpdate(f, 5); onUpdate(f, 5)
@@ -3361,6 +3361,55 @@ do
   SlashCmdList.STEALTHUI("codec test")
   ok(f:IsShown() and f.sub.text:find("test call"), "/stealthui codec test makes a call")
   hangUp(f)
+  -- one person whispering again and again: their words stack up in the one call, and once it has
+  -- closed, more from them soon after carries on quietly: no CALL sign, no ring, no opening sounds
+  local function rings() local n = 0 for _, p in ipairs(rang) do if p:match("[\\_]codec%.ogg$") then n = n + 1 end end return n end
+  local function heard(name) for _, p in ipairs(rang) do if p:find(name, 1, true) then return true end end return false end
+  local function endsByItself() onUpdate(f, 10); onUpdate(f, 10); onUpdate(f, 10); runTimers(); runTimers() end
+  f.sub.SetAlphaGradient = function(self, at) self.gradientAt = at end
+  rang = {}
+  whisper("Psst.", "Kess-Forever")
+  onUpdate(f, 3.1) -- the ring, then the opening
+  whisper("Over here.", "Kess-Forever")
+  onUpdate(f, 0.6); onUpdate(f, 0.7)
+  ok(f.sub.text == "Psst.\nOver here.", "the same person again: stacked in the box, not a new call")
+  ok(f.sub.gradientAt == #"Psst." + 1, "only the new words type out, under the old: " .. tostring(f.sub.gradientAt))
+  ok(rings() == 1, "one ring for the lot")
+  endsByItself()
+  ok(not f:IsShown(), "it closes by itself when they've finished")
+  ok(heard("my_codec_close"), "with the hang-up sound")
+  rang = {}
+  whisper("Still there?", "Kess-Forever")
+  ok(f:IsShown() and f.step == "talk" and not f.call:IsShown(), "more from them soon after: the codec's straight back, no CALL sign")
+  ok(#rang == 0, "and no ring, no opening sound")
+  ok(f.sub.text == "Psst.\nOver here.\nStill there?", "their earlier words still there, the new ones under them")
+  endsByItself()
+  ok(not f:IsShown() and not heard("my_codec_close"), "it closes quietly too")
+  -- long gone, hung up on, or someone else in between: a call again
+  clock = clock + 121
+  rang = {}
+  whisper("Hello again.", "Kess-Forever")
+  ok(f.step == "ring" and rings() == 1 and f.sub.text == "Hello again.", "two minutes later: a call again, ring and all, a fresh box")
+  hangUp(f)
+  rang = {}
+  whisper("Don't hang up on me.", "Kess-Forever")
+  ok(f.step == "ring" and rings() == 1, "after you hang up: their next whisper rings again")
+  onUpdate(f, 3.1); endsByItself()
+  whisper("Got a sec?", "Doran-Forever")
+  onUpdate(f, 3.1); endsByItself()
+  rang = {}
+  whisper("Me again.", "Kess-Forever")
+  ok(f.step == "ring" and rings() == 1, "someone else called in between: a call again")
+  onUpdate(f, 3.1); endsByItself()
+  -- a fight in the middle of the conversation: after it, it carries on quietly
+  combat = true
+  whisper("Done fighting?", "Kess-Forever")
+  ok(not f:IsShown(), "in a fight it waits")
+  rang = {}
+  combat = false; fire("PLAYER_REGEN_ENABLED"); runTimers()
+  ok(f:IsShown() and f.step == "talk" and #rang == 0, "then carries on quietly")
+  hangUp(f)
+  f.sub.SetAlphaGradient = nil
   local found
   for _, o in ipairs(ns.ModuleOptions("Codec")) do if o[1] == "codec.sound" then found = true end end
   ok(found, "codec settings in the settings window")
