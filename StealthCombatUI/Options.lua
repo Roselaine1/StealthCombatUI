@@ -95,6 +95,7 @@ local OPTIONS = {
     { "toasts.enabled", "Loot pop-ups", "Loot and coins appear briefly beside your character." },
     { "toasts.quietChat", "Keep loot out of chat", "Loot and coin lines are left out of the chat window." },
     { "lure.enabled", "One-click lure button", "While a fishing pole is equipped, one click puts your best lure on it, with a timer." },
+    { "camp.enabled", "Camp button", "At a campfire with room, a button opens a ring of your camp items: click one to put it down. Right-click the button: not at this fire." },
     { "lockpick.enabled", "One-click lockpicking window", "When a lockbox is in your bags, one button picks it, then opens it.", only = "ROGUE" },
     { "restock.enabled", "Restock at vendors", "Buys what's missing from your restock list when you open a vendor that sells it. Edit the list with /stealthui restock." },
     { "warnings.durability", "Warn when gear durability is low", "A pop-up once when your gear drops below 25% (and again below 10%)." },
@@ -149,11 +150,11 @@ local PATH_MODULE = {
     uiScale = "UIScale", portraitFX = "PortraitFX", hud = "HUD", interrupt = "Interrupt", cooldowns = "Cooldowns",
     spellFX = "SpellFX", kit = "ClassKit", buffs = "Buffs", sparkles = "Cursor", wisp = "Wisp", pvpSounds = "PvPSounds", stealthMusic = "StealthMusic", afkScreen = "AFKScreen",
     wardrobe = "Wardrobe", bags = "Bags", toasts = "Toasts", lure = "Lure", lockpick = "Lockpick", restock = "Restock",
-    warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns", questClean = "QuestClean", rareAlert = "RareAlert", codec = "Codec", intel = "Intel",
+    warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns", questClean = "QuestClean", rareAlert = "RareAlert", codec = "Codec", intel = "Intel", camp = "Camp",
 }
 local PATH_EXCEPTIONS = { ["hud.finisher"] = "Finisher", ["sparkles.npcs"] = "Wisp" }
 local SEGMENT_MODULE = { kit = "ClassKit", hud = "HUD", lure = "Lure", toasts = "Toasts", farm = "FarmTracker",
-    restock = "Restock", wardrobe = "Wardrobe", lockpick = "Lockpick", ledger = "Ledger", cooldowns = "Cooldowns", codec = "Codec", intel = "Intel" }
+    restock = "Restock", wardrobe = "Wardrobe", lockpick = "Lockpick", ledger = "Ledger", cooldowns = "Cooldowns", codec = "Codec", intel = "Intel", camp = "Camp" }
 
 function ns.OptionModule(path)
     if PATH_EXCEPTIONS[path] then return PATH_EXCEPTIONS[path] end

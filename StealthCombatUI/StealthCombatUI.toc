@@ -25,6 +25,7 @@ ClassKit.lua
 ClassTools.lua
 Buffs.lua
 Lure.lua
+Camp.lua
 Wardrobe.lua
 Bags.lua
 HUD.lua

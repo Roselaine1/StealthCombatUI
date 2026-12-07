@@ -110,6 +110,10 @@ ns.DEFAULTS = {
     lure = {
         enabled = true,           -- one-click lure button while a fishing pole is equipped
     },
+    camp = {
+        enabled = true,           -- the camp button at a campfire with room (Camp.lua)
+        point   = nil,            -- where you moved it
+    },
     lockpick = {
         enabled = true,           -- one-click lockpicking window when a lockbox is in your bags
     },
@@ -373,9 +377,9 @@ ns.SEGMENT_LABELS = {
     kit = "Class tools bar", hud = "Health / power HUD", lure = "Lure button", toasts = "Loot pop-ups",
     wardrobe = "Wardrobe window", lockpick = "Lockpicking window", ledger = "Shadow Ledger",
     farm = "Farming tracker", restock = "Restock list", cooldowns = "Cooldown strip", settings = "Settings window",
-    codec = "Codec window", intel = "Intel panel",
+    codec = "Codec window", intel = "Intel panel", camp = "Camp button",
 }
-ns.SEGMENT_ORDER = { "cooldowns", "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger", "codec", "intel" }
+ns.SEGMENT_ORDER = { "cooldowns", "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger", "codec", "intel", "camp" }
 local MIN_SIZE, MAX_SIZE = 0.5, 2.0
 
 local function SegmentScale(key) return (ns.db and ns.db.scales[key]) or 1 end
@@ -472,6 +476,7 @@ ns.MODULE_INFO = {
     { key = "Bags",        cat = "gear",      label = "Bags",                desc = "Keeps your bags in a fixed order, and B opens the reagent bag too." },
     { key = "Merchant",    cat = "gear",      label = "Merchant",            desc = "Sells gray items and repairs your gear at vendors." },
     { key = "Lure",        cat = "gear",      label = "Lure button",         desc = "One click puts your best lure on your fishing pole.", setting = "lure.enabled" },
+    { key = "Camp",        cat = "social",    label = "Camp button",         desc = "At a campfire with room, a button opens a ring of the camp items in your bags (Camp Tent, Camp Chair...) to put one down. It stays away once the game says the camp is full, and while your hour is running.", setting = "camp.enabled" },
     { key = "Auction",     cat = "economy",   label = "Auction prices",      desc = "Auction house prices in tooltips (Artisan Ledger's prices when it's installed)." },
     { key = "Restock",     cat = "economy",   label = "Restock",             desc = "Keeps reagents, poisons and the like topped up at vendors." },
     { key = "RareAlert",   cat = "economy",   label = "Rare alerts",         desc = "A pop-up, chat line and sound when a rare or rare elite shows up on your nameplates, target, mouseover or minimap.", setting = "rareAlert.enabled" },

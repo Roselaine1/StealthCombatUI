@@ -2602,6 +2602,40 @@ do
   for _, opt in ipairs(ns.ModuleOptions("TurnIns")) do if opt[1] == "turnIns.motes" then listed = true end end
   ok(listed, "turn-in settings in the settings window")
 end
+-- the camp button: at a campfire with room, with a camp item to put down
+do
+  local keep = { C_UnitAuras = C_UnitAuras, bags = bags, bagLinks = bagLinks, cd = C_Container.GetItemCooldown }
+  campNear, campCDs = false, {}
+  C_UnitAuras = { GetPlayerAuraBySpellID = function(id)
+    if campNear and id == 1283391 then return { spellId = id, name = "Campfire Nearby", auraInstanceID = 77 } end end }
+  C_Container.GetItemCooldown = function(id) local c = campCDs[id]; if c then return c[1], c[2], 1 end return 0, 0, 1 end
+  bags, bagLinks = {}, {}
+  function CampCarry(slot, id, name)
+    bags[slot] = { itemID = id, stackCount = 1, iconFileID = 134250, hyperlink = "|cffffffff|Hitem:" .. id .. "::::::::|h[" .. name .. "]|h|r" }
+    bagLinks[slot] = bags[slot].hyperlink
+  end
+  local function Shown() return SCUI_CampButton ~= nil and SCUI_CampButton:IsShown() end
+  fire("PLAYER_ENTERING_WORLD")
+  ok(not Shown(), "camp: not at a fire, no button")
+  CampCarry(1, 279978, "Camp Tent")
+  campNear = true; fire("BAG_UPDATE_DELAYED"); fire("UNIT_AURA", "player")
+  ok(Shown(), "camp: at a fire with a Camp Tent in your bags, the button appears")
+  ok(#ns.CampItems() == 1 and ns.CampItems()[1].name == "Camp Tent" and ns.CampItems()[1].ready, "camp: the Camp Tent is found and ready")
+  campCDs[279978] = { clock, 3600 }; fire("BAG_UPDATE_COOLDOWN")
+  ok(not Shown(), "camp: your hour isn't up yet, no button")
+  campCDs[279978] = nil; fire("BAG_UPDATE_COOLDOWN")
+  ok(Shown(), "camp: and back when it is")
+  bags, bagLinks = {}, {}; fire("BAG_UPDATE_DELAYED")
+  ok(not Shown(), "camp: nothing to put down, no button")
+  CampCarry(1, 4321, "Camp Tent"); fire("BAG_UPDATE_DELAYED")
+  ok(not Shown(), "camp: an old item that happens to share a name doesn't count")
+  bags, bagLinks = {}, {}; CampCarry(1, 279978, "Camp Tent"); fire("BAG_UPDATE_DELAYED")
+  campNear = false; fire("UNIT_AURA", "player")
+  ok(not Shown(), "camp: walked away from the fire, gone")
+  campNear = true; fire("PLAYER_ENTERING_WORLD")
+  ok(Shown(), "camp: a /reload at a fire (no aura event): the button is there")
+  campKeep = keep
+end
 -- an event this client doesn't have: skipped quietly, nothing else breaks
 do
   local before = #errors
