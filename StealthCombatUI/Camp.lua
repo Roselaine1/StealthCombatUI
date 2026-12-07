@@ -167,8 +167,8 @@ function ns.CampOpenRing()
     local items = ns.CampItems()
     local n = math.min(#items, MAX_RING)
     if n == 0 then return end
-    local size = 36 * (button:GetScale() or 1)
-    local radius = size + 22
+    -- far enough out to clear the button, and wider as it fills so 36 px buttons never touch
+    local radius = math.max(62, n * (36 + 6) / (2 * math.pi))
     for i, b in ipairs(ring.buttons) do
         local e = i <= n and items[i] or nil
         b.entry = e
@@ -187,6 +187,7 @@ function ns.CampOpenRing()
             b:Hide()
         end
     end
+    ring:SetScale(button:GetScale() or 1)
     ring:ClearAllPoints()
     ring:SetPoint("CENTER", button, "CENTER", 0, 0)
     ring:Show()
@@ -202,12 +203,16 @@ local function Build()
     button:SetMovable(true)
     local p = DB().point
     if p then button:SetPoint(p[1], UIParent, p[1], p[2], p[3]) else button:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 190) end
-    local icon = button:CreateTexture(nil, "ARTWORK")
-    icon:SetPoint("TOPLEFT", 4, -4); icon:SetPoint("BOTTOMRIGHT", -4, 4)
+    -- the minimap button's look (Options.lua), at 44/31 of its size
+    local k = 44 / 31
+    local icon = button:CreateTexture(nil, "BACKGROUND")
+    icon:SetSize(20 * k, 20 * k)
+    icon:SetPoint("CENTER")
     icon:SetTexture("Interface\\Icons\\Spell_Fire_Fire")
-    if icon.SetMask then icon:SetMask("Interface\\CharacterFrame\\TempPortraitAlphaMask") end
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     local rim = button:CreateTexture(nil, "OVERLAY")
-    rim:SetSize(74, 74); rim:SetPoint("TOPLEFT", -1, 1)
+    rim:SetSize(53 * k, 53 * k)
+    rim:SetPoint("TOPLEFT")
     rim:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")

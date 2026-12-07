@@ -2663,6 +2663,29 @@ do
   combat = false; fire("PLAYER_REGEN_ENABLED"); runTimers()
   ok(b:IsShown() and not SCUI_CampRing:IsShown(), "ring: after the fight the button is back, the ring stays closed")
   bags[2], bagLinks[2] = nil, nil; fire("BAG_UPDATE_DELAYED")
+  -- a full ring: twelve items, none on top of each other
+  local names = { "Mana Well", "Sharpening Wheel", "Enchanted Lute", "Reagent Bot", "First Aid Kit", "Fish Bowl",
+    "Incense Candle", "Camp Tent", "Lodestone", "Camp Chair", "Faction Banner", "Cookie's Feast" }
+  local keepBags, keepLinks = bags, bagLinks
+  bags, bagLinks = {}, {}
+  C_Container.GetContainerNumSlots = (function(old) campNumSlots = old; return function(bag) return bag == 0 and 16 or 0 end end)(C_Container.GetContainerNumSlots)
+  for i, n in ipairs(names) do CampCarry(i, 280000 + i, n) end
+  fire("BAG_UPDATE_DELAYED")
+  scripts[b].OnClick(b, "LeftButton")
+  local function Pos(i) local a = _G["SCUI_CampRingButton" .. i].anchors; a = a[#a]; return a[4], a[5] end
+  local closest = 1e9
+  for i = 1, 12 do
+    local x1, y1 = Pos(i); local x2, y2 = Pos(i % 12 + 1)
+    closest = math.min(closest, math.sqrt((x1 - x2) ^ 2 + (y1 - y2) ^ 2))
+  end
+  ok(SCUI_CampRingButton12:IsShown() and closest >= 38, "ring: twelve items don't overlap (closest " .. math.floor(closest) .. ")")
+  scripts[b].OnClick(b, "LeftButton")
+  -- sized with the button
+  b:SetScale(1.5); scripts[b].OnClick(b, "LeftButton")
+  ok(SCUI_CampRing:GetScale() == 1.5, "ring: as big as the button")
+  scripts[b].OnClick(b, "LeftButton"); b:SetScale(1)
+  C_Container.GetContainerNumSlots = campNumSlots
+  bags, bagLinks = keepBags, keepLinks; fire("BAG_UPDATE_DELAYED")
 end
 -- the camp button at each fire: full, placed, or closed by you
 do
