@@ -82,6 +82,14 @@ local evasionToken = 0
 
 local function DB() return ns.db.stealthMusic end
 
+-- What the Evasion theme saw lately, for /stealthui stealthmusic check (finding out why it's silent).
+local evasionLog = {}
+local castsSeen, castsHidden = 0, 0
+local function Note(text)
+    table.insert(evasionLog, { at = GetTime(), text = text })
+    while #evasionLog > 10 do table.remove(evasionLog, 1) end
+end
+
 local function Stealthed()
     local ok, v = pcall(IsStealthed)
     return ok and not ns.IsSecret(v) and v and true or false
@@ -129,7 +137,7 @@ local function Start()
     end
     playing, alerting = true, false
     alertToken = alertToken + 1; ns.OurMusicVolume("alert", false) -- back in stealth (Vanish): the alert is over
-    if evading then evading = false; evasionToken = evasionToken + 1; ns.OurMusicVolume("evasion", false) end
+    if evading then evading = false; evasionToken = evasionToken + 1; ns.OurMusicVolume("evasion", false); Note("stopped: you went into stealth") end
     ns.OurMusicVolume("stealth", true)
     PlayMusic(FOLDER .. file)
     if not warnedMusicOff then
@@ -227,8 +235,9 @@ local function EvasionSeconds(spellID)
     return secs or 15
 end
 
-local function StopEvasion()
+local function StopEvasion(why)
     if not evading then return end
+    Note("stopped: " .. (why or "?"))
     evading = false
     evasionToken = evasionToken + 1
     StopMusic() -- the zone music comes back by itself
@@ -238,8 +247,9 @@ end
 local saidNoEvasionFile = false
 local function StartEvasion(spellID)
     local db = DB()
-    if not (db.evasion and db.evasionFile and db.evasionFile ~= "") then return end
+    if not (db.evasion and db.evasionFile and db.evasionFile ~= "") then Note("Evasion seen, but the theme is switched off") return end
     if not FileThere(db.evasionFile) then
+        Note("Evasion seen, but Sounds\\" .. db.evasionFile .. " wasn't found")
         if not saidNoEvasionFile then
             saidNoEvasionFile = true
             ns.Print(("Evasion theme: can't find Sounds\\%s (or my_evasion.mp3). Check the file's name, and fully restart the game after adding files."):format(db.evasionFile))
@@ -256,9 +266,10 @@ local function StartEvasion(spellID)
     local mine = evasionToken
     ns.OurMusicVolume("evasion", true)
     PlayMusic(FOLDER .. db.evasionFile) -- loops by itself
+    Note("started: Sounds\\" .. db.evasionFile)
     -- In "buff" mode it ends with Evasion; otherwise when the fight does (or with Evasion, if no fight comes).
     C_Timer.After(EvasionSeconds(spellID or 5277), function()
-        if mine == evasionToken and (db.evasionUntil == "buff" or not InCombat()) then StopEvasion() end
+        if mine == evasionToken and (db.evasionUntil == "buff" or not InCombat()) then StopEvasion("Evasion's time ran out") end
     end)
 end
 ns.StealthEvasion, ns.StealthEvasionPlaying = StartEvasion, function() return evading end
@@ -267,22 +278,28 @@ ns.StealthEvasion, ns.StealthEvasionPlaying = StartEvasion, function() return ev
 -- adds 50%; nothing else gets a rogue near that). true: it's up; false: no sign of it; nil: neither
 -- could be read.
 local EVASION_DODGE = 50
+local lastLook = "nothing looked at yet"
 local function EvasionUp()
     local known
+    local buff, dodgeSaid = "can't look", "can't read"
     if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+        buff = "hidden"
         for id in pairs(EVASION_IDS) do
             local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
-            if ok and aura ~= nil and not ns.IsSecret(aura) then return true end
-            if ok and aura == nil then known = false end
+            if ok and aura ~= nil and not ns.IsSecret(aura) then buff = "on you"; known = true end
+            if ok and aura == nil and buff == "hidden" then buff = "not on you"; known = known or false end
         end
     end
     if GetDodgeChance then
         local ok, dodge = pcall(GetDodgeChance)
         if ok and not ns.IsSecret(dodge) and type(dodge) == "number" then
-            if dodge >= EVASION_DODGE then return true end
-            known = false
+            dodgeSaid = ("%.0f%%"):format(dodge)
+            if dodge >= EVASION_DODGE then known = true else known = known or false end
+        elseif ok then
+            dodgeSaid = "hidden"
         end
     end
+    lastLook = ("buff %s, dodge %s"):format(buff, dodgeSaid)
     return known
 end
 
@@ -293,23 +310,28 @@ local function WatchEvasion()
     local up = EvasionUp()
     if up == nil then return end
     if up and not evasionSeen then
+        Note("Evasion came on (" .. lastLook .. ")")
         if not evading then StartEvasion(5277) end
     elseif not up and evasionSeen then
-        if evading and DB().evasionUntil == "buff" then StopEvasion() end
+        Note("Evasion went off (" .. lastLook .. ")")
+        if evading and DB().evasionUntil == "buff" then StopEvasion("Evasion went off") end
     end
     evasionSeen = up
 end
 
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if unit ~= "player" then return end
-    if IsEvasion(spellID) then StartEvasion(spellID); evasionSeen = true return end
+    castsSeen = castsSeen + 1
+    if IsEvasion(spellID) then Note("Evasion cast (spell " .. spellID .. ")"); StartEvasion(spellID); evasionSeen = true return end
     if ns.IsSecret(spellID) then -- which spell, hidden: see whether it was Evasion
+        castsHidden = castsHidden + 1
         WatchEvasion()
+        Note("a cast, the game hid which spell (" .. lastLook .. ")")
         C_Timer.After(0.2, WatchEvasion)
     end
 end)
 ns.On("UNIT_AURA", function(_, unit) if unit == "player" then WatchEvasion() end end)
-ns.On("PLAYER_REGEN_ENABLED", function() if evading and DB().evasionUntil ~= "buff" then StopEvasion() end end)
+ns.On("PLAYER_REGEN_ENABLED", function() if evading and DB().evasionUntil ~= "buff" then StopEvasion("the fight ended") end end)
 -- The first version played it until the fight ended; now it stops with Evasion unless you've chosen otherwise.
 ns.On("PLAYER_LOGIN", function() local db = DB(); if not db.evasionUntilChosen then db.evasionUntil = "buff" end end)
 ns.StealthAlert = Alert
@@ -514,7 +536,9 @@ ns.Command("stealthmusic", function(rest)
         FindYourFiles()
         local file = db.file or "stealth.ogg"
         local yes, no = "|cff66ff66", "|cffff6666"
-        ns.Print("Stealth music check:")
+        local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("StealthCombatUI", "Version")
+            or (GetAddOnMetadata and GetAddOnMetadata("StealthCombatUI", "Version"))
+        ns.Print(("Stealth music check (Version %s):"):format(version or "?"))
         print(("  Module: %s"):format(db.enabled and (yes .. "on|r") or (no .. "off|r (turn it on in /stealthui options)")))
         print(("  Music file: Sounds\\%s — %s"):format(file, FileThere(file) and (yes .. "found|r")
             or (no .. "not found|r: check the name; new files need a full game restart")))
@@ -524,6 +548,15 @@ ns.Command("stealthmusic", function(rest)
         print(("  Alert: %s — Sounds\\%s %s, Sounds\\%s %s"):format(ns.OnOff(db.alert), db.alertFile or "?",
             FileThere(db.alertFile) and (yes .. "found|r") or (no .. "not found|r"), db.alertMusicFile or "?",
             FileThere(db.alertMusicFile) and (yes .. "found|r") or (no .. "not found|r")))
+        print(("  Evasion theme: %s, %s — Sounds\\%s %s"):format(ns.OnOff(db.evasion),
+            db.evasionUntil == "buff" and "while Evasion lasts" or "until the fight ends", db.evasionFile or "?",
+            FileThere(db.evasionFile) and (yes .. "found|r") or (no .. "not found|r: check the name; new files need a full game restart")))
+        print(("  Your casts since the reload: %d seen, the spell hidden in %d. Evasion right now: %s."):format(
+            castsSeen, castsHidden, (EvasionUp() and "on" or "off") .. " (" .. lastLook .. ")"))
+        if #evasionLog == 0 then print("  Evasion: nothing seen since the reload.") end
+        for _, e in ipairs(evasionLog) do
+            print(("  %ds ago: %s"):format(math.floor(GetTime() - e.at + 0.5), e.text))
+        end
     elseif cmd == "why" then
         if not lastBreak then ns.Print("You haven't left stealth since the last reload.") return end
         ns.Print(("Last time you left stealth (%d seconds ago): %s."):format(math.floor(GetTime() - lastBreak.at), lastBreak.result))

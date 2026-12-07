@@ -3072,6 +3072,22 @@ do
   evasionAura = 5277; fire("UNIT_AURA", "player")
   ok(music == nil and #printed == 0, "the missing file: said only once")
   evasionAura = nil; fire("UNIT_AURA", "player")
+  -- what it saw, for finding out why it didn't play: the check says, with the version
+  PlaySoundFile = function(path) table.insert(played, path); return true, 1 end
+  dodge = 21
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-10", SECRET)
+  dodge = 71
+  fire("UNIT_AURA", "player")
+  dodge = 21
+  fire("UNIT_AURA", "player")
+  printed = {}
+  SlashCmdList.STEALTHUI("stealthmusic check")
+  local report = table.concat(printed, "\n")
+  ok(report:find("Version", 1, true), "check: which version you're running")
+  ok(report:find("Evasion theme", 1, true) and report:find("my_evasion.ogg", 1, true) and report:find("found", 1, true), "check: the Evasion theme's file, found or not")
+  ok(report:find("hidden", 1, true), "check: your last casts, and that the game hid which spell")
+  ok(report:find("71", 1, true), "check: the dodge it read when Evasion came on")
+  ok(report:find("started", 1, true) and report:find("stopped", 1, true), "check: when the theme started and stopped, and why")
   GetDodgeChance, C_UnitAuras = oldDodge, oldAuras
   SlashCmdList.STEALTHUI("stealthmusic evasion fight")
   fighting = false; fire("PLAYER_REGEN_ENABLED"); runTimers()
