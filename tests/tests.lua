@@ -1771,6 +1771,7 @@ do
   local function Near(a, b) return a and b and math.abs(a - b) < 0.001 end
   local rested = true
   IsResting = function() return rested end
+  ns.charDB.noirPainted = false -- the 3D scenes first; the painted ones are tested below
   ns.AFKNoir.failed = nil
   cameraSpin = nil
   local chatCenter = ChatFrame1.GetCenter
@@ -1875,6 +1876,49 @@ do
   db.afkScreen.noir = true
   ChatFrame1.GetCenter = chatCenter
   CreateFrame, IsResting = realCreate, realResting
+end
+-- noir AFK screen: Rose painted into the scenes (this character), brought to life on top
+do
+  local realResting = IsResting
+  local rested = true
+  IsResting = function() return rested end
+  ns.charDB.noirPainted = nil -- not chosen: on for Rose
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  local s = SCUI_AFKScreen
+  local L = s.noir
+  ok(L:IsShown() and L.art.texture:find("noir_office_rose", 1, true), "painted: Rose's own office, with her in the armchair")
+  ok(not L.me:IsShown(), "painted: no 3D model on top of the painted her")
+  ok(not L.cig:IsShown(), "painted: her painted cigarette, not a drawn one")
+  local P = ns.AFKNoir.SCENES.office.painted
+  local pw, ph = ns.AFKNoir.Fit("office", 140, 100)
+  local function At(t) local a = t.anchors[#t.anchors]; return a[4], a[5] end
+  local ex, ey = At(L.ember)
+  ok(math.abs(ex - (P.ember[1] - 0.5) * pw) < 0.01 and math.abs(ey - (0.5 - P.ember[2]) * ph) < 0.01,
+    "painted: the ember glows on her painted cigarette's tip")
+  ok(L.eyes and L.eyes[1]:IsShown() and L.eyes[2]:IsShown(), "painted: her eyes glow")
+  local anims = 0
+  local realSet = L.me.SetAnimation
+  L.me.SetAnimation = function(self, id) anims = anims + 1; return realSet(self, id) end
+  for _ = 1, 300 do tick(0.05); clock = clock + 0.05 end
+  ok(anims == 0 and #errors == 0, "painted: smoke and drags run on the painting alone, cleanly " .. table.concat(errors, " | "))
+  L.me.SetAnimation = realSet
+  rested = false; fire("PLAYER_UPDATE_RESTING")
+  ok(L.art.texture:find("noir_street_rose", 1, true) and not L.me:IsShown(), "painted: the street with her by the lamppost")
+  local SP = ns.AFKNoir.SCENES.street.painted
+  ex, ey = At(L.ember)
+  ok(math.abs(ex - (SP.ember[1] - 0.5) * pw) < 0.01 and math.abs(ey - (0.5 - SP.ember[2]) * ph) < 0.01, "painted street: the ember at her cigarette")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  -- this character only, and switchable
+  printed = {}
+  SlashCmdList.STEALTHUI("afk painted")
+  ok(ns.charDB.noirPainted == false and table.concat(printed, " "):find("painted", 1, true), "/stealthui afk painted: off for this character")
+  rested = true; afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(L.art.texture:find("noir_office", 1, true) and not L.art.texture:find("_rose", 1, true) and L.me:IsShown(),
+    "painted off: the empty office and the 3D model again")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  SlashCmdList.STEALTHUI("afk painted")
+  ok(ns.charDB.noirPainted == true, "and back on")
+  IsResting = realResting
 end
 -- glints over NPCs (on their nameplates) don't show through the AFK screen
 do

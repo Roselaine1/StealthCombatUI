@@ -33,6 +33,11 @@ Noir.SCENES = {
         light = { dir = { 0.5, 0.6, -0.6 }, ambient = 0.42, diffuse = 0.9 },
         ember = { 0.367, 0.078 },           -- her hands, clasped over her knees
         fire = { 0.865, 0.63, 0.16 },       -- the fireplace's opening: across, down, size
+        -- Rose painted into the scene (her own art): no 3D model; the ember and smoke on her
+        -- painted cigarette and her eyes' glow, all measured on the painting
+        painted = { art = "noir_office_rose", ember = { 0.5254, 0.3639 },
+                    eyes = { { 0.6341, 0.3418 }, { 0.6584, 0.3424 } }, eyeSize = 0.035,
+                    fire = { 0.872, 0.612, 0.16 } },
     },
     street = {
         art = "noir_street", aspect = 1376 / 768,
@@ -42,6 +47,9 @@ Noir.SCENES = {
         mouth = { 0.02, 0.88 },             -- where the ember goes while she takes a drag
         lamp = { 0.235, 0.10, 0.20 },       -- the lantern
         rain = true, fog = true,
+        painted = { art = "noir_street_rose", ember = { 0.3770, 0.2978 },
+                    eyes = { { 0.3177, 0.2757 }, { 0.3317, 0.2777 } }, eyeSize = 0.03,
+                    lamp = { 0.234, 0.098, 0.20 } },
     },
 }
 
@@ -71,6 +79,14 @@ Noir.LINES = {
 
 function Noir.Wanted()
     return ns.CLASS == "ROGUE" and ns.db and ns.db.afkScreen and ns.db.afkScreen.noir ~= false
+end
+
+-- Rose painted into the scenes: per character ("/stealthui afk painted"); not chosen yet, it's
+-- on for the character it was painted for.
+function Noir.Painted()
+    local chosen = ns.charDB and ns.charDB.noirPainted
+    if chosen ~= nil then return chosen end
+    return (UnitName("player")) == "Rose"
 end
 
 function Noir.Which()
@@ -222,6 +238,9 @@ function Noir.Build(screen)
         L.cig = top:CreateTexture(nil, "OVERLAY")
         L.cig:SetTexture(WHITE); L.cig:SetVertexColor(0.93, 0.92, 0.88)
         L.ember = Glow(top, "OVERLAY", 18, 18, 1, 0.45, 0.1, 0.8)
+        -- her painted eyes' glow
+        L.eyes = {}
+        for i = 1, 2 do L.eyes[i] = Glow(top, "ARTWORK", 20, 20, 0.9, 0.95, 1, 0.3) end
         local smoke = CreateFrame("Frame", nil, top)
         smoke:SetSize(60, 60)
         smoke.live, smoke.pool, smoke.W, smoke.acc, smoke.max = {}, {}, 40, 0, 50
@@ -283,6 +302,10 @@ end
 function Noir.Show(L, which)
     local S = Noir.SCENES[which] or Noir.SCENES.office
     L.which = which
+    L.painted = Noir.Painted() and S.painted or nil
+    if L.painted then return Noir.ShowPainted(L, which) end
+    for _, e in ipairs(L.eyes) do e:Hide() end
+    L.cig:Show()
     local w, h = L:GetWidth(), L:GetHeight()
     local pw, ph = Noir.Fit(which, w, h)
     L.art:SetTexture(TEX .. S.art)
@@ -346,6 +369,49 @@ function Noir.Show(L, which)
     L:Show()
 end
 
+-- Rose painted into the scene: the painting, then only what moves on it (ember, smoke, eyes,
+-- weather, fire, lamp). Her 3D model stays hidden.
+function Noir.ShowPainted(L, which)
+    local S, P = Noir.SCENES[which], L.painted
+    local w, h = L:GetWidth(), L:GetHeight()
+    local pw, ph = Noir.Fit(which, w, h)
+    L.art:SetTexture(TEX .. P.art)
+    L.art:ClearAllPoints()
+    L.art:SetPoint("CENTER", L, "CENTER", 0, 0)
+    L.art:SetSize(pw, ph)
+    Try(L.me, "Hide")
+    L.posing = false
+    L.cig:Hide()
+    local function Spot(u, v) return PaintingToLayer(which, u, v, w, h) end
+    local function At(tex, spot)
+        tex:SetShown(spot ~= nil)
+        if not spot then return end
+        local x, y = Spot(spot[1], spot[2])
+        tex:ClearAllPoints(); tex:SetPoint("CENTER", L, "CENTER", x, y)
+        tex:SetSize(spot[3] * ph, spot[3] * ph)
+    end
+    At(L.firelight, P.fire)
+    At(L.halo, P.lamp)
+    for _, d in ipairs(L.rain) do d.tex:SetShown(S.rain and true or false) end
+    for _, f in ipairs(L.fog) do f.tex:SetShown(S.fog and true or false) end
+    local ex, ey = Spot(P.ember[1], P.ember[2])
+    L.handAt = { ex, ey }
+    L.mouthAt = L.handAt
+    L.ember:ClearAllPoints(); L.ember:SetPoint("CENTER", L, "CENTER", ex, ey)
+    L.smoke:ClearAllPoints(); L.smoke:SetPoint("CENTER", L.ember, "CENTER", 0, 0)
+    for i, e in ipairs(L.eyes) do
+        local eye = P.eyes[i]
+        e:SetShown(eye ~= nil)
+        if eye then
+            local x, y = Spot(eye[1], eye[2])
+            e:ClearAllPoints(); e:SetPoint("CENTER", L, "CENTER", x, y)
+            e:SetSize(P.eyeSize * ph, P.eyeSize * ph)
+        end
+    end
+    L.drag, L.nextDrag, L.dragging = 0, GetTime() + 4, false
+    L:Show()
+end
+
 -- The cigarette at a point (her hand, or her mouth for a drag), tilted up, the ember at its tip.
 local TILT = 0.35
 function Noir.HoldCigarette(L, at)
@@ -395,7 +461,7 @@ function Noir.Step(L, dt, now)
     -- she lifts it to her mouth for that (hand to mouth, then back)
     if now >= (L.nextDrag or 0) then
         L.drag, L.nextDrag = S.me.drags and 2.2 or 1.2, now + 8 + math.random() * 5
-        if S.me.drags and not L.posing then
+        if S.me.drags and not L.posing and not L.painted then
             Try(L.me, "SetAnimation", DRAG)
             L.dragging = true
             Noir.HoldCigarette(L, L.mouthAt)
@@ -422,9 +488,13 @@ function Noir.Step(L, dt, now)
         end
         pcall(ns.FX.Step, fx, dt)
     end
-    -- the fire flickers, the lamp breathes
-    if S.fire then L.firelight:SetAlpha(0.08 + 0.1 * math.random()) end
-    if S.lamp then L.halo:SetAlpha(0.1 + 0.04 * math.sin(now * 1.3)) end
+    -- the fire flickers, the lamp breathes, her painted eyes glow
+    if L.firelight:IsShown() then L.firelight:SetAlpha(0.08 + 0.1 * math.random()) end
+    if L.halo:IsShown() then L.halo:SetAlpha(0.1 + 0.04 * math.sin(now * 1.3)) end
+    if L.painted then
+        local glow = 0.22 + 0.12 * math.sin(now * 0.9)
+        for _, e in ipairs(L.eyes) do e:SetAlpha(glow) end
+    end
     -- rain falls, fog drifts
     local w, h = L:GetWidth() or 1920, L:GetHeight() or 1080
     if S.rain then

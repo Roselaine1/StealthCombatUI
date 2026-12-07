@@ -511,11 +511,15 @@ ns.Command("afk", function(rest)
             ns.Print("AFK screen preview. /stealthui afk test again to close it.")
         end
     elseif arg == "spin" then db.spin = not db.spin; ns.Print("Camera circles while AFK: " .. ns.OnOff(db.spin) .. ".")
+    elseif arg == "painted" then
+        ns.charDB.noirPainted = not ns.AFKNoir.Painted()
+        ns.Print("Noir scenes with you painted in (this character): " .. ns.OnOff(ns.charDB.noirPainted) .. ".")
     else
         ns.Print(("AFK screen: %s, camera spin %s."):format(ns.OnOff(db.enabled), ns.OnOff(db.spin)))
         print("  |cffffd100/stealthui afk test|r — see it now (again to close)")
         if ns.CLASS == "ROGUE" then
             print("  |cffffd100/stealthui afk test office|r or |cffffd100street|r — a noir scene, wherever you are")
+            print("  |cffffd100/stealthui afk painted|r — you painted into the scenes, or your 3D self (this character)")
         end
         print("  |cffffd100/stealthui afk spin|r — the camera circling on or off")
     end

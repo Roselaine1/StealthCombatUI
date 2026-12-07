@@ -20,5 +20,5 @@ Quest item and mob intel data (QuestItemData.lua, MobIntelData.lua): from Questi
 from Questie (https://github.com/Questie/Questie), used under the GPLv3 terms their licence offers.
 Their licence notes that not every historic Questie contributor has agreed to the GPL; see their LICENSE.md.
 
-Noir AFK backdrops (Textures/noir_office.tga, Textures/noir_street.tga):
+Noir AFK backdrops (Textures/noir_office.tga, noir_street.tga, noir_office_rose.tga, noir_street_rose.tga):
 made by Rose with an AI image generator for this addon.
