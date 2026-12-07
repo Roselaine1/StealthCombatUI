@@ -2,8 +2,8 @@
 
   killcam_slash.ogg  a dagger slash: a fast swish of air that rises in pitch, a thin metallic
                      shing as the edge passes, and a crisp, short cut at the end
-  killcam_stamp.ogg  a rubber stamp slammed onto papers on a wooden desk: a hard, deep thud,
-                     a small wooden knock and a papery slap under it, in a small, quiet room
+  killcam_stamp.ogg  a rubber stamp slammed onto a thick wooden desk: a deep, hard wooden knock
+                     with weight behind it, in a small, quiet room
 
 Run:  python3 tools/music/killcam_sounds.py [OUT_DIR]   (needs numpy, scipy and ffmpeg)
       OUT_DIR defaults to StealthCombatUI/Sounds. Then tools/music/volume_copies.py for the
@@ -109,28 +109,26 @@ slash = room(slash, size=0.12, mix=0.12, dark=6000)
 write("killcam_slash", slash)
 
 # === THE STAMP ================================================================
-# lands on the first sample (it plays as the stamp hits): a hard, heavy thud first, the rest under it
+# lands on the first sample (it plays as the stamp hits): a deep, hard knock on a thick wooden desk
 
 stamp = np.zeros(int(0.6 * SR))
 t = t_of(0.45)
-# the thud: the stamp's weight driven into the desk, a deep knock that drops in pitch fast
-thud = np.sin(2 * np.pi * np.cumsum(55 * (1 + 1.8 * np.exp(-t / 0.007))) / SR) * np.exp(-t / 0.055)
-body = np.sin(2 * np.pi * np.cumsum(115 * (1 + 0.8 * np.exp(-t / 0.006))) / SR) * np.exp(-t / 0.03)
-# the hit's edge: a short, dark click so it lands hard instead of swelling in
-edge = low(rng.standard_normal(len(t)) * np.exp(-t / 0.0015), 2500, order=4) * 3
-# the desk's wood: a resonant, hollow knock
-wood = band(rng.standard_normal(len(t)) * np.exp(-t / 0.004), 420, 900, order=4) * 6
-wood += np.sin(2 * np.pi * 240 * t) * np.exp(-t / 0.045) * 0.5
-# the paper: a quick, bright slap
-paper = high(rng.standard_normal(len(t)), 1800) * np.exp(-t / 0.012)
-hit = thud * 1.6 + body * 0.8 + edge * 0.5 + wood * 0.4 + paper * 0.3
-hit = np.tanh(hit * 1.5) / np.tanh(1.5)      # driven a little: denser, harder
-place(stamp, hit, 0.0)
-# a tiny rattle of the stamp settling
-t = t_of(0.05)
-settle = band(rng.standard_normal(len(t)), 1500, 5000) * np.exp(-t / 0.006) * 0.15
-place(stamp, settle, 0.07)
-stamp = room(stamp, size=0.16, mix=0.12, dark=3000)
-write("killcam_stamp", stamp, peak=0.9)
+attack = np.clip(t / 0.0015, 0, 1)
+# the desk: a thick slab of wood rings at a few low, out-of-tune notes that die away fast
+wood = np.zeros_like(t)
+for f, a, dec in ((92, 1.0, 0.09), (143, 0.85, 0.075), (221, 0.6, 0.055), (334, 0.38, 0.04), (497, 0.2, 0.026)):
+    wood += a * np.sin(2 * np.pi * f * (1 + 0.04 * np.exp(-t / 0.01)) * t) * np.exp(-t / dec)
+wood *= attack
+# the weight behind it: a low thud you feel more than hear
+thud = np.sin(2 * np.pi * np.cumsum(62 * (1 + 1.2 * np.exp(-t / 0.008))) / SR) * np.exp(-t / 0.06) * attack
+# the knock's edge: a short, dark click of wood on wood
+edge = low(rng.standard_normal(len(t)) * np.exp(-t / 0.002), 1400, order=4) * 3
+# the paper under the stamp, barely there
+paper = low(high(rng.standard_normal(len(t)), 1500), 5000) * np.exp(-t / 0.01)
+hit = wood * 1.3 + thud * 0.9 + edge * 0.45 + paper * 0.1
+hit = np.tanh(hit * 1.3) / np.tanh(1.3)      # driven a little: denser, harder
+place(stamp, low(hit, 3500), 0.0)
+stamp = room(stamp, size=0.14, mix=0.1, dark=2200)
+write("killcam_stamp", stamp, peak=0.67)  # as loud as the last one, which was fine
 
 print("killcam_slash.ogg, killcam_stamp.ogg written to", OUT)

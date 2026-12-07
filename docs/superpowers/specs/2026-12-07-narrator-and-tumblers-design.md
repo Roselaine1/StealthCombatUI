@@ -63,7 +63,7 @@ Rose liked the kill-cam mock-up and asked for it small in her UI, with high-qual
   export-ignored; without the marker the rendered look shows.
 - **Sound:** the synthesized brass sting was taken out (Rose didn't like it), and making her own sounds
   didn't work out, so `tools/music/killcam_sounds.py` makes a slash (swish, metal ring, crisp cut; she
-  liked it first time) and a stamp (a hard, deep thud, wood knock and paper slap; made harder at her
-  ask). The slash plays as it's drawn and the stamp as it lands, in both looks, at "Kill-cam volume"
+  liked it first time) and a stamp (made harder, then deeper "like it's hitting wood" at her ask: a thick desk's
+  low wooden modes, a thud of weight behind them, a dark knock). The slash plays as it's drawn and the stamp as it lands, in both looks, at "Kill-cam volume"
   (copies from tools/music/volume_copies.py). On a player's kill, while her PvP kill sound is on, they
   don't play, so they never talk over it.
