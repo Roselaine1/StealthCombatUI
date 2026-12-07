@@ -3072,6 +3072,16 @@ do
   evasionAura = 5277; fire("UNIT_AURA", "player")
   ok(music == nil and #printed == 0, "the missing file: said only once")
   evasionAura = nil; fire("UNIT_AURA", "player")
+  -- Rose's game: the spell is seen, but the buff can't be found by its ID and the dodge is hidden.
+  -- Not finding the buff isn't Evasion going off: the theme plays on until Evasion's time runs out.
+  PlaySoundFile = function(path) table.insert(played, path); return true, 1 end -- (your file there again)
+  dodge, evasionAura = SECRET, nil
+  fire("UNIT_AURA", "player")
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-11", 5277)
+  fire("UNIT_AURA", "player"); fire("UNIT_AURA", "player")
+  ok(music and music:find("my_evasion.ogg"), "the buff not to be found, the dodge hidden: your theme plays on")
+  runTimers()
+  ok(music == nil, "until Evasion's time runs out")
   -- what it saw, for finding out why it didn't play: the check says, with the version
   PlaySoundFile = function(path) table.insert(played, path); return true, 1 end
   dodge = 21

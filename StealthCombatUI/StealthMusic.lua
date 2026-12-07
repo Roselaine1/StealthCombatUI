@@ -287,7 +287,7 @@ local function EvasionUp()
         for id in pairs(EVASION_IDS) do
             local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
             if ok and aura ~= nil and not ns.IsSecret(aura) then buff = "on you"; known = true end
-            if ok and aura == nil and buff == "hidden" then buff = "not on you"; known = known or false end
+            if ok and aura == nil and buff == "hidden" then buff = "not found"; known = known or false end
         end
     end
     if GetDodgeChance then
@@ -304,7 +304,8 @@ local function EvasionUp()
 end
 
 -- Evasion seen coming on starts the theme; seen going off ends it (in "buff" mode). Only changes
--- count, so the theme isn't started again by a buff that's still on after the theme was stopped.
+-- count, so the theme isn't started again by a buff that's still on after the theme was stopped,
+-- and it only goes off once it's been seen on.
 local evasionSeen = false
 local function WatchEvasion()
     local up = EvasionUp()
@@ -322,7 +323,9 @@ end
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if unit ~= "player" then return end
     castsSeen = castsSeen + 1
-    if IsEvasion(spellID) then Note("Evasion cast (spell " .. spellID .. ")"); StartEvasion(spellID); evasionSeen = true return end
+    -- (evasionSeen stays what the buff and dodge have shown: on some clients neither shows Evasion,
+    -- and not finding them mustn't count as it going off)
+    if IsEvasion(spellID) then Note("Evasion cast (spell " .. spellID .. ")"); StartEvasion(spellID) return end
     if ns.IsSecret(spellID) then -- which spell, hidden: see whether it was Evasion
         castsHidden = castsHidden + 1
         WatchEvasion()
