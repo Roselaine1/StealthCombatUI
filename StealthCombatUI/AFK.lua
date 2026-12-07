@@ -406,6 +406,19 @@ local function LiftChat()
     end
 end
 
+-- Whichever typing box the game opens when you start to type: above the screen, in full.
+local function ShowTyping(box)
+    if not (screen and screen:IsShown() and box and box.GetFrameStrata) then return end
+    if not lifted[box] then
+        lifted[box] = { parent = box.GetParent and box:GetParent(), strata = box:GetFrameStrata() }
+        if lifted[box].parent == UIParent then box:SetParent(screen) end
+    end
+    box:SetFrameStrata("FULLSCREEN_DIALOG")
+    box:SetAlpha(1)
+    if box.Raise then box:Raise() end
+end
+if hooksecurefunc then pcall(hooksecurefunc, "ChatEdit_ActivateChat", ShowTyping) end
+
 local function PutChatBack()
     for f, was in pairs(lifted) do
         pcall(function()

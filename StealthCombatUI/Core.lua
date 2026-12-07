@@ -83,6 +83,7 @@ ns.DEFAULTS = {
         spinSpeed = 0.035,
         music     = true,         -- play Sounds\\my_afk_<class>.ogg while the screen is up, if you have one
         noir      = true,         -- rogues: a gray noir scene (office when rested, street when not), AFKNoir.lua
+        noirOutfit = true,        -- dressed in a tuxedo for those scenes (off: her own gear)
     },
     stealthMusic = {
         enabled   = true,         -- music while stealthed (Sounds\\stealth.ogg, or your own my_ file)

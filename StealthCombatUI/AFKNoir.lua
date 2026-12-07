@@ -45,6 +45,10 @@ Noir.SCENES = {
     },
 }
 
+-- Dressed for the part ("Noir outfit" in the AFK settings): the classic Tuxedo Shirt, Tuxedo
+-- Pants and Tuxedo Jacket, with Dress Shoes. Off, she wears her own gear.
+Noir.OUTFIT = { 10034, 10035, 10036, 6836 }
+
 Noir.TITLES = { office = "After hours", street = "Waiting in the rain" }
 Noir.LINES = {
     office = {
@@ -260,9 +264,15 @@ end
 
 -- === SHOWING A SCENE ==========================================================
 
--- Her size and pose, once her model has loaded and could be measured standing.
+local function Outfit() return ns.db and ns.db.afkScreen and ns.db.afkScreen.noirOutfit ~= false end
+
+-- Her size, outfit and pose, once her model has loaded and could be measured standing.
 local function Pose(L)
     local S = Noir.SCENES[L.which]
+    if Outfit() then
+        Try(L.me, "Undress")
+        for _, id in ipairs(Noir.OUTFIT) do Try(L.me, "TryOn", "item:" .. id) end
+    end
     local scale = S.me.height * L.ph * L.k / (L.myHeight or 2.2)
     Try(L.me, "SetScale", math.max(0.05, math.min(50, scale)))
     Try(L.me, "SetAnimation", S.me.anim)
@@ -297,22 +307,19 @@ function Noir.Show(L, which)
     local me = L.me
     local y, z, k = Noir.PaintingToScene(which, S.me.feet[1], S.me.feet[2], w, h, scene)
     L.ph, L.k = ph, k
-    Try(me, "SetModelByUnit", "player", true, true, true)
+    Try(me, "SetModelByUnit", "player", true, not Outfit(), true)
     Try(me, "SetDesaturation", 1)
     Try(me, "SetPosition", 0, y, z)
     Try(me, "SetYaw", S.me.yaw or math.pi)
     Try(me, "SetRoll", S.me.roll or 0)
     Try(me, "SetPitch", 0)
     Try(me, "Show")
-    if L.myHeight then
-        Pose(L)
-    else
-        -- measured standing once her model is in, then sized and posed (hidden until then)
-        Try(me, "SetScale", 1)
-        Try(me, "SetAnimation", STAND)
-        Try(me, "SetAlpha", 0)
-        L.posing = true
-    end
+    -- once her model is in: measured standing (the first time), dressed, sized and posed;
+    -- hidden until then so she doesn't pop
+    if not L.myHeight then Try(me, "SetScale", 1) end
+    Try(me, "SetAnimation", STAND)
+    Try(me, "SetAlpha", 0)
+    L.posing = true
 
     -- the 2D touches, on the painting
     local function At(tex, spot)
@@ -377,8 +384,10 @@ function Noir.Step(L, dt, now)
     if L.posing then
         local me = L.me
         if not me.IsLoaded or me:IsLoaded() then
-            local tall = ModelHeight(me)
-            if tall and tall > 0.2 then L.myHeight = tall end
+            if not L.myHeight then
+                local tall = ModelHeight(me)
+                if tall and tall > 0.2 then L.myHeight = tall end
+            end
             Pose(L)
         end
     end

@@ -1747,7 +1747,9 @@ do
       end
       f.CreateActor = function()
         local a = setmetatable({ shown = true, loaded = true }, ActorMT)
-        a.SetModelByUnit = function(self, u, sheathe, dress, hide) self.unit, self.hideWeapons = u, hide end
+        a.SetModelByUnit = function(self, u, sheathe, dress, hide) self.unit, self.hideWeapons, self.tried, self.undressed = u, hide, {}, false end
+        a.Undress = function(self) self.undressed = true; self.tried = {} end
+        a.TryOn = function(self, link) table.insert(self.tried, link) end
         a.SetAnimation = function(self, id) self.anim = id end
         a.SetPosition = function(self, x, y, z) self.pos = { x, y, z } end
         a.SetRoll = function(self, v) self.roll = v end
@@ -1800,6 +1802,10 @@ do
   tick(0.05)
   ok(Near(me.scale, spec.height * ph * k / 2), "noir office: sized from her own model to fit the chair: " .. tostring(me.scale))
   ok(me.anim == 103 and me.alpha == 1 and me.desat == 1, "noir office: then she sits, in gray")
+  local wearing = table.concat(me.tried or {}, " ")
+  ok(me.undressed and wearing:find("item:10036", 1, true) and wearing:find("item:10035", 1, true)
+    and wearing:find("item:10034", 1, true) and wearing:find("item:6836", 1, true),
+    "noir: dressed for the part, tuxedo jacket, shirt, pants and dress shoes: " .. wearing)
   local nameAt = L.name.anchors[#L.name.anchors]
   ok(nameAt[1] == "BOTTOMRIGHT", "noir: chat on the left, so the words sit bottom right, clear of it")
   ok(L.title.text and L.title.text:find("After hours", 1, true), "noir office: \"After hours\": " .. tostring(L.title.text))
@@ -1855,6 +1861,12 @@ do
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(L.art.texture:find("noir_office", 1, true), "noir: the next real AFK follows where you are again")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  -- the outfit switched off: her own gear
+  db.afkScreen.noirOutfit = false
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player"); tick(0.05)
+  ok(not Me().undressed and #(Me().tried or {}) == 0, "noir outfit off: she wears her own gear")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  db.afkScreen.noirOutfit = true
   -- switched off: the classic rogue screen
   db.afkScreen.noir = false
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
@@ -1904,8 +1916,19 @@ do
   local s = SCUI_AFKScreen
   ok(s:IsShown() and cf:GetParent() == s and cf.strata == "FULLSCREEN_DIALOG", "AFK: the chat window sits on the screen, above it")
   ok(eb:GetParent() == cf and eb.strata == "FULLSCREEN_DIALOG", "AFK: its typing box comes with it, above the screen")
+  -- typing: whatever box the game opens is lifted above the screen and shown in full
+  local typing = CreateFrame("EditBox", "SCUI_TestTypingBox", UIParent)
+  for k, fn in pairs({ GetParent = function(self) return self.parent end, SetParent = function(self, p) self.parent = p end,
+      GetFrameStrata = function(self) return self.strata end, SetFrameStrata = function(self, v) self.strata = v end }) do typing[k] = fn end
+  typing.parent, typing.strata = UIParent, "DIALOG"; typing:SetAlpha(0.2)
+  ok(hooks.ChatEdit_ActivateChat ~= nil, "AFK: it watches for you starting to type")
+  hooks.ChatEdit_ActivateChat(typing)
+  ok(typing:GetParent() == s and typing.strata == "FULLSCREEN_DIALOG" and typing:GetAlpha() == 1, "AFK: what you type shows above the screen")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(cf:GetParent() == UIParent and cf.strata == "LOW" and eb.strata == "DIALOG", "back: chat where it was")
+  ok(typing:GetParent() == UIParent and typing.strata == "DIALOG", "back: the typing box where it was")
+  hooks.ChatEdit_ActivateChat(typing)
+  ok(typing:GetParent() == UIParent, "not away: typing left alone")
   ChatFrame1EditBox = nil
 end
 -- rare alerts
