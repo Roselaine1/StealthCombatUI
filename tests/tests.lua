@@ -1768,6 +1768,8 @@ do
   IsResting = function() return rested end
   ns.AFKNoir.failed = nil
   cameraSpin = nil
+  local chatCenter = ChatFrame1.GetCenter
+  ChatFrame1.GetCenter = function() return 30, 40 end -- chat in the bottom-left corner
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   local s = SCUI_AFKScreen
   local L = s.noir
@@ -1793,6 +1795,8 @@ do
   end
   ok(gray and Shown(1934825).desat ~= 1, "noir office: everything gray but the fire")
   ok(L.title.text and L.title.text:find("After hours", 1, true), "noir office: \"After hours\": " .. tostring(L.title.text))
+  local nameAt = L.name.anchors[#L.name.anchors]
+  ok(nameAt[1] == "BOTTOMRIGHT", "noir: chat on the left, so the words sit bottom right, clear of it")
   local inSet = false
   for _, line in ipairs(ns.AFKNoir.LINES.office) do if L.quote.text and L.quote.text:find(line, 1, true) then inSet = true end end
   ok(inSet, "noir office: a line from the office set: " .. tostring(L.quote.text))
@@ -1834,6 +1838,7 @@ do
   ok(s:IsShown() and not L:IsShown() and s.stage:IsShown() and cameraSpin, "noir off: the classic rogue screen")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   db.afkScreen.noir = true
+  ChatFrame1.GetCenter = chatCenter
   CreateFrame, IsResting = realCreate, realResting
 end
 -- chat stays usable over the AFK screen

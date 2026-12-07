@@ -416,6 +416,15 @@ local function PutChatBack()
     wipe(lifted)
 end
 
+-- Which side of the screen your chat is on, so words on the screen can keep clear of it.
+local function ChatSide()
+    local cf = _G.DEFAULT_CHAT_FRAME or _G.ChatFrame1
+    local x = cf and cf.GetCenter and cf:GetCenter()
+    local w = UIParent:GetWidth()
+    if x and w and x < w / 2 then return "left" end
+    return "right"
+end
+
 local function Enter()
     local db = ns.db.afkScreen
     if not db.enabled or InCombatLockdown() or (screen and screen:IsShown()) then return end
@@ -428,6 +437,7 @@ local function Enter()
     for _, r in ipairs(screen.classic) do r:SetShown(not noirOn) end
     if noirOn then
         ns.AFKNoir.Show(screen.noir, forcedScene or ns.AFKNoir.Which())
+        ns.AFKNoir.PlaceText(screen.noir, ChatSide() == "left" and "right" or "left")
     elseif screen.noir then
         ns.AFKNoir.Hide(screen.noir)
     end

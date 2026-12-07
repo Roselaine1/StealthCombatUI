@@ -357,6 +357,20 @@ function Noir.Show(L, which)
     end)
 end
 
+-- The words go in a bottom corner: "left" or "right", whichever your chat isn't in.
+function Noir.PlaceText(L, side)
+    local right = side == "right"
+    local corner = right and "BOTTOMRIGHT" or "BOTTOMLEFT"
+    L.name:ClearAllPoints()
+    L.name:SetPoint(corner, L, corner, right and -70 or 70, 150)
+    local inner = right and "TOPRIGHT" or "TOPLEFT"
+    local outer = right and "BOTTOMRIGHT" or "BOTTOMLEFT"
+    L.sub:ClearAllPoints(); L.sub:SetPoint(inner, L.name, outer, right and -2 or 2, -6)
+    L.title:ClearAllPoints(); L.title:SetPoint(inner, L.sub, outer, 0, -12)
+    L.quote:ClearAllPoints(); L.quote:SetPoint(inner, L.title, outer, 0, -8)
+    for _, fs in ipairs({ L.name, L.sub, L.title, L.quote }) do fs:SetJustifyH(right and "RIGHT" or "LEFT") end
+end
+
 function Noir.Hide(L)
     if not L then return end
     L.token = nil
