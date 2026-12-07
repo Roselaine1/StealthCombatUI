@@ -1,15 +1,15 @@
 -- StealthCombatUI — Kill-cam
 -- When your Eviscerate is the killing blow, the target's last look plays in a small window: its
 -- own face as the game's 3D model, drained gray, between letterbox bars; a flash, a red slash,
--- it falls, and a CASE CLOSED stamp lands; then the window fades. A noir sting plays with it,
--- at "Kill-cam volume". It never takes clicks in a fight.
+-- it falls, and a CASE CLOSED stamp lands; then the window fades. Rose's own sting plays with it
+-- (Sounds/killcam_sting.ogg, in her GitHub Desktop copy only; without it, silent), at "Kill-cam volume". It never takes clicks in a fight.
 --
 -- Which kills: your Eviscerate going off, and the target dead within WINDOW seconds. When the
 -- game keeps the spell hidden mid-fight, combo points spent while the target still lives tell
 -- it was a finisher (they also vanish when a target dies, which doesn't count).
 --
--- The art (frame, slash, stamp) is rendered in code by tools/art/render_assets.py; the sting is
--- made by tools/music/killcam_sting.py. /stealthui killcam: a look at it, to see it and drag it
+-- The art (frame, slash, stamp) is rendered in code by tools/art/render_assets.py.
+-- /stealthui killcam: a look at it, to see it and drag it
 -- where you want it; Ctrl-scroll on it sizes it.
 
 local _, ns = ...

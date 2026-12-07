@@ -54,6 +54,6 @@ Rose liked the kill-cam mock-up and asked for it small in her UI, with high-qual
   CLOSED stamp slamming down at 0.55 s; out over 0.5 s after 2.6 s. Never takes clicks in a real kill.
 - **Art:** `Textures/killcam_frame`, `killcam_slash`, `killcam_stamp`, rendered by
   `tools/art/render_assets.py` at two texture pixels per UI unit (sharp on her 4K screen).
-- **Sound:** `Sounds/killcam_sting.ogg` (tools/music/killcam_sting.py: a blade shing, then a dark brass
-  and bass stab with a tritone, a soft drum and a room tail), played through `ns.PlayEffect` at
-  "Kill-cam volume", with copies from tools/music/volume_copies.py.
+- **Sound:** Rose didn't like the synthesized brass sting, so it was taken out. Her own clip, made with
+  her music tool, goes in as `Sounds/killcam_sting.ogg` (GitHub Desktop copy only, export-ignored), played
+  through `ns.PlayEffect` at "Kill-cam volume" with copies from tools/music/volume_copies.py. Silent without it.

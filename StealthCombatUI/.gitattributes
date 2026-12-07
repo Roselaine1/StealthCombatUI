@@ -5,4 +5,6 @@ Textures/noir_*_motion_* export-ignore
 Sounds/noir_motion_here.ogg export-ignore
 # and her rogue AFK soundtrack's other tracks (afk_rogue.ogg itself stays in the download)
 Sounds/afk_rogue_[2-9].* export-ignore
+# and her own kill-cam sting
+Sounds/killcam_sting* export-ignore
 .gitattributes export-ignore
