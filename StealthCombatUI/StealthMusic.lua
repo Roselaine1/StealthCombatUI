@@ -7,6 +7,8 @@
 --
 -- Evasion: use the rogue's Evasion and your theme (my_evasion.ogg) plays, looping, while Evasion
 -- lasts (or until the fight ends: /stealthui stealthmusic evasion fight), then the zone music.
+-- In a fight the game may hide which spell you cast, so it also watches for Evasion itself: its
+-- buff on you, or your dodge past 50%.
 -- The addon doesn't include alert sounds: put your own in the Sounds folder as my_alert.ogg and
 -- my_alertphase.ogg (or set other names). Without them, nothing plays.
 --
@@ -182,7 +184,8 @@ local function Alert()
     if not db.alert or not db.alertFile or db.alertFile == "" then return end
     -- On the Music channel so the volume slider covers it; with Music off in the game, on Master.
     local channel = GetCVar and GetCVar("Sound_EnableMusic") == "0" and "Master" or "Music"
-    local withMusic = db.alertMusic and db.alertMusicFile and db.alertMusicFile ~= ""
+    -- while your Evasion theme plays: just the sound, the theme carries on
+    local withMusic = db.alertMusic and db.alertMusicFile and db.alertMusicFile ~= "" and not evading
     ns.OurMusicVolume("alert", true)
     local willPlay = PlaySoundFile(FOLDER .. db.alertFile, channel)
     if willPlay == false then ns.OurMusicVolume("alert", false) return end -- no such file: stay quiet, leave the zone music alone
@@ -232,9 +235,21 @@ local function StopEvasion()
     ns.OurMusicVolume("evasion", false)
 end
 
+local saidNoEvasionFile = false
 local function StartEvasion(spellID)
     local db = DB()
-    if not (db.evasion and db.evasionFile and db.evasionFile ~= "" and FileThere(db.evasionFile)) then return end
+    if not (db.evasion and db.evasionFile and db.evasionFile ~= "") then return end
+    if not FileThere(db.evasionFile) then
+        if not saidNoEvasionFile then
+            saidNoEvasionFile = true
+            ns.Print(("Evasion theme: can't find Sounds\\%s (or my_evasion.mp3). Check the file's name, and fully restart the game after adding files."):format(db.evasionFile))
+        end
+        return
+    end
+    if not warnedMusicOff then
+        local problem = SoundProblem()
+        if problem then warnedMusicOff = true; ns.Print("Evasion theme: " .. problem .. ", so you won't hear it.") end
+    end
     if alerting then alerting = false; alertToken = alertToken + 1; ns.OurMusicVolume("alert", false) end -- it takes over
     evading = true
     evasionToken = evasionToken + 1
@@ -248,9 +263,52 @@ local function StartEvasion(spellID)
 end
 ns.StealthEvasion, ns.StealthEvasionPlaying = StartEvasion, function() return evading end
 
+-- Evasion itself, for when the game hides the spell: its buff on you, or your dodge past 50% (Evasion
+-- adds 50%; nothing else gets a rogue near that). true: it's up; false: no sign of it; nil: neither
+-- could be read.
+local EVASION_DODGE = 50
+local function EvasionUp()
+    local known
+    if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+        for id in pairs(EVASION_IDS) do
+            local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+            if ok and aura ~= nil and not ns.IsSecret(aura) then return true end
+            if ok and aura == nil then known = false end
+        end
+    end
+    if GetDodgeChance then
+        local ok, dodge = pcall(GetDodgeChance)
+        if ok and not ns.IsSecret(dodge) and type(dodge) == "number" then
+            if dodge >= EVASION_DODGE then return true end
+            known = false
+        end
+    end
+    return known
+end
+
+-- Evasion seen coming on starts the theme; seen going off ends it (in "buff" mode). Only changes
+-- count, so the theme isn't started again by a buff that's still on after the theme was stopped.
+local evasionSeen = false
+local function WatchEvasion()
+    local up = EvasionUp()
+    if up == nil then return end
+    if up and not evasionSeen then
+        if not evading then StartEvasion(5277) end
+    elseif not up and evasionSeen then
+        if evading and DB().evasionUntil == "buff" then StopEvasion() end
+    end
+    evasionSeen = up
+end
+
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
-    if unit == "player" and IsEvasion(spellID) then StartEvasion(spellID) end
+    if unit ~= "player" then return end
+    if IsEvasion(spellID) then StartEvasion(spellID); evasionSeen = true return end
+    if ns.IsSecret(spellID) then -- which spell, hidden: see whether it was Evasion
+        WatchEvasion()
+        C_Timer.After(0.2, WatchEvasion)
+    end
 end)
+ns.On("UNIT_AURA", function(_, unit) if unit == "player" then WatchEvasion() end end)
 ns.On("PLAYER_REGEN_ENABLED", function() if evading and DB().evasionUntil ~= "buff" then StopEvasion() end end)
 -- The first version played it until the fight ended; now it stops with Evasion unless you've chosen otherwise.
 ns.On("PLAYER_LOGIN", function() local db = DB(); if not db.evasionUntilChosen then db.evasionUntil = "buff" end end)

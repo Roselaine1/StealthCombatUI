@@ -3034,8 +3034,46 @@ do
   SlashCmdList.STEALTHUI("stealthmusic evasion on")
   -- without the file: nothing
   PlaySoundFile = function(path) table.insert(played, path); return not path:find("my_evasion"), 1 end
+  printed = {}
   fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-7", 5277)
   ok(music == nil, "no my_evasion file: nothing changes")
+  ok(table.concat(printed, " "):find("my_evasion", 1, true), "but it says which file it looked for")
+  fighting = false; fire("PLAYER_REGEN_ENABLED"); runTimers()
+  -- In a fight the game can hide which spell you cast. Evasion still shows: the buff is on you, or
+  -- your dodge has leapt past 50% (nothing else gets a rogue there).
+  PlaySoundFile = function(path) table.insert(played, path); return true, 1 end
+  SlashCmdList.STEALTHUI("stealthmusic evasion buff")
+  fighting = true
+  local dodge, evasionAura = 18, nil
+  local oldDodge, oldAuras = GetDodgeChance, C_UnitAuras
+  GetDodgeChance = function() return dodge end
+  C_UnitAuras = { GetPlayerAuraBySpellID = function(id) if evasionAura == id then return { spellId = id } end return nil end }
+  music = nil
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-8", SECRET); runTimers()
+  ok(music == nil, "a hidden spell that isn't Evasion: nothing")
+  dodge = 68
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-9", SECRET) -- (no runTimers: that would run Evasion out too)
+  ok(music and music:find("my_evasion.ogg"), "Evasion with its spell hidden mid-fight: your theme all the same")
+  dodge = 18; fire("UNIT_AURA", "player")
+  ok(music == nil, "and it stops the moment Evasion ends")
+  dodge = SECRET -- the dodge hidden too: the buff tells
+  evasionAura = 5277; fire("UNIT_AURA", "player")
+  ok(music and music:find("my_evasion.ogg"), "the Evasion buff on you: your theme")
+  evasionAura = nil; fire("UNIT_AURA", "player")
+  ok(music == nil, "the buff gone: it stops")
+  -- being spotted while it plays doesn't cut it off
+  evasionAura = 5277; fire("UNIT_AURA", "player")
+  ns.StealthAlert()
+  ok(music and music:find("my_evasion.ogg"), "knocked into a fight while evading: your theme carries on")
+  evasionAura = nil; fire("UNIT_AURA", "player")
+  -- the file not there: it said so once already (above), not every time
+  PlaySoundFile = function(path) table.insert(played, path); return not path:find("my_evasion"), 1 end
+  printed = {}
+  evasionAura = 5277; fire("UNIT_AURA", "player")
+  ok(music == nil and #printed == 0, "the missing file: said only once")
+  evasionAura = nil; fire("UNIT_AURA", "player")
+  GetDodgeChance, C_UnitAuras = oldDodge, oldAuras
+  SlashCmdList.STEALTHUI("stealthmusic evasion fight")
   fighting = false; fire("PLAYER_REGEN_ENABLED"); runTimers()
   PlaySoundFile, UnitAffectingCombat = oldPSF, oldCombat
 end
