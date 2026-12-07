@@ -2584,12 +2584,15 @@ do
   player = false
   -- without Rose's pictures (the download): the rendered frame, slash and stamp
   mine = false
+  sounds = {}
   dead = false; mob = mob + 1
   fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c9", 11300)
   dead = true; fire("UNIT_HEALTH", "target")
   ok(K.housing.texture:find("killcam_frame", 1, true) and K.slash.texture:find("killcam_slash", 1, true)
     and not K.slash.texture:find("_ink", 1, true) and not K.glass:IsShown() and K.frame.w == 256, "killcam: without her pictures: the rendered look")
   ok(K.caption.text:find("Eviscerate", 1, true) and K.caption.text:find("Defias Pillager", 1, true), "killcam: its wider screen: the finisher and the name")
+  seconds(0.8)
+  ok(heard("killcam_slash.ogg") and heard("killcam_stamp.ogg"), "killcam: the same slash and stamp sounds")
   seconds(5)
   mine = true
   ns.db.killcam.enabled = false

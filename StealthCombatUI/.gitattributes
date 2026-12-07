@@ -5,13 +5,11 @@ Textures/noir_*_motion_* export-ignore
 Sounds/noir_motion_here.ogg export-ignore
 # and her rogue AFK soundtrack's other tracks (afk_rogue.ogg itself stays in the download)
 Sounds/afk_rogue_[2-9].* export-ignore
-# and her own kill-cam: her film viewer, slash and stamp pictures, their sounds, and the silent
-# marker that says they're here (the download gets the rendered look instead)
+# and her own kill-cam: her film viewer, slash and stamp pictures, and the silent marker that
+# says they're here (the download gets the rendered look instead)
 Textures/killcam_viewer.tga export-ignore
 Textures/killcam_glass.tga export-ignore
 Textures/killcam_slash_ink.tga export-ignore
 Textures/killcam_stamp_ink.tga export-ignore
 Sounds/killcam_own_here.ogg export-ignore
-Sounds/killcam_slash* export-ignore
-Sounds/killcam_stamp* export-ignore
 .gitattributes export-ignore

@@ -4,12 +4,13 @@
 -- it falls, and a CASE CLOSED stamp lands; then the window fades. It never takes clicks in a fight.
 --
 -- Two looks. Rose's own: her 1940s film viewer with the face on its glass, her ink slash and her
--- rubber stamp (pictures she made, cut out by tools/art/own_assets.py), with her slash and stamp
--- sounds as each lands. They come with her GitHub Desktop copy only (StealthCombatUI/.gitattributes
--- keeps them out of the download), with a silent marker sound that says they're here. Without
--- them: a gunmetal frame, slash and stamp rendered in code (tools/art/render_assets.py), silent.
--- Sounds play at "Kill-cam volume", and not at all when the kill was a player's while your own
--- PvP kill sound is on, so they never talk over it.
+-- rubber stamp (pictures she made, cut out by tools/art/own_assets.py). They come with her GitHub
+-- Desktop copy only (StealthCombatUI/.gitattributes keeps them out of the download), with a silent
+-- marker sound that says they're here. Without them: a gunmetal frame, slash and stamp rendered in
+-- code (tools/art/render_assets.py).
+-- Both play a slash sound as the slash is drawn and a stamp's thud as it lands (made in code by
+-- tools/music/killcam_sounds.py), at "Kill-cam volume", and not at all when the kill was a
+-- player's while your own PvP kill sound is on, so they never talk over it.
 --
 -- Which kills: your Eviscerate going off, and the target dead within WINDOW seconds. When the
 -- game keeps the spell hidden mid-fight, combo points spent while the target still lives tell
@@ -57,7 +58,7 @@ local LOOKS = {
         glass = "killcam_glass", glassCoords = { 0, 386 / 512, 0, 308 / 512 },
         slash = "killcam_slash_ink", slashAt = { 0, 8 }, slashSize = { 140, 35 },
         stamp = "killcam_stamp_ink", stampAt = { 26, -24 }, stampSize = { 108, 54 }, tilt = 0.14,
-        font = 9, nameOnly = true, captionInset = 36, slashSound = "killcam_slash.ogg", stampSound = "killcam_stamp.ogg",
+        font = 9, nameOnly = true, captionInset = 36,
     },
     rendered = {
         w = 256, h = 168, screen = { 10, 10, 236, 148 },
@@ -67,6 +68,8 @@ local LOOKS = {
         font = 10, captionInset = 10,
     },
 }
+-- the same two sounds in both (tools/music/killcam_sounds.py)
+for _, L in pairs(LOOKS) do L.slashSound, L.stampSound = "killcam_slash.ogg", "killcam_stamp.ogg" end
 
 -- Rose's pictures are here if their silent marker plays (the game only plays files it has).
 local function Mine()
