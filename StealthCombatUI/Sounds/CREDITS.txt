@@ -11,6 +11,10 @@ generator, matched in loudness to afk_rogue. Rose's own: in a GitHub Desktop cop
 
 Codec ring (codec.ogg): original, made for StealthCombatUI by tools/music/codec_ring.py.
 Lock sounds (lock_click.ogg, lock_open.ogg, lock_fail.ogg): original, made for StealthCombatUI by tools/music/lock_sounds.py.
+Kill-cam sting (killcam_sting.ogg): original, made for StealthCombatUI by tools/music/killcam_sting.py.
+Quieter copies (name_75.ogg, name_50.ogg, name_25.ogg), for the volume sliders: made from those by tools/music/volume_copies.py.
+Lock and kill-cam art (Textures/lock_*.tga, Textures/killcam_*.tga): original, rendered in code for StealthCombatUI by
+tools/art/render_assets.py (the stamp's lettering is Anton by Vernon Adams, SIL Open Font License 1.1).
 Silence (silence.ogg, noir_motion_here.ogg): a moment of silence, made with ffmpeg.
 Codec font (Fonts/Orbitron-*.ttf): Orbitron by The League of Moveable Type / the Orbitron Project Authors,
 SIL Open Font License 1.1 (Fonts/OFL.txt).

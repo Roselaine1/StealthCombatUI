@@ -85,6 +85,7 @@ ns.DEFAULTS = {
         noir      = true,         -- rogues: a gray noir scene (office when rested, street when not), AFKNoir.lua
         noirOutfit = true,        -- dressed in a tuxedo for those scenes (off: her own gear)
         noirRain  = true,         -- the rain's patter in those scenes (on the Ambience channel)
+        rainVolume = 1,           -- how loud
         cheapWorld = true,        -- the world behind a painted scene drawn at the lowest render scale
     },
     stealthMusic = {
@@ -120,7 +121,12 @@ ns.DEFAULTS = {
     },
     tumblers = {
         enabled = true,           -- a lock's pins clicking up while Pick Lock casts (Tumblers.lua)
-        sound   = true,           -- with their clicks
+        volume  = 1,              -- how loud their clicks are (0: silent)
+    },
+    killcam = {
+        enabled = true,           -- the target's last look when Eviscerate kills it (KillCam.lua)
+        volume  = 1,              -- how loud its sting is (0: silent)
+        point   = nil,            -- where you moved it
     },
     camp = {
         enabled = true,           -- the camp button at a campfire with room (Camp.lua)
@@ -259,6 +265,17 @@ function ns.OnLoad(fn) table.insert(loadCallbacks, fn) end
 
 -- === HELPERS ==================================================================
 
+-- A sound effect at its own volume (0 to 1). WoW can't set one sound's volume, so each effect
+-- comes in four copies in Sounds: name.ogg at full, name_75, name_50 and name_25 (made by
+-- tools/music/volume_copies.py). Nothing at 0. Returns what PlaySoundFile does (after pcall's ok).
+function ns.PlayEffect(file, volume, channel)
+    volume = tonumber(volume) or 1
+    if volume <= 0.01 then return false end
+    local level = math.min(4, math.max(1, math.floor(volume * 4 + 0.5)))
+    local name = level < 4 and file:gsub("%.ogg$", "_" .. (level * 25) .. ".ogg") or file
+    return pcall(PlaySoundFile, "Interface\\AddOns\\StealthCombatUI\\Sounds\\" .. name, channel or "SFX")
+end
+
 function ns.Print(msg)
     print("|cff66ccffStealthCombatUI:|r " .. msg)
 end
@@ -389,9 +406,9 @@ ns.SEGMENT_LABELS = {
     kit = "Class tools bar", hud = "Health / power HUD", lure = "Lure button", toasts = "Loot pop-ups",
     wardrobe = "Wardrobe window", lockpick = "Lockpicking window", ledger = "Shadow Ledger",
     farm = "Farming tracker", restock = "Restock list", cooldowns = "Cooldown strip", settings = "Settings window",
-    codec = "Codec window", intel = "Intel panel", camp = "Camp button",
+    codec = "Codec window", intel = "Intel panel", camp = "Camp button", killcam = "Kill-cam",
 }
-ns.SEGMENT_ORDER = { "cooldowns", "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger", "codec", "intel", "camp" }
+ns.SEGMENT_ORDER = { "cooldowns", "kit", "hud", "lure", "toasts", "farm", "restock", "wardrobe", "lockpick", "ledger", "codec", "intel", "camp", "killcam" }
 local MIN_SIZE, MAX_SIZE = 0.5, 2.0
 
 local function SegmentScale(key) return (ns.db and ns.db.scales[key]) or 1 end
@@ -490,6 +507,7 @@ ns.MODULE_INFO = {
     { key = "Lure",        cat = "gear",      label = "Lure button",         desc = "One click puts your best lure on your fishing pole.", setting = "lure.enabled" },
     { key = "Narrator",    cat = "social",    label = "Narrator captions",   desc = "A detective's voice-over as subtitles, now and then: a lockbox cracked, a fat pickpocket haul, slipping out of a fight, a rare dead, a capital at night, dying. Rarely, and never mid-fight. Salty unless you pick clean language.", setting = "narrator.enabled" },
     { key = "Tumblers",    cat = "class",     label = "Lockpicking tumblers", desc = "While Pick Lock casts, a lock above the cast bar: its pins click up one by one, then the plug turns (or the pins drop if it fails).", classes = { ROGUE = true }, setting = "tumblers.enabled" },
+    { key = "KillCam",     cat = "class",     label = "Kill-cam", desc = "When your Eviscerate kills, the target's last look in a small window: its face drained gray, a slash, CASE CLOSED. /stealthui killcam to see it and move it.", classes = { ROGUE = true }, setting = "killcam.enabled" },
     { key = "Camp",        cat = "social",    label = "Camp button",         desc = "At a campfire with room, a button opens a ring of the camp items in your bags (Camp Tent, Camp Chair...) to put one down. It stays away once the game says the camp is full, and while your hour is running.", setting = "camp.enabled" },
     { key = "Auction",     cat = "economy",   label = "Auction prices",      desc = "Auction house prices in tooltips (Artisan Ledger's prices when it's installed)." },
     { key = "Restock",     cat = "economy",   label = "Restock",             desc = "Keeps reagents, poisons and the like topped up at vendors." },

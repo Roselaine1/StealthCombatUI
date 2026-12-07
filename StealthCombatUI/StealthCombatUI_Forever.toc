@@ -28,6 +28,7 @@ Lure.lua
 Camp.lua
 Narrator.lua
 Tumblers.lua
+KillCam.lua
 Wardrobe.lua
 Bags.lua
 HUD.lua

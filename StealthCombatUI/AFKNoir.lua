@@ -265,7 +265,6 @@ end
 -- fades at each end, on the Ambience channel. The next copy starts half a second before one
 -- ends, so they overlap and the rain never breaks. Indoors it's muffled, through the window.
 Noir.RAIN = { office = "noir_rain_inside.ogg", street = "noir_rain_outside.ogg", length = 20.5, overlap = 0.5 }
-local SOUNDS = "Interface\\AddOns\\StealthCombatUI\\Sounds\\"
 
 function Noir.StopRain(L)
     for _, h in ipairs(L.rainHandles or {}) do
@@ -275,7 +274,7 @@ function Noir.StopRain(L)
 end
 
 local function PlayRain(L, now)
-    local ok, _, handle = pcall(PlaySoundFile, SOUNDS .. L.rainFile, "Ambience")
+    local ok, _, handle = ns.PlayEffect(L.rainFile, ns.db.afkScreen and ns.db.afkScreen.rainVolume, "Ambience")
     if ok and handle then
         table.insert(L.rainHandles, handle)
         if #L.rainHandles > 2 then table.remove(L.rainHandles, 1) end -- that one has finished

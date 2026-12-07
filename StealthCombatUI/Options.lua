@@ -65,6 +65,7 @@ local OPTIONS = {
     { "afkScreen.spin", "Camera circles", "The camera slowly circles your character while you're AFK." },
     { "afkScreen.noir", "Noir scenes", "A gray film-noir scene instead: in a rested area she sits smoking at a desk by the fire; anywhere else she leans on a lamppost in the rain. Preview with /stealthui afk test office (or street).", nil, nil, classes = { ROGUE = true } },
     { "afkScreen.cheapWorld", "Draw the world cheaply behind the scene", "While a painted noir scene covers the screen, the game still draws the world behind it, and the scene waits on that every frame. With this on, the world is drawn at the lowest render scale while you're away (the scene stays sharp), so the scene plays smoothly; your render scale comes back when you return.", nil, nil, classes = { ROGUE = true } },
+    { "afkScreen.rainVolume", "Noir rain volume", "How loud the rain is in the noir scenes (the game's Ambience volume counts too).", nil, { 0, 1, 0.25 }, classes = { ROGUE = true } },
     { "afkScreen.noirRain", "Noir rain sound", "The rain's patter in the noir scenes (from the street video): muffled through the window in the office, all around you on the street. It plays on the game's Ambience channel, so the Ambience volume sets how loud.", nil, nil, classes = { ROGUE = true } },
     { "afkScreen.noirOutfit", "Noir outfit", "In the noir scenes she wears a tuxedo (jacket, shirt, pants and dress shoes) instead of her gear. Off: her own gear, weapons still out of sight.", nil, nil, classes = { ROGUE = true } },
     { "stealthMusic.enabled", "Stealth soundtrack", "Music while you're stealthed (Sounds\\stealth.ogg, or your own: /stealthui stealthmusic). Music must be on in the game's Sound settings; set how loud below." },
@@ -102,7 +103,9 @@ local OPTIONS = {
     { "narrator.enabled", "Narrator captions", "Now and then, a line in a noir detective's voice at the bottom of the screen after something worth one. /stealthui narrator for a line now." },
     { "narrator.clean", "Clean language", "The narrator's clean lines instead of the salty ones." },
     { "tumblers.enabled", "Lockpicking tumblers", "While Pick Lock casts, a lock's pins click up one by one above the cast bar. /stealthui tumblers for a look.", nil, nil, classes = { ROGUE = true } },
-    { "tumblers.sound", "Tumbler sounds", "The pins' clicks, the plug turning and the pins dropping.", nil, nil, classes = { ROGUE = true } },
+    { "tumblers.volume", "Tumbler volume", "How loud the pins' clicks, the plug turning and the pins dropping are. All the way down: silent.", nil, { 0, 1, 0.25 }, classes = { ROGUE = true } },
+    { "killcam.enabled", "Kill-cam", "When your Eviscerate is the killing blow, the target's last look plays in a small window: its face drained gray, a slash, CASE CLOSED. /stealthui killcam to see it and drag it where you want it.", nil, nil, classes = { ROGUE = true } },
+    { "killcam.volume", "Kill-cam volume", "How loud the kill-cam's sting is. All the way down: silent.", nil, { 0, 1, 0.25 }, classes = { ROGUE = true } },
     { "camp.enabled", "Camp button", "At a campfire with room, a button opens a ring of your camp items: click one to put it down. Right-click the button: not at this fire." },
     { "lockpick.enabled", "One-click lockpicking window", "When a lockbox is in your bags, one button picks it, then opens it.", only = "ROGUE" },
     { "restock.enabled", "Restock at vendors", "Buys what's missing from your restock list when you open a vendor that sells it. Edit the list with /stealthui restock." },
@@ -159,11 +162,11 @@ local PATH_MODULE = {
     spellFX = "SpellFX", kit = "ClassKit", buffs = "Buffs", sparkles = "Cursor", wisp = "Wisp", pvpSounds = "PvPSounds", stealthMusic = "StealthMusic", afkScreen = "AFKScreen",
     wardrobe = "Wardrobe", bags = "Bags", toasts = "Toasts", lure = "Lure", lockpick = "Lockpick", restock = "Restock",
     warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns", questClean = "QuestClean", rareAlert = "RareAlert", codec = "Codec", intel = "Intel", camp = "Camp",
-    narrator = "Narrator", tumblers = "Tumblers",
+    narrator = "Narrator", tumblers = "Tumblers", killcam = "KillCam",
 }
 local PATH_EXCEPTIONS = { ["hud.finisher"] = "Finisher", ["sparkles.npcs"] = "Wisp" }
 local SEGMENT_MODULE = { kit = "ClassKit", hud = "HUD", lure = "Lure", toasts = "Toasts", farm = "FarmTracker",
-    restock = "Restock", wardrobe = "Wardrobe", lockpick = "Lockpick", ledger = "Ledger", cooldowns = "Cooldowns", codec = "Codec", intel = "Intel", camp = "Camp" }
+    restock = "Restock", wardrobe = "Wardrobe", lockpick = "Lockpick", ledger = "Ledger", cooldowns = "Cooldowns", codec = "Codec", intel = "Intel", camp = "Camp", killcam = "KillCam" }
 
 function ns.OptionModule(path)
     if PATH_EXCEPTIONS[path] then return PATH_EXCEPTIONS[path] end

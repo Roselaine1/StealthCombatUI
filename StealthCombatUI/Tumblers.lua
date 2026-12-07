@@ -5,7 +5,8 @@
 -- pins drop with a rattle. Only for show: the spell does the work.
 --
 -- Sounds (made by tools/music/lock_sounds.py): Sounds\lock_click.ogg for each pin,
--- lock_open.ogg as it turns, lock_fail.ogg as the pins drop. "Tumbler sounds" turns them off.
+-- lock_open.ogg as it turns, lock_fail.ogg as the pins drop, at "Tumbler volume". The art is
+-- rendered in code by tools/art/render_assets.py.
 
 local _, ns = ...
 ns.Define("Tumblers", function() -- runs only while this module is on (see Core.lua, MODULES)
@@ -15,8 +16,8 @@ ns.Tumblers = T
 
 local PICK_LOCK = 1804
 local PINS = 5
-local SOUNDS = "Interface\\AddOns\\StealthCombatUI\\Sounds\\"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
+local TEX = "Interface\\AddOns\\StealthCombatUI\\Textures\\"
 local W, H = 230, 92
 local PIN_W, GAP = 14, 30
 local SHEAR = 40      -- the shear line, up from the lock's bottom
@@ -25,8 +26,7 @@ local LINGER = 0.9    -- seconds it stays after it's picked or fails, before fad
 local FADE = 0.5
 
 local function Sound(name)
-    if ns.db.tumblers and ns.db.tumblers.sound == false then return end
-    pcall(PlaySoundFile, SOUNDS .. name, "SFX")
+    ns.PlayEffect(name, ns.db.tumblers and ns.db.tumblers.volume, "SFX")
 end
 
 local function Rect(parent, layer, r, g, b, a)
@@ -54,42 +54,44 @@ local function Place()
     end
 end
 
--- the housing (above the shear line) and the plug (below it), with a dark backing plate
-local plate = Rect(f, "BACKGROUND", 0.04, 0.04, 0.05, 0.82)
+-- The art (tools/art/render_assets.py): shaded steel and brass, at twice the size it shows.
+local function Art(parent, layer, file, w, h, tw, th, sub)
+    local t = parent:CreateTexture(nil, layer, nil, sub or 0)
+    t:SetTexture(TEX .. file)
+    t:SetTexCoord(0, w * 2 / tw, 0, h * 2 / th)
+    return t
+end
+
+-- the backing plate, the steel housing (above the shear line, its five pin chambers) and the
+-- brass plug (below it, with the keyway and the chambers' lower ends)
+local plate = Art(f, "BACKGROUND", "lock_plate", W, H, 512, 256)
 plate:SetAllPoints()
-local housing = Rect(f, "BORDER", 0.30, 0.31, 0.33)
+local housing = Art(f, "BORDER", "lock_housing", 210, 44, 512, 128)
 housing:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, SHEAR)
-housing:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -8)
-local plug = Rect(f, "BORDER", 0.52, 0.53, 0.55)
-plug:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 10, SHEAR)
-plug:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 10)
-local shear = Rect(f, "ARTWORK", 0.85, 0.72, 0.38, 0.55)
-shear:SetHeight(1)
-shear:SetPoint("LEFT", f, "BOTTOMLEFT", 10, SHEAR)
-shear:SetPoint("RIGHT", f, "BOTTOMRIGHT", -10, SHEAR)
-local keyway = Rect(f, "ARTWORK", 0.08, 0.08, 0.09)
-keyway:SetSize(W - 40, 6)
-keyway:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 16)
+housing:SetSize(210, 44)
+local plug = Art(f, "BORDER", "lock_plug", 210, 30, 512, 64)
+plug:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 10)
+plug:SetSize(210, 30)
 -- the gleam as the plug turns
 local turn = Rect(f, "OVERLAY", 1, 0.82, 0.45, 0)
 turn:SetPoint("TOPLEFT", plug, "TOPLEFT")
 turn:SetPoint("BOTTOMRIGHT", plug, "BOTTOMRIGHT")
 turn:SetBlendMode("ADD")
+turn:SetDrawLayer("OVERLAY", 7)
 
--- each pin stack: a brass key pin under a steel driver pin, in its channel, a spring above
+-- each pin stack: a brass key pin under a steel driver pin, a spring above
 T.pins = {}
 local firstX = (W - (PINS - 1) * GAP) / 2
+local UNSET, SET = 0.86, 1 -- the key pins catch the light once they're set
 for i = 1, PINS do
     local x = firstX + (i - 1) * GAP
-    local channel = Rect(f, "ARTWORK", 0.10, 0.10, 0.11)
-    channel:SetSize(PIN_W + 4, H - 30)
-    channel:SetPoint("BOTTOM", f, "BOTTOMLEFT", x, 22)
-    local spring = Rect(f, "ARTWORK", 0.62, 0.62, 0.64, 0.8)
-    spring:SetSize(2, 1)
-    local driver = Rect(f, "OVERLAY", 0.78, 0.79, 0.82)
+    local spring = Art(f, "ARTWORK", "lock_spring", 10, 64, 32, 128)
+    spring:SetWidth(10)
+    local driver = Art(f, "OVERLAY", "lock_driver", 14, 18, 32, 64)
     driver:SetSize(PIN_W, 18)
-    local key = Rect(f, "OVERLAY", 0.78, 0.60, 0.26)
+    local key = Art(f, "OVERLAY", "lock_keypin", 14, 24, 32, 64)
     key:SetSize(PIN_W, 12 + (i * 7) % 9) -- each key pin its own length
+    key:SetVertexColor(UNSET, UNSET, UNSET)
     T.pins[i] = { x = x, key = key, driver = driver, spring = spring, lift = 0, want = 0, set = false }
 end
 
@@ -117,7 +119,7 @@ local function Reset()
     f:SetAlpha(1)
     for _, p in ipairs(T.pins) do
         p.set, p.lift, p.want = false, 0, 0
-        p.key:SetVertexColor(0.78, 0.60, 0.26)
+        p.key:SetVertexColor(UNSET, UNSET, UNSET)
         Lay(p)
     end
 end
@@ -137,7 +139,7 @@ end
 local function SetPin(p)
     if p.set then return end
     p.set, p.want = true, SET_LIFT
-    p.key:SetVertexColor(0.95, 0.78, 0.38)
+    p.key:SetVertexColor(SET, SET, SET)
     Sound("lock_click.ogg")
 end
 
@@ -146,7 +148,7 @@ local function Finish(ok)
     cast.done, cast.doneAt, cast.ok = true, GetTime(), ok
     if ok then
         for _, p in ipairs(T.pins) do
-            if not p.set then p.set, p.want = true, SET_LIFT; p.key:SetVertexColor(0.95, 0.78, 0.38) end
+            if not p.set then p.set, p.want = true, SET_LIFT; p.key:SetVertexColor(SET, SET, SET) end
         end
         T.opened = true
         turn:SetAlpha(0.55)
@@ -154,7 +156,7 @@ local function Finish(ok)
     else
         for _, p in ipairs(T.pins) do
             p.set, p.want = false, 0
-            p.key:SetVertexColor(0.78, 0.60, 0.26)
+            p.key:SetVertexColor(UNSET, UNSET, UNSET)
         end
         Sound("lock_fail.ogg")
     end

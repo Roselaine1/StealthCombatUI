@@ -38,3 +38,22 @@ with a rattle and it fades. Purely for show: the spell does the work.
    and each sits in its own file.
 2. Inside the Ledger and Lockpick modules: dropped, because the tumblers should show for any
    Pick Lock (doors and chests too), and the narrator listens to far more than the ledger.
+
+## Kill-cam (added the same day)
+
+Rose liked the kill-cam mock-up and asked for it small in her UI, with high-quality art. She chose
+"the target's last look" and art rendered in code.
+
+- **When:** your Eviscerate going off (any rank), and the target dead within 0.6 s. If the game keeps
+  the spell hidden mid-fight, combo points spent (not lost to a dying target) right after the hidden
+  cast mark it as a finisher instead. Each target only once.
+- **What:** a 256x168 window (drag it while `/stealthui killcam` shows it, Ctrl-scroll to size, `reset`).
+  Inside the bezel: the target's own 3D model (ModelScene, `SetModelByUnit("target")`), desaturated,
+  the camera on its face and pushing in slightly; letterbox bars; a white flash; a red slash drawn left
+  to right; the death animation at 0.3 s; the caption ("Eviscerate · name") in the bottom bar; a CASE
+  CLOSED stamp slamming down at 0.55 s; out over 0.5 s after 2.6 s. Never takes clicks in a real kill.
+- **Art:** `Textures/killcam_frame`, `killcam_slash`, `killcam_stamp`, rendered by
+  `tools/art/render_assets.py` at two texture pixels per UI unit (sharp on her 4K screen).
+- **Sound:** `Sounds/killcam_sting.ogg` (tools/music/killcam_sting.py: a blade shing, then a dark brass
+  and bass stab with a tritone, a soft drum and a room tail), played through `ns.PlayEffect` at
+  "Kill-cam volume", with copies from tools/music/volume_copies.py.

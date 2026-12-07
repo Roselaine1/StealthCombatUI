@@ -2219,6 +2219,14 @@ do
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   SlashCmdList.STEALTHUI("afk rain")
   ok(ns.db.afkScreen.noirRain == true, "and back on")
+  -- its own volume
+  ns.db.afkScreen.rainVolume = 0.25
+  rested = true
+  n = #plays
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(Rain("inside_25", n + 1) == 1, "noir rain: at a quarter volume, the quarter-volume rain")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  ns.db.afkScreen.rainVolume = 1
   PlaySoundFile, StopSound, IsResting = realPlay, realStop, realResting
 end
 -- noir AFK screen: the world behind a painted scene is drawn at the lowest render scale
@@ -2445,17 +2453,117 @@ do
   -- any other spell: nothing
   fire("UNIT_SPELLCAST_START", "player", "g3", 2098)
   ok(not T.frame:IsShown(), "tumblers: other spells: no lock")
-  -- sounds off
-  ns.db.tumblers.sound = false
+  -- its own volume: half, a quieter copy of each sound; none, silent
+  ns.db.tumblers.volume = 0.5
+  castStart = clock
+  fire("UNIT_SPELLCAST_START", "player", "g5", 1804)
+  clock = clock + 4.9; tick(0.05)
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g5", 1804)
+  ok(sounds[#sounds]:find("lock_open_50.ogg", 1, true) and heard("lock_click_50.ogg") == 5, "tumblers: at half volume, the half-volume sounds")
+  for _ = 1, 40 do clock = clock + 0.05; tick(0.05) end
+  ns.db.tumblers.volume = 0
   local before = #sounds
   castStart = clock
   fire("UNIT_SPELLCAST_START", "player", "g4", 1804)
   clock = clock + 4.9; tick(0.05)
   fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g4", 1804)
-  ok(#sounds == before and T.opened, "tumblers: sounds off: the lock still turns, silently")
-  ns.db.tumblers.sound = true
+  ok(#sounds == before and T.opened, "tumblers: volume at nothing: the lock still turns, silently")
+  ns.db.tumblers.volume = 1
   for _ = 1, 40 do clock = clock + 0.05; tick(0.05) end
   UnitCastingInfo, PlaySoundFile = realCI, realPlay
+end
+-- kill-cam: your Eviscerate the killing blow: the target's last look, in a small window
+do
+  local realCreate = CreateFrame
+  local actors = {}
+  CreateFrame = function(kind, name, parent, template)
+    local f = realCreate(kind, name, parent, template)
+    if kind == "ModelScene" then
+      f.SetCameraPosition = function(self, x, y, z) self.cam = { x, y, z } end
+      f.CreateActor = function()
+        local a = setmetatable({ shown = true }, { __index = function(t, k) if type(k) == "string" and k:match("^%u") then return function() end end end })
+        a.SetModelByUnit = function(self, u) self.unit = u end
+        a.SetDesaturation = function(self, v) self.desat = v end
+        a.SetAnimation = function(self, id) self.anim = id end
+        a.Show = function(self) self.shown = true end
+        a.Hide = function(self) self.shown = false end
+        a.GetActiveBoundingBox = function() return { x = 0, y = 0, z = 0 }, { x = 1, y = 1, z = 2 } end
+        table.insert(actors, a)
+        return a
+      end
+    end
+    return f
+  end
+  local K = ns.KillCam
+  ok(K, "killcam: loaded")
+  local realDead, realExists, realName, realPlay, realPower, realGUID = UnitIsDead, UnitExists, UnitName, PlaySoundFile, UnitPower, UnitGUID
+  local dead, combo, mob = false, 0, 1
+  UnitGUID = function(u) if u == "target" then return "Creature-0-0-0-0-1-" .. mob end return realGUID(u) end
+  local sounds = {}
+  UnitExists = function(u) return u == "target" or realExists(u) end
+  UnitIsDead = function(u) if u == "target" then return dead end return realDead(u) end
+  UnitName = function(u) if u == "target" then return "Defias Pillager" end return realName(u) end
+  UnitPower = function(u, kind) if kind == Enum.PowerType.ComboPoints then return combo end return realPower(u, kind) end
+  PlaySoundFile = function(path) sounds[#sounds + 1] = path; return true, #sounds end
+  local function seconds(n) for _ = 1, math.floor(n * 20 + 0.5) do clock = clock + 0.05; tick(0.05) end end
+  local function heard(name) for _, p in ipairs(sounds) do if p:find(name, 1, true) then return true end end return false end
+  -- Eviscerate, and the target dead a moment later
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c1", 11300)
+  dead = true; fire("UNIT_HEALTH", "target")
+  ok(K.frame and K.frame:IsShown(), "killcam: Eviscerate the killing blow: the window")
+  local a = K.actor
+  ok(a and a.unit == "target" and a.desat == 1, "killcam: the target's own model, drained gray")
+  ok(K.caption.text and K.caption.text:find("Eviscerate", 1, true) and K.caption.text:find("Defias Pillager", 1, true), "killcam: the finisher and the name, in the bottom bar")
+  ok(heard("killcam_sting"), "killcam: a noir sting")
+  fire("UNIT_HEALTH", "target")
+  seconds(0.8)
+  ok(K.slash:IsShown() and K.stamp:IsShown() and K.stamp.alpha > 0.5, "killcam: slashed, then stamped CASE CLOSED")
+  ok(a.anim == 1, "killcam: and the target falls")
+  ok(not K.frame.mouse, "killcam: clicks go through it")
+  seconds(4)
+  ok(not K.frame:IsShown(), "killcam: then it fades away")
+  -- not Eviscerate's kill: nothing
+  dead = false; mob = mob + 1
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c2", 1752) -- Sinister Strike
+  dead = true; fire("UNIT_HEALTH", "target")
+  ok(not K.frame:IsShown(), "killcam: another attack's kill: nothing")
+  -- Eviscerate that didn't kill (dead too long after): nothing
+  dead = false; mob = mob + 1
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c3", 11300)
+  seconds(1)
+  dead = true; fire("UNIT_HEALTH", "target")
+  ok(not K.frame:IsShown(), "killcam: an Eviscerate that didn't kill: nothing")
+  -- the game hiding which spell mid-fight: the combo points being spent tell it was a finisher
+  dead, combo = false, 5; mob = mob + 1
+  fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS")
+  combo = 0
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c4", SECRET)
+  fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS")
+  dead = true; fire("UNIT_HEALTH", "target")
+  ok(K.frame:IsShown() and K.caption.text:find("Defias Pillager", 1, true), "killcam: the spell hidden: a finisher's kill all the same")
+  seconds(5)
+  -- its own volume, and its own switch
+  ns.db.killcam.volume = 0.5
+  sounds = {}
+  dead = false; mob = mob + 1
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c5", 11300)
+  dead = true; fire("UNIT_HEALTH", "target")
+  ok(heard("killcam_sting_50.ogg"), "killcam: at half volume, the half-volume sting")
+  seconds(5)
+  ns.db.killcam.volume = 1
+  ns.db.killcam.enabled = false
+  dead = false; mob = mob + 1
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c6", 11300)
+  dead = true; fire("UNIT_HEALTH", "target")
+  ok(not K.frame:IsShown(), "killcam: switched off: nothing")
+  ns.db.killcam.enabled = true
+  -- a look at it, to see it and move it
+  printed = {}
+  SlashCmdList.STEALTHUI("killcam")
+  ok(K.frame:IsShown() and K.frame.mouse == true, "/stealthui killcam: a look at it, movable")
+  seconds(9)
+  UnitIsDead, UnitExists, UnitName, PlaySoundFile, UnitPower, UnitGUID = realDead, realExists, realName, realPlay, realPower, realGUID
+  CreateFrame = realCreate
 end
 -- glints over NPCs (on their nameplates) don't show through the AFK screen
 do
