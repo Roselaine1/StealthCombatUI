@@ -93,9 +93,92 @@ function ns.CampItems()
     return list
 end
 
--- === THE BUTTON ===============================================================
+-- === THE RING =================================================================
+-- Secure macro buttons ("/use <name>"; Forever won't take item:<id> here) on a circle around
+-- the button. Secure buttons can only be changed out of combat, so the ring is filled when it
+-- opens and does nothing in a fight.
 
-local button
+local MAX_RING = 12
+local button, ring
+local lastClickAt = -100
+
+local function RingTip(self)
+    local e = self.entry
+    if not e then return end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    if GameTooltip.SetItemByID then GameTooltip:SetItemByID(e.itemID) else GameTooltip:SetText(e.name) end
+    if not e.ready then GameTooltip:AddLine("Not ready yet: camp items share an hour's wait.", 1, 0.4, 0.4, true) end
+    GameTooltip:Show()
+end
+
+function ns.CampCloseRing()
+    if ring and ring:IsShown() and not InCombatLockdown() then ring:Hide() end
+end
+
+local function BuildRing()
+    ring = CreateFrame("Frame", "SCUI_CampRing", UIParent)
+    ring:SetFrameStrata("DIALOG")
+    ring:SetSize(200, 200)
+    ring.buttons = {}
+    for i = 1, MAX_RING do
+        local b = CreateFrame("Button", "SCUI_CampRingButton" .. i, ring, "SecureActionButtonTemplate")
+        b:SetSize(36, 36)
+        b:RegisterForClicks("AnyUp", "AnyDown")
+        b:SetAttribute("type", "macro")
+        b.icon = b:CreateTexture(nil, "ARTWORK")
+        b.icon:SetAllPoints()
+        b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+        b.count:SetPoint("BOTTOMRIGHT", -1, 1)
+        b.cooldown = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
+        b.cooldown:SetAllPoints()
+        b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+        b:SetScript("OnEnter", RingTip)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b:HookScript("PostClick", function(_, _, down)
+            if down then return end
+            lastClickAt = GetTime()
+            ns.CampCloseRing()
+        end)
+        if RegisterAttributeDriver then RegisterAttributeDriver(b, "type", "[combat] none; macro") end
+        b:Hide()
+        ring.buttons[i] = b
+    end
+    ring:Hide()
+end
+
+function ns.CampOpenRing()
+    if InCombatLockdown() or not button then return end
+    if not ring then BuildRing() end
+    local items = ns.CampItems()
+    local n = math.min(#items, MAX_RING)
+    if n == 0 then return end
+    local size = 36 * (button:GetScale() or 1)
+    local radius = size + 22
+    for i, b in ipairs(ring.buttons) do
+        local e = i <= n and items[i] or nil
+        b.entry = e
+        if e then
+            b:SetAttribute("macrotext", "/use " .. e.name)
+            b.icon:SetTexture(e.icon or (C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.itemID)) or "Interface\\Icons\\INV_Misc_QuestionMark")
+            b.icon:SetDesaturated(not e.ready)
+            b.count:SetText(e.count > 1 and tostring(e.count) or "")
+            local ok, start, duration = pcall(C_Container.GetItemCooldown, e.itemID)
+            if ok and Plain(start) and Plain(duration) and duration > 0 then b.cooldown:SetCooldown(start, duration) else b.cooldown:Clear() end
+            local angle = math.pi / 2 - (i - 1) * 2 * math.pi / n -- from the top, clockwise
+            b:ClearAllPoints()
+            b:SetPoint("CENTER", ring, "CENTER", radius * math.cos(angle), radius * math.sin(angle))
+            b:Show()
+        else
+            b:Hide()
+        end
+    end
+    ring:ClearAllPoints()
+    ring:SetPoint("CENTER", button, "CENTER", 0, 0)
+    ring:Show()
+end
+
+-- === THE BUTTON ===============================================================
 
 local function Build()
     button = CreateFrame("Button", "SCUI_CampButton", UIParent)
@@ -113,6 +196,17 @@ local function Build()
     rim:SetSize(74, 74); rim:SetPoint("TOPLEFT", -1, 1)
     rim:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    button:SetScript("OnClick", function()
+        if ring and ring:IsShown() then ns.CampCloseRing() else ns.CampOpenRing() end
+    end)
+    button:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Camp", 1, 0.82, 0)
+        GameTooltip:AddLine("Click: your camp items. Pick one to put it down.", 0.9, 0.9, 0.9, true)
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
     button:RegisterForDrag("LeftButton")
     button:SetScript("OnDragStart", function(self) if IsShiftKeyDown() then self:StartMoving() end end)
     button:SetScript("OnDragStop", function(self)
@@ -137,6 +231,7 @@ function ns.CampUpdate()
     local want = Wanted()
     if want and not button then Build() end
     if button then button:SetShown(want) end
+    if not want then ns.CampCloseRing() end
 end
 
 local function Soon() C_Timer.After(0.2, ns.CampUpdate) end
@@ -145,6 +240,16 @@ ns.On("UNIT_AURA", function(_, unit) if unit == "player" then ns.CampUpdate() en
 ns.On("BAG_UPDATE_DELAYED", ns.CampUpdate)
 ns.On("BAG_UPDATE_COOLDOWN", ns.CampUpdate)
 ns.On("PLAYER_REGEN_ENABLED", Soon)
-ns.On("PLAYER_REGEN_DISABLED", function() if button then button:Hide() end end)
+ns.On("PLAYER_REGEN_DISABLED", function() -- before the lockdown starts: the last moment to hide them
+    if ring then ring:Hide() end
+    if button then button:Hide() end
+end)
+-- Click anywhere else: the ring closes.
+ns.On("GLOBAL_MOUSE_DOWN", function()
+    if not (ring and ring:IsShown()) then return end
+    if ring:IsMouseOver() or (button and button:IsMouseOver()) then return end
+    ns.CampCloseRing()
+end)
+ns.CampLastClick = function() return lastClickAt end
 
 end)

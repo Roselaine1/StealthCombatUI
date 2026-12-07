@@ -2636,6 +2636,34 @@ do
   ok(Shown(), "camp: a /reload at a fire (no aura event): the button is there")
   campKeep = keep
 end
+-- the camp ring: your camp items around the button, one click puts one down
+do
+  CampCarry(2, 279990, "Sewing Machine"); fire("BAG_UPDATE_DELAYED")
+  local b = SCUI_CampButton
+  ok(b:IsShown() and not (SCUI_CampRing and SCUI_CampRing:IsShown()), "ring: closed until you click")
+  scripts[b].OnClick(b, "LeftButton")
+  ok(SCUI_CampRing and SCUI_CampRing:IsShown(), "ring: a click on the button opens it")
+  local r1, r2 = SCUI_CampRingButton1, SCUI_CampRingButton2
+  ok(r1:IsShown() and r1.attrs.type == "macro" and r1.attrs.macrotext == "/use Sewing Machine", "ring: the higher tier first: " .. tostring(r1.attrs.macrotext))
+  ok(r2:IsShown() and r2.attrs.macrotext == "/use Camp Tent", "ring: then the Camp Tent")
+  ok(not SCUI_CampRingButton3:IsShown(), "ring: nothing else")
+  ok(driverAttr == "type" and driverSet == "[combat] none; macro", "ring: its buttons do nothing in combat")
+  scripts[b].OnClick(b, "LeftButton")
+  ok(not SCUI_CampRing:IsShown(), "ring: a second click on the button closes it")
+  scripts[b].OnClick(b, "LeftButton")
+  scripts[r2].PostClick(r2, "LeftButton", true)
+  ok(SCUI_CampRing:IsShown(), "ring: still open on the key-down half of a click")
+  scripts[r2].PostClick(r2, "LeftButton", false)
+  ok(not SCUI_CampRing:IsShown(), "ring: picking one closes it")
+  scripts[b].OnClick(b, "LeftButton")
+  combat = true; fire("PLAYER_REGEN_DISABLED")
+  ok(not SCUI_CampRing:IsShown() and not b:IsShown(), "ring: a fight starts, ring and button go")
+  fire("UNIT_AURA", "player")
+  ok(not b:IsShown(), "ring: and stay gone in the fight")
+  combat = false; fire("PLAYER_REGEN_ENABLED"); runTimers()
+  ok(b:IsShown() and not SCUI_CampRing:IsShown(), "ring: after the fight the button is back, the ring stays closed")
+  bags[2], bagLinks[2] = nil, nil; fire("BAG_UPDATE_DELAYED")
+end
 -- an event this client doesn't have: skipped quietly, nothing else breaks
 do
   local before = #errors
