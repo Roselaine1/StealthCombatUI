@@ -2022,6 +2022,10 @@ do
   ok(L.motionB.texCoord and near(L.motionB.texCoord[1], l4) and L.motionB.alpha < 0.01, "motion office: frame 4 waiting on top")
   clock = clock + 0.04; tick(0.05)
   ok(math.abs(L.motionB.alpha - 0.48) < 0.01, "motion office: and fading in between")
+  -- smooth on a 60 Hz (or faster) screen: it moves on every frame the game draws, not 30 a second
+  local before = L.motionB.alpha
+  clock = clock + 0.016; tick(0.016)
+  ok(math.abs(L.motionB.alpha - before) > 0.1, "motion office: moves on every frame the game draws")
   -- round the loop: every atlas in turn, then back to the first
   local seen, wrapped, last = {}, false, 0
   for _ = 1, 260 do

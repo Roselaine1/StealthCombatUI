@@ -275,10 +275,13 @@ local function Build()
         if UnitIsAFK("player") then SendChatMessage("", "AFK") end
     end)
 
-    -- one driver while it's showing: the timer, the quotes, the effect (30 updates a second)
+    -- one driver while it's showing: the timer, the quotes, the effect (30 updates a second). A
+    -- noir scene moves on every frame the game draws: held to 30 a second, a 60 Hz screen only
+    -- got 20 uneven ones (two frames fall a hair short of 1/30), and her video stuttered.
     driver = CreateFrame("Frame", nil, screen)
     local pending = 0
     driver:SetScript("OnUpdate", function(_, elapsed)
+        if noirOn then pcall(ns.AFKNoir.Step, screen.noir, math.min(elapsed, 0.1), GetTime()) end
         pending = pending + elapsed
         if pending < 1 / 30 then return end
         local dt = math.min(pending, 0.1); pending = 0
@@ -286,10 +289,7 @@ local function Build()
         local secs = math.floor(now - afkSince)
         screen.away:SetText(("Away  %d:%02d"):format(math.floor(secs / 60), secs % 60))
         if now - lastLine > 15 then ns.AFKNextLine() end
-        if noirOn then
-            pcall(ns.AFKNoir.Step, screen.noir, dt, now)
-            return
-        end
+        if noirOn then return end
         local fx = screen.fx
         if fx and screen.effect then
             fx.acc = fx.acc + dt * (screen.effect.rate or 8) * 0.8
