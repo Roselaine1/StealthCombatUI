@@ -12,6 +12,9 @@ local _, ns = ...
 ns.Define("Camp", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local CAMPFIRE_NEARBY = 1283391
+local LEFT_AFTER = 10     -- seconds out of range before it counts as leaving the fire (the aura can blip)
+local CLICK_WINDOW = 3    -- an error this soon after picking from the ring is about that item
+local CAST_WINDOW = 10    -- a cast of yours this soon after picking from the ring is putting it down
 local MIN_ITEM_ID = 200000 -- Forever's own items; older items can share these plain names
 
 -- Every camp item, by profession, highest tier first. The ring shows them in this order.
@@ -101,6 +104,17 @@ end
 local MAX_RING = 12
 local button, ring
 local lastClickAt = -100
+
+-- What happened at the fire you're at. Forgotten once you've been away from fires a while.
+local here = { full = false, placed = false, dismissed = false }
+local wasNear, lostAt = false, nil
+local function TrackFire(near)
+    if near and not wasNear and lostAt and GetTime() - lostAt >= LEFT_AFTER then
+        here.full, here.placed, here.dismissed = false, false, false
+    end
+    if wasNear and not near then lostAt = GetTime() end
+    wasNear = near
+end
 
 local function RingTip(self)
     local e = self.entry
@@ -197,13 +211,17 @@ local function Build()
     rim:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    button:SetScript("OnClick", function()
-        if ring and ring:IsShown() then ns.CampCloseRing() else ns.CampOpenRing() end
+    button:SetScript("OnClick", function(_, mouse)
+        if mouse == "RightButton" then
+            here.dismissed = true
+            ns.CampUpdate()
+        elseif ring and ring:IsShown() then ns.CampCloseRing() else ns.CampOpenRing() end
     end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Camp", 1, 0.82, 0)
         GameTooltip:AddLine("Click: your camp items. Pick one to put it down.", 0.9, 0.9, 0.9, true)
+        GameTooltip:AddLine("Right-click: not at this fire.", 0.5, 0.5, 0.5)
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -218,8 +236,9 @@ local function Build()
     ns.Scalable(button, "camp", function(point, x, y) DB().point = { point, x, y } end)
 end
 
-local function Wanted()
-    if not DB().enabled or InFight() or not ns.CampNear() then return false end
+local function Wanted(near)
+    if not DB().enabled or InFight() or not near then return false end
+    if here.full or here.placed or here.dismissed then return false end
     for _, e in ipairs(ns.CampItems()) do
         if e.ready then return true end
     end
@@ -228,7 +247,9 @@ end
 
 function ns.CampUpdate()
     if InCombatLockdown() then return end
-    local want = Wanted()
+    local near = ns.CampNear()
+    TrackFire(near)
+    local want = Wanted(near)
     if want and not button then Build() end
     if button then button:SetShown(want) end
     if not want then ns.CampCloseRing() end
@@ -250,6 +271,46 @@ ns.On("GLOBAL_MOUSE_DOWN", function()
     if ring:IsMouseOver() or (button and button:IsMouseOver()) then return end
     ns.CampCloseRing()
 end)
-ns.CampLastClick = function() return lastClickAt end
+
+-- The game's own "camp is full" error: about this fire if it names the camp, or if it came
+-- right after you picked something from the ring.
+ns.On("UI_ERROR_MESSAGE", function(_, _, message)
+    local m = Plain(message)
+    if type(m) ~= "string" then return end
+    m = m:lower()
+    if not m:find("full", 1, true) then return end
+    if not (m:find("camp", 1, true) or GetTime() - lastClickAt <= CLICK_WINDOW) then return end
+    here.full = true
+    ns.CampUpdate()
+end)
+-- A cast of yours finishing just after you picked from the ring: you put it down.
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit)
+    if unit ~= "player" or GetTime() - lastClickAt > CAST_WINDOW then return end
+    lastClickAt = -100
+    here.placed = true
+    ns.CampUpdate()
+end)
+
+ns.Command("camp", function(rest)
+    local db = DB()
+    local cmd = (rest or ""):lower():match("^(%S*)")
+    if cmd == "reset" then
+        db.point = nil
+        if button then button:ClearAllPoints(); button:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 190) end
+        ns.Print("Camp button back in its place.")
+        return
+    end
+    ns.Print("Camp button: " .. ns.OnOff(db.enabled) .. ".")
+    print("  At a campfire: " .. (ns.CampNear() and "yes" or "no"))
+    local items = {}
+    for _, e in ipairs(ns.CampItems()) do
+        items[#items + 1] = e.name .. (e.count > 1 and (" x" .. e.count) or "") .. (e.ready and "" or " (not ready)")
+    end
+    print("  Camp items: " .. (#items > 0 and table.concat(items, ", ") or "none in your bags"))
+    local state = here.full and "the game said it's full" or here.placed and "you put one down"
+        or here.dismissed and "you closed it (right-click)" or nil
+    if state then print("  This fire: " .. state .. ". The button comes back at the next fire.") end
+    print("  |cffffd100/stealthui camp reset|r — put the button back in its place")
+end, "the camp button at campfires", 6)
 
 end)

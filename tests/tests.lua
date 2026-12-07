@@ -2664,6 +2664,58 @@ do
   ok(b:IsShown() and not SCUI_CampRing:IsShown(), "ring: after the fight the button is back, the ring stays closed")
   bags[2], bagLinks[2] = nil, nil; fire("BAG_UPDATE_DELAYED")
 end
+-- the camp button at each fire: full, placed, or closed by you
+do
+  local b = SCUI_CampButton
+  local function Leave(seconds) campNear = false; fire("UNIT_AURA", "player"); clock = clock + seconds; campNear = true; fire("UNIT_AURA", "player") end
+  ok(b:IsShown(), "camp fire: the button is up to start")
+  -- the game says this camp is full, right after you picked an item
+  scripts[b].OnClick(b, "LeftButton")
+  scripts[SCUI_CampRingButton1].PostClick(SCUI_CampRingButton1, "LeftButton", false)
+  fire("UI_ERROR_MESSAGE", 50, "That camp is full.")
+  ok(not b:IsShown(), "camp fire: the game says it's full, the button goes")
+  Leave(5)
+  ok(not b:IsShown(), "camp fire: a moment out of range doesn't count as leaving")
+  Leave(15)
+  ok(b:IsShown(), "camp fire: really left and back at a fire, the button returns")
+  -- a full error about something else, long after any click: ignored
+  clock = clock + 20
+  fire("UI_ERROR_MESSAGE", 50, "Inventory is full.")
+  ok(b:IsShown(), "camp fire: \"Inventory is full\" isn't about the camp")
+  -- an error naming the camp counts even if you used the item from your bags
+  fire("UI_ERROR_MESSAGE", 50, "This campsite is full.")
+  ok(not b:IsShown(), "camp fire: a full-camp error counts without the ring too")
+  Leave(15)
+  -- you put one down: gone for this fire, even before the cooldown shows
+  scripts[b].OnClick(b, "LeftButton")
+  scripts[SCUI_CampRingButton1].PostClick(SCUI_CampRingButton1, "LeftButton", false)
+  clock = clock + 2
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 1229487)
+  ok(not b:IsShown(), "camp fire: you put one down, the button goes")
+  Leave(15)
+  ok(b:IsShown(), "camp fire: at the next fire it's back")
+  -- someone else's spell, or yours long after a click: nothing
+  clock = clock + 30
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-2", 1752)
+  fire("UNIT_SPELLCAST_SUCCEEDED", "party1", "Cast-3", 1229487)
+  ok(b:IsShown(), "camp fire: other casts don't count as putting one down")
+  -- right-click: not at this fire
+  scripts[b].OnClick(b, "RightButton")
+  ok(not b:IsShown() and not SCUI_CampRing:IsShown(), "camp fire: right-click, not at this fire")
+  Leave(15)
+  ok(b:IsShown(), "camp fire: back at the next one")
+  -- status and reset
+  printed = {}; SlashCmdList.STEALTHUI("camp")
+  local said = table.concat(printed, " ")
+  ok(said:find("At a campfire: yes", 1, true) and said:find("Camp Tent", 1, true), "/stealthui camp says where you are and what you carry")
+  db.camp.point = { "TOP", 5, 5 }; SlashCmdList.STEALTHUI("camp reset")
+  ok(db.camp.point == nil, "/stealthui camp reset puts it back")
+  local listed = false
+  for _, m in ipairs(ns.MODULE_INFO) do if m.key == "Camp" and m.setting == "camp.enabled" then listed = true end end
+  ok(listed, "camp: its own switch in the module list")
+  campNear = false; fire("UNIT_AURA", "player")
+  C_UnitAuras, bags, bagLinks, C_Container.GetItemCooldown = campKeep.C_UnitAuras, campKeep.bags, campKeep.bagLinks, campKeep.cd
+end
 -- an event this client doesn't have: skipped quietly, nothing else breaks
 do
   local before = #errors

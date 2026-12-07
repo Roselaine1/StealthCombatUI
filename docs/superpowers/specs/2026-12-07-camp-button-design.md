@@ -35,7 +35,7 @@ worth using: she's at a fire that still has room, and she has something to put d
   reload.
 - Using an item is protected. The ring is made of secure macro buttons (`/use <item name>`;
   `item:<id>` doesn't work in Forever), set up only out of combat, and doing nothing in combat.
-- One click per press: register for "AnyUp" only. Both edges would use the item twice.
+- Clicks: "AnyUp" and "AnyDown", like the addon's other secure buttons (Lure, Lockpick, the class tools), which work in game. Another addon noted both edges can fire twice in Forever. That's harmless here, because putting one down or a full error both hide the button.
 
 ## The builder's calls
 - Camp items are found by name, from the 36 known objects plus the Cozy Sleeping Bag. Their
