@@ -1269,10 +1269,18 @@ local function DropOnto(slot)
 end
 
 -- One of the paper doll's slots.
-local function MakeDollSlot(parent, slot)
+local SLOT_LABEL = { [3] = "Shoulder", [9] = "Wrist", [15] = "Back" }
+-- side: where its name goes ("RIGHT" of it, "LEFT" of it, or "TOP": above it)
+local function MakeDollSlot(parent, slot, side)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(SLOT, SLOT)
     b.slot = slot
+    b.label = Text(parent, "GameFontHighlightSmall")
+    b.label:SetText(slot == "lure" and "Lure" or SLOT_LABEL[slot] or SLOT_FULL_NAME[slot] or "")
+    b.label:SetTextColor(0.78, 0.84, 1)
+    if side == "LEFT" then b.label:SetPoint("RIGHT", b, "LEFT", -5, 0)
+    elseif side == "TOP" then b.label:SetPoint("BOTTOM", b, "TOP", 0, 3)
+    else b.label:SetPoint("LEFT", b, "RIGHT", 5, 0) end
     b.bg = b:CreateTexture(nil, "BACKGROUND")
     b.bg:SetTexture(TEX .. "ffxi_slot")
     b.bg:SetAllPoints()
@@ -1428,17 +1436,18 @@ local function BuildWindow()
         win.slots[slot] = b
     end
     for i, slot in ipairs(RIGHT_SLOTS) do
-        local b = MakeDollSlot(doll, slot)
+        local b = MakeDollSlot(doll, slot, "LEFT")
         b:SetPoint("TOPRIGHT", -14, -14 - (i - 1) * (SLOT + SLOT_GAP))
         win.slots[slot] = b
     end
-    local rowW = #BOTTOM_SLOTS * SLOT + (#BOTTOM_SLOTS - 1) * SLOT_GAP
+    local BOTTOM_GAP = 34 -- room for their names above them
+    local rowW = #BOTTOM_SLOTS * SLOT + (#BOTTOM_SLOTS - 1) * BOTTOM_GAP
     for i, slot in ipairs(BOTTOM_SLOTS) do
-        local b = MakeDollSlot(doll, slot)
-        b:SetPoint("BOTTOMLEFT", doll, "BOTTOM", -rowW / 2 + (i - 1) * (SLOT + SLOT_GAP), 14)
+        local b = MakeDollSlot(doll, slot, "TOP")
+        b:SetPoint("BOTTOMLEFT", doll, "BOTTOM", -rowW / 2 + (i - 1) * (SLOT + BOTTOM_GAP), 14)
         win.slots[slot] = b
     end
-    win.lure = MakeDollSlot(doll, "lure")
+    win.lure = MakeDollSlot(doll, "lure", "TOP")
     win.lure:SetPoint("LEFT", win.slots[18], "RIGHT", SLOT_GAP * 3, 0)
 
     -- the help line, and the chosen set's buttons
@@ -1545,6 +1554,7 @@ function ns.RefreshWardrobe()
     end
     local fishing = set.key == "fishing"
     win.lure:SetShown(fishing)
+    win.lure.label:SetShown(fishing)
     if fishing then
         local lure = Data().fishingLure
         win.lure.icon:SetShown(lure ~= nil)

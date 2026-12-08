@@ -919,6 +919,10 @@ do
   local trinket = win.slots[13].link == carrot and win.slots[13] or win.slots[14]
   ok(trinket.link == carrot and win.slots[10].link == rideGloves, "its pieces in their slots around your character")
   ok(win.model.unit == "player", "your character in the middle")
+  local labeled = true
+  for slot, b in pairs(win.slots) do if not (b.label and b.label.text and b.label.text ~= "") then labeled = false end end
+  ok(labeled and win.slots[1].label.text == "Head" and win.slots[13].label.text == "Trinket 1" and win.slots[16].label.text == "Main hand",
+    "every slot has its name next to it")
   local wore = table.concat(tried, " ")
   ok(wore:find("7002", 1, true) and wore:find("11122", 1, true), "wearing the chosen set's pieces")
   ok(Texts():find("mounted", 1, true), "the help line says when the set comes on")
