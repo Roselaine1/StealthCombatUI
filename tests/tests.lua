@@ -465,6 +465,7 @@ do
 end
 -- Rogues: an Assassination set and a Combat set, checked against your talents
 do
+  local clock0 = clock -- (the tests below set the clock to fixed times)
   local W = ns.charDB.wardrobe
   local daggerMH, daggerOH, swordMH, swordOH, newSword = L(7101), L(7102), L(7103), L(7104), L(7105)
   local function FreeSlot() for i = 1, 8 do if not bagLinks[i] then return i end end end
@@ -506,6 +507,13 @@ do
   for _ = 1, 4 do clock = clock + 1; tick(0.3) end
   ok(equipped[16] == newSword, "and isn't swapped back")
   ok(ns.WardrobeSpecName() == "Combat", "it reads your talents: Combat")
+  -- the game may not send the talent events this addon listens for: it checks by itself too
+  group = 1; for _ = 1, 6 do clock = clock + 1; tick(0.3) end
+  ok(equipped[16] == daggerMH, "talents switched with no event this addon knows: your daggers go on all the same")
+  group = 2; for _ = 1, 6 do clock = clock + 1; tick(0.3) end
+  printed = {}
+  SlashCmdList.STEALTHUI("wardrobe status")
+  ok(table.concat(printed, " "):find("Talents", 1, true) and table.concat(printed, " "):find("Combat", 1, true), "status: the talents it reads")
   -- clean up for the tests below
   Switch(1)
   GetActiveTalentGroup, GetTalentTabInfo, GetNumTalentTabs = oldGroup, oldTab, oldNumTabs
@@ -514,6 +522,7 @@ do
   equipped[16], equipped[17] = nil, nil
   for k, v in pairs(bagLinks) do if v == daggerMH or v == daggerOH or v == swordMH or v == swordOH or v == newSword then bagLinks[k] = nil end end
   clock = clock + 5; tick(0.3)
+  clock = clock0; fire("PLAYER_EQUIPMENT_CHANGED")
 end
 -- skinning: pointing at a skinnable corpse
 UnitExists = function(u) return u == "player" or u == "mouseover" end

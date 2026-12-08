@@ -101,6 +101,8 @@ local HOVER_HOLD = 0.35     -- covers the gap between the 0.25s hover checks
 local gathering = nil       -- which gathering set's spell you're casting right now
 local FISHING_LINGER = 45
 local mainTree = nil        -- your talents' main tree (see YOUR TALENTS), for the Assassination / Combat sets
+local talentsReadAt = 0
+local CheckTalents          -- (YOUR TALENTS)
 
 -- Spell names that keep a gathering set on while you use them.
 local GATHER_SPELLS = { Skinning = "skinning", ["Herb Gathering"] = "herbalism", Mining = "mining", Fishing = "fishing" }
@@ -260,7 +262,11 @@ local function IsActive(set)
     if set.key == "stealth" then return Stealthed() end
     if set.key == "argent" then return inScourgeLands end
     if set.key == "equipped" then return true end -- always: wherever no set above needs the slot
-    if set.tree then return mainTree == set.tree end
+    if set.tree then
+        -- read your talents again now and then: not every client sends the events for a switch
+        if GetTime() >= (talentsReadAt or 0) then talentsReadAt = GetTime() + 1; pcall(CheckTalents) end
+        return mainTree == set.tree
+    end
     -- gathering and fishing sets come off in a fight (a pole or a skinning knife isn't for
     -- fighting; weapons can change mid-fight, so your own go straight back on)
     if UnitAffectingCombat("player") then return false end
@@ -507,7 +513,7 @@ local function MainTree()
     return best, bestName
 end
 function ns.WardrobeSpecName() return select(2, MainTree()) end
-local function CheckTalents()
+function CheckTalents()
     local was = mainTree
     mainTree = MainTree()
     return mainTree ~= was
@@ -675,7 +681,8 @@ for _, ev in ipairs({ "PLAYER_MOUNT_DISPLAY_CHANGED", "UPDATE_STEALTH", "UPDATE_
 end
 ns.On("PLAYER_EQUIPMENT_CHANGED", function() waitUntil = 0 end)
 -- Switching talents (or spending points): the Assassination / Combat set that fits goes on.
-for _, ev in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED", "PLAYER_ENTERING_WORLD" }) do
+for _, ev in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED",
+        "PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED", "PLAYER_ENTERING_WORLD" }) do
     ns.On(ev, function()
         local ok, changed = pcall(CheckTalents)
         if ok and changed then
@@ -1434,6 +1441,10 @@ ns.Command("wardrobe", function(rest)
         print(("  Mounted: %s. Moving: %s. Stealthed: %s. In combat: %s."):format(
             IsMounted() and "yes" or "no", Moving() and "yes" or "no", Stealthed() and "yes" or "no",
             UnitAffectingCombat("player") and "yes" or "no"))
+        local tab, tree = MainTree()
+        local g = TalentGroup()
+        print(("  Talents: %s (talent set %s). Its set: %s."):format(tree or "can't read them", g and tostring(g) or "?",
+            (tab == 1 and "Assassination") or (tab == 2 and "Combat") or "none"))
         local waiting = Busy()
         local n = 0
         for _ in pairs(Data().originals) do n = n + 1 end
