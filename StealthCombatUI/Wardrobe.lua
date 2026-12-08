@@ -495,22 +495,77 @@ local function TalentGroup()
     if ok and type(g) == "number" and not ns.IsSecret(g) then return g end
 end
 
--- Your main tree now: its number (1 Assassination, 2 Combat, 3 Subtlety for rogues) and name.
+-- Your main tree now: its number (1 Assassination, 2 Combat, 3 Subtlety for rogues), its name,
+-- and how it was read. Clients differ, so it tries, in turn: the points per tree, the points
+-- talent by talent, the game's specialization, and the tree's own talented spells.
+local TREE_NAMES = { ROGUE = { "Assassination", "Combat", "Subtlety" } }
+local TREE_SPELLS = { ROGUE = {
+    { 14177, 1329, 34411 },        -- Assassination: Cold Blood, Mutilate
+    { 13877, 13750 },              -- Combat: Blade Flurry, Adrenaline Rush
+    { 14185, 14183, 16511 },       -- Subtlety: Preparation, Premeditation, Hemorrhage
+} }
+local lastTalentRead = "nothing read yet"
+local function Call(f, ...) if not f then return false end return pcall(f, ...) end
 local function MainTree()
-    if not (GetNumTalentTabs and GetTalentTabInfo) then return nil end
     local group = TalentGroup()
-    local okN, tabs = pcall(GetNumTalentTabs)
-    local best, bestName, bestPoints = nil, nil, 0
-    for tab = 1, (okN and tonumber(tabs) or 0) do
-        local r = { pcall(GetTalentTabInfo, tab, false, false, group) }
-        if r[1] then
-            -- older clients: name, icon, points, ...; newer ones: id, name, description, icon, points, ...
-            local name, points
-            if type(r[2]) == "number" then name, points = r[3], r[6] else name, points = r[2], r[4] end
-            if type(points) == "number" and points > bestPoints then best, bestName, bestPoints = tab, name, points end
+    local names = TREE_NAMES[ns.CLASS or ""] or {}
+    local okN, tabs = Call(GetNumTalentTabs)
+    tabs = okN and tonumber(tabs) or #names
+    local points = {}
+    -- 1) points per tree
+    for tab = 1, tabs do
+        for _, args in ipairs({ { tab, false, false, group }, { tab } }) do
+            local r = { Call(GetTalentTabInfo, unpack(args)) }
+            if r[1] then
+                local name, p
+                if type(r[2]) == "number" then name, p = r[3], r[6] else name, p = r[2], r[4] end
+                if type(name) == "string" then names[tab] = names[tab] or name end
+                if type(p) == "number" and p > 0 then points[tab] = p break end
+            end
         end
     end
-    return best, bestName
+    local how = "points per tree"
+    -- 2) talent by talent
+    if not next(points) and GetNumTalents and GetTalentInfo then
+        how = "talent by talent"
+        for tab = 1, tabs do
+            local okT, n = Call(GetNumTalents, tab, false, false, group)
+            local sum = 0
+            for t = 1, (okT and tonumber(n) or 0) do
+                local r = { Call(GetTalentInfo, tab, t, false, false, group) }
+                if r[1] and type(r[6]) == "number" then sum = sum + r[6] end
+            end
+            if sum > 0 then points[tab] = sum end
+        end
+    end
+    local best, bestPoints = nil, 0
+    for tab, p in pairs(points) do if p > bestPoints then best, bestPoints = tab, p end end
+    -- 3) the game's specialization
+    if not best and GetSpecialization then
+        local ok, spec = Call(GetSpecialization)
+        if ok and type(spec) == "number" and spec > 0 then best, how = spec, "specialization" end
+    end
+    -- 4) the tree's own talented spells
+    if not best then
+        local known = IsPlayerSpell or IsSpellKnown
+        for tab, ids in ipairs(TREE_SPELLS[ns.CLASS or ""] or {}) do
+            for _, id in ipairs(ids) do
+                local ok, yes = Call(known, id)
+                if ok and yes == true then best, how = tab, "its talented spells" break end
+            end
+            if best then break end
+        end
+    end
+    if best then
+        lastTalentRead = ("%s, from %s"):format(names[best] or ("tree " .. best), how)
+    else
+        local r = { Call(GetTalentTabInfo, 1) }
+        local raw = {}
+        for k = 2, math.min(#r, 9) do raw[#raw + 1] = tostring(r[k]) end
+        lastTalentRead = ("can't read them (tabs: %s; tree 1 says: %s)"):format(tostring(okN and tabs or "?"),
+            #raw > 0 and table.concat(raw, ", ") or (r[1] == false and tostring(r[2]) or "nothing"))
+    end
+    return best, best and names[best]
 end
 function ns.WardrobeSpecName() return select(2, MainTree()) end
 function CheckTalents()
@@ -1441,9 +1496,9 @@ ns.Command("wardrobe", function(rest)
         print(("  Mounted: %s. Moving: %s. Stealthed: %s. In combat: %s."):format(
             IsMounted() and "yes" or "no", Moving() and "yes" or "no", Stealthed() and "yes" or "no",
             UnitAffectingCombat("player") and "yes" or "no"))
-        local tab, tree = MainTree()
+        local tab = MainTree()
         local g = TalentGroup()
-        print(("  Talents: %s (talent set %s). Its set: %s."):format(tree or "can't read them", g and tostring(g) or "?",
+        print(("  Talents: %s (talent set %s). Its set: %s."):format(lastTalentRead, g and tostring(g) or "?",
             (tab == 1 and "Assassination") or (tab == 2 and "Combat") or "none"))
         local waiting = Busy()
         local n = 0

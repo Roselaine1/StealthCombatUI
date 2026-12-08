@@ -511,6 +511,16 @@ do
   group = 1; for _ = 1, 6 do clock = clock + 1; tick(0.3) end
   ok(equipped[16] == daggerMH, "talents switched with no event this addon knows: your daggers go on all the same")
   group = 2; for _ = 1, 6 do clock = clock + 1; tick(0.3) end
+  -- a client whose talent trees say no points: the tree's own talented spells tell
+  local oldKnown = IsPlayerSpell
+  GetTalentTabInfo = function(tab) return trees[tab], "icon", 0, "bg" end
+  IsPlayerSpell = function(id) return (group == 1 and id == 14177) or (group == 2 and id == 13877) end
+  group = 1; for _ = 1, 6 do clock = clock + 1; tick(0.3) end
+  ok(equipped[16] == daggerMH, "no points to read: Cold Blood says Assassination, your daggers go on")
+  group = 2; for _ = 1, 6 do clock = clock + 1; tick(0.3) end
+  ok(equipped[16] == newSword, "Blade Flurry says Combat, your sword goes on")
+  IsPlayerSpell = oldKnown
+  GetTalentTabInfo = function(tab, _, _, g) return trees[tab], "Interface\\Icons\\x", points[g or group][tab], "bg" end
   printed = {}
   SlashCmdList.STEALTHUI("wardrobe status")
   ok(table.concat(printed, " "):find("Talents", 1, true) and table.concat(printed, " "):find("Combat", 1, true), "status: the talents it reads")
