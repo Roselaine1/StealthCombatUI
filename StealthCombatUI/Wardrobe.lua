@@ -862,7 +862,8 @@ end)
 -- === ADDING ITEMS TO SETS =====================================================
 
 -- Put an item (from the cursor or a link) into a set, in the right slot.
-function ns.WardrobeAdd(setKey, link)
+-- onto: the slot it was dropped on (the window's paper doll), used when the item fits there.
+function ns.WardrobeAdd(setKey, link, onto)
     local def = Data().sets[setKey]
     local id = ns.ItemIDFromLink(link)
     if not (def and id and SET_BY_KEY[setKey]) then return false end
@@ -883,9 +884,10 @@ function ns.WardrobeAdd(setKey, link)
     local key, chosen = ItemKey(link), nil
     for _, s in ipairs(slots) do
         if def.items[s] and ItemKey(def.items[s]) == key then Print("It's already in that set.") return false end
+        if s == onto then chosen = s end
     end
     -- A piece keeps the same slot in every set: if it's already in another set, use that slot.
-    if #slots > 1 then
+    if #slots > 1 and not chosen then
         for _, other in ipairs(SETS) do
             for s, l in pairs(Data().sets[other.key].items) do
                 if ItemKey(l) == key and not chosen then chosen = s end
@@ -1136,16 +1138,30 @@ if TooltipDataProcessor and Enum and Enum.TooltipDataType then
 end
 
 -- === WINDOW ===================================================================
--- A card per set: its icon (lit while the set is on), name, what turns it on, an on/off
--- switch, and its pieces. Drag an item from your bags or character sheet onto a set's "+"
--- slot to add it. Right-click a piece to remove it; Shift-click moves a ring, trinket or
--- one-hand weapon to its other slot.
+-- In the style of Final Fantasy XI's equipment menu (art rendered by tools/art/ffxi_wardrobe.py,
+-- all original): blue windows with silver rims. On the left, every set, with a pointing hand on
+-- the one you've chosen. In the middle, your character wearing the chosen set, its gear slots
+-- around it like a paper doll: drop an item from your bags or character sheet on a slot to put it
+-- in the set, right-click a piece to take it out, Shift-click a ring, trinket or one-hand weapon
+-- to move it to its other slot. Below, a help line, and the chosen set's buttons.
 
 local win
-local W, PAD = 660, 14
-local HEADER_H, FOOTER_H, ROW_H, ROW_GAP = 56, 34, 54, 4
-local SLOT, SLOT_GAP, MAX_PIECES = 36, 6, 8
-local ACCENT = { 0.40, 0.80, 1.00 }
+local TEX = "Interface\\AddOns\\StealthCombatUI\\Textures\\"
+local W, H = 700, 520
+local LIST_W, GAP, TITLE_H, HELP_H = 190, 6, 30, 44
+local SLOT, SLOT_GAP = 38, 6
+local LINE_H = 22
+local ACCENT = { 0.55, 0.78, 1.00 }
+local CORNER = 12 -- the rim's corners on screen (16 texels of the 64 x 64 rim)
+
+-- Where the paper doll's slots go: down the left, down the right, and the weapons along the bottom.
+local LEFT_SLOTS = { 1, 2, 3, 15, 5, 4, 19, 9 }
+local RIGHT_SLOTS = { 10, 6, 7, 8, 11, 12, 13, 14 }
+local BOTTOM_SLOTS = { 16, 17, 18 }
+local SLOT_KEYS = { [1] = "HeadSlot", [2] = "NeckSlot", [3] = "ShoulderSlot", [4] = "ShirtSlot", [5] = "ChestSlot",
+    [6] = "WaistSlot", [7] = "LegsSlot", [8] = "FeetSlot", [9] = "WristSlot", [10] = "HandsSlot", [11] = "Finger0Slot",
+    [12] = "Finger1Slot", [13] = "Trinket0Slot", [14] = "Trinket1Slot", [15] = "BackSlot", [16] = "MainHandSlot",
+    [17] = "SecondaryHandSlot", [18] = "RangedSlot", [19] = "TabardSlot" }
 
 local function Solid(parent, layer, r, g, b, a)
     local t = parent:CreateTexture(nil, layer)
@@ -1168,6 +1184,7 @@ local function Border(frame, r, g, b, a)
     function frame:SetBorderColor(r2, g2, b2, a2)
         for _, t in ipairs(edges) do t:SetColorTexture(r2, g2, b2, a2) end
     end
+    function frame:ShowBorder(on) for _, t in ipairs(edges) do t:SetShown(on) end end
 end
 
 local function QualityColor(link)
@@ -1178,63 +1195,111 @@ local function QualityColor(link)
     return 0.55, 0.55, 0.55
 end
 
--- On/off switch: a small pill that slides.
-local function MakeSwitch(parent, onToggle)
-    local sw = CreateFrame("Button", nil, parent)
-    sw:SetSize(34, 16)
-    sw.track = Solid(sw, "BACKGROUND", 0.2, 0.2, 0.24, 1)
-    sw.track:SetAllPoints()
-    Border(sw, 0, 0, 0, 0.6)
-    sw.knob = Solid(sw, "ARTWORK", 0.92, 0.94, 0.98, 1)
-    sw.knob:SetSize(12, 12)
-    function sw:SetOn(on)
-        self.on = on
-        self.knob:ClearAllPoints()
-        self.knob:SetPoint(on and "RIGHT" or "LEFT", on and -2 or 2, 0)
-        if on then self.track:SetColorTexture(ACCENT[1] * 0.75, ACCENT[2] * 0.75, ACCENT[3] * 0.75, 1)
-        else self.track:SetColorTexture(0.2, 0.2, 0.24, 1) end
-    end
-    sw:SetScript("OnClick", function(self) self:SetOn(not self.on); onToggle(self.on) end)
-    sw:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine(self.on and "On: swaps automatically" or "Off: this set is ignored")
-        GameTooltip:Show()
-    end)
-    sw:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    return sw
+-- White text with a dark shadow, the way the game's menus write.
+local function Text(parent, template, size)
+    local fs = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlight")
+    if size then fs:SetFont("Fonts\\FRIZQT__.TTF", size, "") end
+    fs:SetShadowColor(0, 0, 0.1, 1)
+    fs:SetShadowOffset(1, -1)
+    return fs
 end
 
-local function DropOnto(setKey)
+-- A blue window: the fill, and the silver rim 9-sliced from its 64 x 64 texture.
+local function Panel(parent, w, h)
+    local p = CreateFrame("Frame", nil, parent)
+    p:SetSize(w, h)
+    local fill = p:CreateTexture(nil, "BACKGROUND")
+    fill:SetTexture(TEX .. "ffxi_fill")
+    fill:SetPoint("TOPLEFT", 3, -3); fill:SetPoint("BOTTOMRIGHT", -3, 3)
+    local c, t = CORNER, 16 / 64
+    local parts = {
+        { "TOPLEFT", 0, 0, c, c, 0, t, 0, t }, { "TOPRIGHT", 0, 0, c, c, 1 - t, 1, 0, t },
+        { "BOTTOMLEFT", 0, 0, c, c, 0, t, 1 - t, 1 }, { "BOTTOMRIGHT", 0, 0, c, c, 1 - t, 1, 1 - t, 1 },
+    }
+    for _, q in ipairs(parts) do
+        local tex = p:CreateTexture(nil, "BORDER")
+        tex:SetTexture(TEX .. "ffxi_frame")
+        tex:SetTexCoord(q[6], q[7], q[8], q[9])
+        tex:SetSize(q[4], q[5])
+        tex:SetPoint(q[1])
+    end
+    local function Edge(a1, a2, l, r, top, b, horizontal)
+        local tex = p:CreateTexture(nil, "BORDER")
+        tex:SetTexture(TEX .. "ffxi_frame")
+        tex:SetTexCoord(l, r, top, b)
+        if horizontal then
+            tex:SetPoint(a1, c, 0); tex:SetPoint(a2, -c, 0); tex:SetHeight(c)
+        else
+            tex:SetPoint(a1, 0, -c); tex:SetPoint(a2, 0, c); tex:SetWidth(c)
+        end
+    end
+    Edge("TOPLEFT", "TOPRIGHT", t, 1 - t, 0, t, true)
+    Edge("BOTTOMLEFT", "BOTTOMRIGHT", t, 1 - t, 1 - t, 1, true)
+    Edge("TOPLEFT", "BOTTOMLEFT", 0, t, t, 1 - t, false)
+    Edge("TOPRIGHT", "BOTTOMRIGHT", 1 - t, 1, t, 1 - t, false)
+    return p
+end
+
+-- A small window used as a button: its text lights up under the mouse.
+local function PanelButton(parent, w, h, label, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(w, h)
+    local p = Panel(b, w, h)
+    p:SetAllPoints()
+    p:EnableMouse(false)
+    b.text = Text(b)
+    b.text:SetPoint("CENTER", 0, 0)
+    b.text:SetText(label)
+    b:SetScript("OnClick", onClick)
+    b:SetScript("OnEnter", function(self) self.text:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3]) end)
+    b:SetScript("OnLeave", function(self) self.text:SetTextColor(1, 1, 1) end)
+    return b
+end
+
+-- The chosen set (the one the hand points at).
+local function Chosen() return win and SET_BY_KEY[win.selected] end
+
+local function DropOnto(slot)
     local kind, _, link = GetCursorInfo()
-    if kind == "item" and link then
+    local set = Chosen()
+    if kind == "item" and link and set then
         ClearCursor()
-        ns.WardrobeAdd(setKey, link)
+        ns.WardrobeAdd(set.key, link, type(slot) == "number" and slot or nil)
     end
 end
 
--- One item slot: a piece of the set, or the "+" slot that accepts a dropped item.
-local function MakeSlot(parent, set)
+-- One of the paper doll's slots.
+local function MakeDollSlot(parent, slot)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(SLOT, SLOT)
-    b.bg = Solid(b, "BACKGROUND", 0.02, 0.025, 0.04, 0.9)
+    b.slot = slot
+    b.bg = b:CreateTexture(nil, "BACKGROUND")
+    b.bg:SetTexture(TEX .. "ffxi_slot")
     b.bg:SetAllPoints()
+    b.empty = b:CreateTexture(nil, "BORDER")
+    b.empty:SetPoint("TOPLEFT", 4, -4); b.empty:SetPoint("BOTTOMRIGHT", -4, 4)
+    if slot ~= "lure" and GetInventorySlotInfo and SLOT_KEYS[slot] then
+        local ok, _, texture = pcall(GetInventorySlotInfo, SLOT_KEYS[slot])
+        if ok and texture then b.empty:SetTexture(texture) end
+    end
+    b.empty:SetDesaturated(true)
+    b.empty:SetAlpha(0.3)
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetPoint("TOPLEFT", 2, -2)
-    b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    b.icon:SetPoint("TOPLEFT", 4, -4); b.icon:SetPoint("BOTTOMRIGHT", -4, 4)
     b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    Border(b, 0.3, 0.3, 0.35, 1)
-    b.plus = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-    b.plus:SetPoint("CENTER", 0, 1)
-    b.plus:SetText("+")
-    b.tag = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-    b.tag:SetPoint("BOTTOMRIGHT", -2, 2)
-    b.hover = Solid(b, "HIGHLIGHT", 1, 1, 1, 0.12)
-    b.hover:SetAllPoints()
+    local ring = CreateFrame("Frame", nil, b)
+    ring:SetPoint("TOPLEFT", 3, -3); ring:SetPoint("BOTTOMRIGHT", -3, 3)
+    Border(ring, 0.5, 0.5, 0.5, 1)
+    b.ring = ring
+    b.hover = Solid(b, "HIGHLIGHT", 0.6, 0.75, 1, 0.18)
+    b.hover:SetPoint("TOPLEFT", 3, -3); b.hover:SetPoint("BOTTOMRIGHT", -3, 3)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    b:SetScript("OnReceiveDrag", function() DropOnto(set.key) end)
+    b:SetScript("OnReceiveDrag", function(self) DropOnto(self.slot) end)
     b:SetScript("OnClick", function(self, button)
-        if GetCursorInfo() then DropOnto(set.key) return end
-        if not self.slot then return end
+        local set = Chosen()
+        if not set then return end
+        if GetCursorInfo() then DropOnto(self.slot) return end
+        if not self.link and self.slot ~= "lure" then return end
         if button == "RightButton" then
             ns.WardrobeRemove(set.key, self.slot)
         elseif IsShiftKeyDown() and PAIR[self.slot] then
@@ -1242,21 +1307,26 @@ local function MakeSlot(parent, set)
         end
     end)
     b:SetScript("OnEnter", function(self)
+        local set = Chosen()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if self.slot == "lure" then
-            GameTooltip:SetItemByID(Data().fishingLure)
-            GameTooltip:AddLine("Preferred lure: the lure button uses it first", ACCENT[1], ACCENT[2], ACCENT[3])
-            GameTooltip:AddLine("Right-click to clear", 0.6, 0.6, 0.6)
+            if Data().fishingLure then
+                GameTooltip:SetItemByID(Data().fishingLure)
+                GameTooltip:AddLine("Preferred lure: the lure button uses it first", ACCENT[1], ACCENT[2], ACCENT[3])
+                GameTooltip:AddLine("Right-click to clear", 0.6, 0.6, 0.6)
+            else
+                GameTooltip:AddLine("Lure")
+                GameTooltip:AddLine("Drop a lure here: the lure button uses it first.", 0.8, 0.8, 0.8, true)
+            end
         elseif self.link then
             GameTooltip:SetHyperlink(self.link)
-            if SLOT_NAME[self.slot] then
-                GameTooltip:AddLine("Slot: " .. SLOT_NAME[self.slot] .. "  ·  Shift-click for "
-                    .. SLOT_NAME[PAIR[self.slot]], ACCENT[1], ACCENT[2], ACCENT[3])
+            if SLOT_NAME[self.slot] and PAIR[self.slot] then
+                GameTooltip:AddLine("Shift-click: move to " .. SLOT_NAME[PAIR[self.slot]], ACCENT[1], ACCENT[2], ACCENT[3])
             end
-            GameTooltip:AddLine("Right-click to remove from " .. set.name, 0.6, 0.6, 0.6)
+            GameTooltip:AddLine("Right-click to take it out of " .. (set and set.name or "the set"), 0.6, 0.6, 0.6)
         else
-            GameTooltip:AddLine("Add to " .. set.name)
-            GameTooltip:AddLine("Drag an item from your bags or character sheet here.", 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine(SLOT_FULL_NAME[self.slot] or "Slot")
+            GameTooltip:AddLine("Drop an item here to put it in " .. (set and set.name or "the set") .. ".", 0.8, 0.8, 0.8, true)
         end
         GameTooltip:Show()
     end)
@@ -1264,102 +1334,45 @@ local function MakeSlot(parent, set)
     return b
 end
 
-local function BuildRow(parent, set, index)
-    local row = CreateFrame("Frame", nil, parent)
-    row:SetPoint("TOPLEFT", PAD, -(HEADER_H + (index - 1) * (ROW_H + ROW_GAP)))
-    row:SetSize(W - PAD * 2, ROW_H)
-    row.bg = Solid(row, "BACKGROUND", 1, 1, 1, 0.035)
-    row.bg:SetAllPoints()
-    row.accent = Solid(row, "ARTWORK", ACCENT[1], ACCENT[2], ACCENT[3], 1)
-    row.accent:SetPoint("TOPLEFT"); row.accent:SetPoint("BOTTOMLEFT"); row.accent:SetWidth(3)
-
-    -- Set icon with a ring that lights up while the set is on.
-    row.iconFrame = CreateFrame("Frame", nil, row)
-    row.iconFrame:SetSize(36, 36)
-    row.iconFrame:SetPoint("LEFT", 12, 0)
-    row.icon = row.iconFrame:CreateTexture(nil, "ARTWORK")
-    row.icon:SetPoint("TOPLEFT", 2, -2); row.icon:SetPoint("BOTTOMRIGHT", -2, 2)
-    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    row.icon:SetTexture(set.icon)
-    Border(row.iconFrame, 0.3, 0.3, 0.35, 1)
-    row.iconFrame:EnableMouse(true)
-    row.iconFrame:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:AddLine(set.name .. " set")
-        GameTooltip:AddLine("Comes on: " .. set.hint:lower(), 0.85, 0.85, 0.85, true)
-        if set.tip then GameTooltip:AddLine(set.tip, 1, 0.82, 0.35, true) end
-        GameTooltip:Show()
-    end)
-    row.iconFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
-    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    row.name:SetPoint("TOPLEFT", row.iconFrame, "TOPRIGHT", 10, -3)
-    row.name:SetText(set.name)
-    row.status = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    row.status:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
-    row.hint = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    row.hint:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -4)
-    row.hint:SetWidth(170)
-    row.hint:SetJustifyH("LEFT")
-    row.hint:SetWordWrap(false)
-    row.hint:SetText(set.hint)
-
-    row.switch = MakeSwitch(row, function(on)
-        Data().sets[set.key].enabled = on
-        waitUntil = 0
+-- One line of the list: a set's name, and ON NOW while it's on.
+local function MakeLine(parent, set, index)
+    local line = CreateFrame("Button", nil, parent)
+    line.set = set
+    line:SetSize(LIST_W - 20, LINE_H)
+    line:SetPoint("TOPLEFT", 10, -12 - (index - 1) * LINE_H)
+    line.bar = line:CreateTexture(nil, "BACKGROUND", nil, 1)
+    line.bar:SetTexture(TEX .. "ffxi_select")
+    line.bar:SetAllPoints()
+    line.bar:Hide()
+    line.name = Text(line)
+    line.name:SetPoint("LEFT", 24, 0)
+    line.name:SetText(set.name)
+    line.status = Text(line, "GameFontNormalSmall")
+    line.status:SetPoint("RIGHT", -2, 0)
+    line:SetScript("OnClick", function(self)
+        if GetCursorInfo() then win.selected = self.set.key; DropOnto(nil) end
+        win.selected = self.set.key
+        if PlaySound and SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON then pcall(PlaySound, SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) end
         ns.RefreshWardrobe()
     end)
-    row.switch:SetPoint("RIGHT", -12, 0)
-
-    row.slots = {}
-    if set.key == "equipped" or set.tree then
-        -- Too many pieces for a row of slots: a button to fill it, and a summary to hover.
-        local save = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-        save:SetSize(170, 24)
-        save:SetPoint("LEFT", row, "LEFT", 236, 0)
-        save:SetText("Use what I'm wearing")
-        save:SetScript("OnClick", function() ns.WardrobeSaveWorn(set.key) end)
-        row.save = save
-        local summary = CreateFrame("Frame", nil, row)
-        summary:SetSize(150, 24)
-        summary:SetPoint("LEFT", save, "RIGHT", 12, 0)
-        summary.text = summary:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        summary.text:SetPoint("LEFT")
-        summary:EnableMouse(true)
-        summary:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:AddLine(set.name .. " set")
-            local items = Data().sets[set.key].items
-            for slot = 1, 19 do
-                if items[slot] then GameTooltip:AddDoubleLine(SLOT_FULL_NAME[slot], items[slot]) end
-            end
-            if not next(items) then GameTooltip:AddLine("Empty: click \"Use what I'm wearing\".", 0.8, 0.8, 0.8) end
-            GameTooltip:Show()
-        end)
-        summary:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        row.summary = summary
-        return row
-    end
-    -- Pieces sit right after the text column, left to right.
-    for p = 1, MAX_PIECES do
-        local b = MakeSlot(row, set)
-        b:SetPoint("LEFT", row, "LEFT", 236 + (p - 1) * (SLOT + SLOT_GAP), 0)
-        row.slots[p] = b
-    end
-    return row
+    line:SetScript("OnReceiveDrag", function(self) win.selected = self.set.key; DropOnto(nil) end)
+    line:SetScript("OnEnter", function(self)
+        self.name:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine(self.set.name .. " set")
+        GameTooltip:AddLine("Comes on: " .. self.set.hint:lower(), 0.85, 0.85, 0.85, true)
+        if self.set.tip then GameTooltip:AddLine(self.set.tip, 1, 0.82, 0.35, true) end
+        GameTooltip:Show()
+    end)
+    line:SetScript("OnLeave", function() GameTooltip:Hide(); ns.RefreshWardrobe() end)
+    return line
 end
 
 local function BuildWindow()
-    win = CreateFrame("Frame", "SCUI_Wardrobe", UIParent, "BackdropTemplate")
-    win:SetSize(W, HEADER_H + #SETS * (ROW_H + ROW_GAP) - ROW_GAP + FOOTER_H)
-    win:SetFrameStrata("DIALOG")
+    win = CreateFrame("Frame", "SCUI_Wardrobe", UIParent)
+    win:SetSize(W, H)
+    win:SetFrameStrata("HIGH")
     win:SetClampedToScreen(true)
-    win:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 },
-    })
-    win:SetBackdropColor(0.035, 0.04, 0.06, 0.96)
-    win:SetBackdropBorderColor(0.18, 0.32, 0.48, 1)
     local p = ns.charDB.wardrobePoint
     win:SetPoint(p and p[1] or "CENTER", UIParent, p and p[1] or "CENTER", p and p[2] or 0, p and p[3] or 0)
     win:EnableMouse(true)
@@ -1374,48 +1387,114 @@ local function BuildWindow()
     ns.Scalable(win, "wardrobe", function(point, x, y) ns.charDB.wardrobePoint = { point, x, y } end)
     table.insert(UISpecialFrames, "SCUI_Wardrobe") -- Esc closes it
 
-    -- Header: title, a one-line explanation, and what you're wearing right now.
-    local headerBg = Solid(win, "BACKGROUND", ACCENT[1], ACCENT[2], ACCENT[3], 0.06)
-    headerBg:SetPoint("TOPLEFT", 1, -1); headerBg:SetPoint("TOPRIGHT", -1, -1); headerBg:SetHeight(HEADER_H - 10)
-    local icon = win:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(26, 26)
-    icon:SetPoint("TOPLEFT", PAD, -11)
-    icon:SetTexture("Interface\\Icons\\INV_Chest_Cloth_17")
-    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    local title = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-    title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, 1)
-    title:SetText("Wardrobe")
-    title:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
-    local sub = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
-    sub:SetText("Gear that changes itself. Drop items on a set's  +  slot.")
-    win.wearing = win:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    win.wearing:SetPoint("RIGHT", win, "TOPRIGHT", -40, -24)
-    win.wearing:SetJustifyH("RIGHT")
+    -- the title, in its own small window, and what you're wearing now
+    local title = Panel(win, 150, TITLE_H)
+    title:SetPoint("TOPLEFT")
+    local t = Text(title)
+    t:SetPoint("CENTER")
+    t:SetText("Wardrobe")
+    win.wearing = Text(win, "GameFontHighlightSmall")
+    win.wearing:SetPoint("LEFT", title, "RIGHT", 12, 0)
+    local close = PanelButton(win, 30, TITLE_H, "x", function() win:Hide() end)
+    close:SetPoint("TOPRIGHT")
 
-    local close = CreateFrame("Button", nil, win, "UIPanelCloseButtonNoScripts")
-    close:SetSize(22, 22)
-    close:SetPoint("TOPRIGHT", -6, -12)
-    close:SetScript("OnClick", function() win:Hide() end)
+    local top = -(TITLE_H + GAP)
+    local bodyH = H - TITLE_H - HELP_H - GAP * 2
 
-    win.rows = {}
-    for i, set in ipairs(SETS) do win.rows[i] = BuildRow(win, set, i) end
+    -- the list of sets, with the hand
+    local list = Panel(win, LIST_W, bodyH)
+    list:SetPoint("TOPLEFT", 0, top)
+    win.lines = {}
+    for i, set in ipairs(SETS) do win.lines[i] = MakeLine(list, set, i) end
+    win.hand = list:CreateTexture(nil, "OVERLAY")
+    win.hand:SetTexture(TEX .. "ffxi_hand")
+    win.hand:SetSize(24, 24)
 
-    -- Footer: how to use it, and the sell protection promise.
-    local footer = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    footer:SetPoint("BOTTOMLEFT", PAD, 12)
-    footer:SetPoint("BOTTOMRIGHT", -PAD, 12)
-    footer:SetJustifyH("LEFT")
-    footer:SetText("Right-click a piece to remove  ·  Shift-click: T1/T2, R1/R2, MH/OH  ·  "
-        .. "|cff66ccffSet pieces and the gear they replace can't be sold.|r")
+    -- your character, its slots around it
+    local doll = Panel(win, W - LIST_W - GAP, bodyH)
+    doll:SetPoint("TOPLEFT", LIST_W + GAP, top)
+    win.doll = doll
+    local okM, model = pcall(CreateFrame, "DressUpModel", nil, doll)
+    if not okM or not model then model = CreateFrame("PlayerModel", nil, doll) end
+    model:SetPoint("TOPLEFT", SLOT + 30, -16)
+    model:SetPoint("BOTTOMRIGHT", -(SLOT + 30), SLOT + 26)
+    win.model = model
+    win.setName = Text(doll, nil, 15)
+    win.setName:SetPoint("TOP", 0, -12)
+    win.slots = {}
+    for i, slot in ipairs(LEFT_SLOTS) do
+        local b = MakeDollSlot(doll, slot)
+        b:SetPoint("TOPLEFT", 14, -14 - (i - 1) * (SLOT + SLOT_GAP))
+        win.slots[slot] = b
+    end
+    for i, slot in ipairs(RIGHT_SLOTS) do
+        local b = MakeDollSlot(doll, slot)
+        b:SetPoint("TOPRIGHT", -14, -14 - (i - 1) * (SLOT + SLOT_GAP))
+        win.slots[slot] = b
+    end
+    local rowW = #BOTTOM_SLOTS * SLOT + (#BOTTOM_SLOTS - 1) * SLOT_GAP
+    for i, slot in ipairs(BOTTOM_SLOTS) do
+        local b = MakeDollSlot(doll, slot)
+        b:SetPoint("BOTTOMLEFT", doll, "BOTTOM", -rowW / 2 + (i - 1) * (SLOT + SLOT_GAP), 14)
+        win.slots[slot] = b
+    end
+    win.lure = MakeDollSlot(doll, "lure")
+    win.lure:SetPoint("LEFT", win.slots[18], "RIGHT", SLOT_GAP * 3, 0)
 
-    -- Keep the "on now" lights and the drop hints live while the window is open.
+    -- the help line, and the chosen set's buttons
+    local help = Panel(win, W, HELP_H)
+    help:SetPoint("BOTTOMLEFT")
+    win.help = Text(help, "GameFontHighlightSmall")
+    win.help:SetPoint("LEFT", 14, 0)
+    win.help:SetPoint("RIGHT", -330, 0)
+    win.help:SetJustifyH("LEFT")
+    win.help:SetWordWrap(true)
+    win.toggle = PanelButton(help, 110, 28, "Turn off", function()
+        local set = Chosen()
+        if not set then return end
+        local def = Data().sets[set.key]
+        def.enabled = not def.enabled
+        waitUntil = 0
+        ns.RefreshWardrobe()
+    end)
+    win.toggle:SetPoint("RIGHT", -10, 0)
+    win.save = PanelButton(help, 190, 28, "Use what I'm wearing", function()
+        local set = Chosen()
+        if set then ns.WardrobeSaveWorn(set.key) end
+    end)
+    win.save:SetPoint("RIGHT", win.toggle, "LEFT", -6, 0)
+
+    -- keep the ON NOW marks, the hand and the doll live while it's open
     local since = 0
     win:SetScript("OnUpdate", function(_, elapsed)
         since = since + elapsed
         if since >= 0.25 then since = 0; ns.RefreshWardrobe() end
     end)
+    win:SetScript("OnShow", function()
+        if not win.selected then
+            for _, set in ipairs(SETS) do
+                if not win.selected and set.key ~= "equipped" and Data().sets[set.key].enabled and IsActive(set) then win.selected = set.key end
+            end
+            win.selected = win.selected or "equipped"
+        end
+        win.dressed = nil
+    end)
     win:Hide()
+end
+
+-- Dress the model in the chosen set: you as you are, with the set's pieces tried on.
+local function Dress(set, def)
+    local sig = set.key
+    for slot = 1, 19 do sig = sig .. ":" .. tostring(def.items[slot] and ItemKey(def.items[slot])) end
+    if win.dressed == sig then return end
+    win.dressed = sig
+    local m = win.model
+    pcall(m.SetUnit, m, "player")
+    if m.TryOn then
+        for slot = 1, 19 do
+            if def.items[slot] then pcall(m.TryOn, m, def.items[slot]) end
+        end
+    end
 end
 
 function ns.RefreshWardrobe()
@@ -1423,67 +1502,61 @@ function ns.RefreshWardrobe()
         UpdateCovers()
         return
     end
-    local holding = GetCursorInfo() == "item"
     local wearing = {}
-    for i, set in ipairs(SETS) do
-        local row, def = win.rows[i], Data().sets[set.key]
+    if not SET_BY_KEY[win.selected or ""] then win.selected = "equipped" end
+    for _, line in ipairs(win.lines) do
+        local set, def = line.set, Data().sets[line.set.key]
         local active = def.enabled and IsActive(set)
         if active then table.insert(wearing, set.name) end
-
-        row.switch:SetOn(def.enabled)
-        row.accent:SetShown(active)
-        row.bg:SetColorTexture(1, 1, 1, active and 0.07 or 0.035)
-        row.iconFrame:SetBorderColor(active and ACCENT[1] or 0.3, active and ACCENT[2] or 0.3, active and ACCENT[3] or 0.35, 1)
-        row.icon:SetDesaturated(not def.enabled)
-        row.name:SetTextColor(def.enabled and 1 or 0.5, def.enabled and 0.82 or 0.5, def.enabled and 0 or 0.5)
-        row.status:SetText(active and "|cff66ccffON NOW|r" or (def.enabled and "" or "|cff777777off|r"))
-
-        if row.summary then
-            local n = 0
-            for _ in pairs(def.items) do n = n + 1 end
-            row.summary.text:SetText(n > 0 and (n .. " pieces  ·  hover to see") or "|cff888888empty|r")
-            if set.key == "equipped" then row.status:SetText(active and "|cff66ccffALWAYS|r" or (def.enabled and "" or "|cff777777off|r")) end
+        local chosen = win.selected == set.key
+        line.bar:SetShown(chosen)
+        if chosen then
+            win.hand:ClearAllPoints()
+            win.hand:SetPoint("LEFT", line, "LEFT", -2, 0)
         end
-        local slots = {}
-        for slot in pairs(def.items) do table.insert(slots, slot) end
-        table.sort(slots)
-        if set.key == "fishing" and Data().fishingLure then table.insert(slots, "lure") end
-
-        for p, b in ipairs(row.slots) do
-            local slot = slots[p]
-            if slot then
-                b.slot = slot
-                b.link = slot ~= "lure" and def.items[slot] or nil
-                local id = slot == "lure" and Data().fishingLure or ns.ItemIDFromLink(b.link)
-                b.icon:SetTexture(C_Item.GetItemIconByID(id) or 134400)
-                b.icon:SetDesaturated(not def.enabled)
-                b.icon:Show()
-                b.plus:Hide()
-                b.tag:SetText(slot == "lure" and "lure" or (SLOT_TAG[slot] or ""))
-                if slot == "lure" then b:SetBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-                else b:SetBorderColor(QualityColor(b.link)) end
-                b:Show()
-            elseif p == #slots + 1 then
-                b.slot, b.link = nil, nil
-                b.icon:Hide()
-                b.plus:Show()
-                b.tag:SetText("")
-                -- Light up every "+" slot while you're holding an item.
-                if holding then
-                    b.plus:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
-                    b:SetBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-                else
-                    b.plus:SetTextColor(0.45, 0.45, 0.5)
-                    b:SetBorderColor(0.25, 0.25, 0.3, 1)
-                end
-                b:Show()
-            else
-                b:Hide()
-            end
+        if not line:IsMouseOver() then
+            if def.enabled then line.name:SetTextColor(1, 1, 1) else line.name:SetTextColor(0.5, 0.52, 0.6) end
+        end
+        if set.key == "equipped" then
+            line.status:SetText(active and "|cff8cc8ffALWAYS|r" or (def.enabled and "" or "|cff7a7f99off|r"))
+        else
+            line.status:SetText(active and "|cff8cc8ffON NOW|r" or (def.enabled and "" or "|cff7a7f99off|r"))
         end
     end
+
+    local set = Chosen()
+    local def = Data().sets[set.key]
+    win.setName:SetText(set.name)
+    for slot, b in pairs(win.slots) do
+        local link = def.items[slot]
+        b.link = link
+        if link then
+            b.icon:SetTexture(C_Item.GetItemIconByID(ns.ItemIDFromLink(link)) or 134400)
+            b.icon:SetDesaturated(not def.enabled)
+            b.icon:Show()
+            b.empty:Hide()
+            b.ring:SetBorderColor(QualityColor(link))
+            b.ring:ShowBorder(true)
+        else
+            b.icon:Hide()
+            b.empty:Show()
+            b.ring:ShowBorder(false)
+        end
+    end
+    local fishing = set.key == "fishing"
+    win.lure:SetShown(fishing)
+    if fishing then
+        local lure = Data().fishingLure
+        win.lure.icon:SetShown(lure ~= nil)
+        if lure then win.lure.icon:SetTexture(C_Item.GetItemIconByID(lure) or 134400) end
+    end
+    Dress(set, def)
+
+    win.help:SetText("Comes on: " .. set.hint:lower() .. ".   |cff8cc8ffSet pieces and the gear they replace can't be sold.|r")
+    win.toggle.text:SetText(def.enabled and "Turn off" or "Turn on")
+    win.save:SetShown(set.key == "equipped" or set.tree ~= nil)
     win.wearing:SetText(#wearing > 0 and ("Wearing: |cff66ccff" .. table.concat(wearing, " + ") .. "|r")
-        or "|cff8c8c8cWearing your own gear|r")
+        or "|cff9aa3c0Wearing your own gear|r")
 end
 
 function ns.ToggleWardrobe()

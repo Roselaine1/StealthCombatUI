@@ -870,35 +870,86 @@ for i = 1, 3 do clock = 61360 + i; tick(0.3) end
 S.argent.items = {}; S.travel.items = {}
 GetRealZoneText, GetInstanceInfo = oldZoneText, oldInstance
 bagLinks, equipped, ns.charDB.wardrobe.originals = savedBags, savedEquipped, savedOriginals
--- === Wardrobe window ===
-ns.WardrobeAdd("travel", carrot)
-swimming = true
-clock = 61400; tick(0.3); clock = 61402
-ns.ToggleWardrobe()
-ok(SCUI_Wardrobe and SCUI_Wardrobe.shown, "window opens")
-tick(0.3)
-local texts = {}
-for _, f in ipairs(allFrames) do if f.kind == "FontString" and type(f.text) == "string" and f.shown ~= false then table.insert(texts, f.text) end end
-local all = table.concat(texts, "\n")
-ok(all:find("Swimming") and all:find("Travel") and all:find("Pickpocket"), "every set has a card")
-ok(all:find("Wearing: |cff66ccffSwimming"), "header shows what you're wearing now")
-ok(all:find("ON NOW"), "active set marked ON NOW")
-ok(all:find("+", 1, true), "empty slots show a +")
-ok(all:find("T1"), "pieces show their slot")
-ok(all:find("can't be sold"), "footer explains protection")
--- dropping an item onto a + slot adds it
-cursorItem = trA
-local plusSlot
-for _, f in ipairs(allFrames) do if f.kind == "Button" and f.plus and f.shown and f.slot == nil and scripts[f] and scripts[f].OnReceiveDrag then plusSlot = f; break end end
-ok(plusSlot ~= nil, "found a drop slot")
-scripts[plusSlot].OnReceiveDrag(plusSlot)
-cursorItem = nil
-local inSomeSet = false
-for _, def in pairs(S) do for _, l in pairs(def.items) do if l == trA then inSomeSet = true end end end
-ok(inSomeSet, "dragging an item onto + adds it")
-swimming = false
-ns.ToggleWardrobe()
-ok(#errors == 0, "paired slots: no errors " .. table.concat(errors, " | "))
+-- === Wardrobe window: Final Fantasy XI-style ===
+-- The sets in a list with a pointing hand, your character in the middle wearing the chosen set,
+-- its gear slots around it like a paper doll, and a help line, in blue windows.
+do
+  local realCreate = CreateFrame
+  local tried = {}
+  CreateFrame = function(kind, name, parent, template)
+    local f = realCreate(kind, name, parent, template)
+    if kind == "DressUpModel" or kind == "PlayerModel" then
+      f.SetUnit = function(self, u) self.unit = u; tried = {} end
+      f.TryOn = function(self, link) tried[#tried + 1] = link end
+      f.Undress = function() end
+    end
+    return f
+  end
+  ns.WardrobeAdd("travel", carrot); ns.WardrobeAdd("travel", rideGloves)
+  swimming = true
+  clock = 61400; tick(0.3); clock = 61402
+  ns.ToggleWardrobe()
+  local win = SCUI_Wardrobe
+  ok(win and win.shown, "window opens")
+  tick(0.3)
+  local function Texts()
+    local texts = {}
+    for _, f in ipairs(allFrames) do if f.kind == "FontString" and type(f.text) == "string" and f.shown ~= false then table.insert(texts, f.text) end end
+    return table.concat(texts, "\n")
+  end
+  local all = Texts()
+  ok(all:find("Swimming") and all:find("Travel") and all:find("Pickpocket") and all:find("Equipped"), "every set is in the list")
+  ok(all:find("Wearing: |cff66ccffSwimming"), "it says what you're wearing now")
+  ok(all:find("ON NOW"), "the set that's on is marked ON NOW")
+  ok(all:find("can't be sold"), "the help line explains the sell protection")
+  -- the look: its own rendered window art, the hand on the chosen set
+  local used = {}
+  for _, f in ipairs(allFrames) do if type(f.texture) == "string" then used[#used + 1] = f.texture end end
+  used = table.concat(used, " ")
+  ok(used:find("ffxi_fill", 1, true) and used:find("ffxi_frame", 1, true) and used:find("ffxi_slot", 1, true) and used:find("ffxi_hand", 1, true),
+    "blue windows, silver rims, recessed slots and the pointing hand")
+  -- choose the Travel set: the hand moves to it, the doll shows its pieces, the model wears them
+  local travelLine
+  for _, line in ipairs(win.lines) do if line.set.key == "travel" then travelLine = line end end
+  scripts[travelLine].OnClick(travelLine, "LeftButton")
+  tick(0.3)
+  ok(win.selected == "travel", "clicking a set chooses it")
+  local a = win.hand.anchors
+  ok(a and a[#a] and a[#a][2] == travelLine, "the hand points at it")
+  local trinket = win.slots[13].link == carrot and win.slots[13] or win.slots[14]
+  ok(trinket.link == carrot and win.slots[10].link == rideGloves, "its pieces in their slots around your character")
+  ok(win.model.unit == "player", "your character in the middle")
+  local wore = table.concat(tried, " ")
+  ok(wore:find("7002", 1, true) and wore:find("11122", 1, true), "wearing the chosen set's pieces")
+  ok(Texts():find("mounted", 1, true), "the help line says when the set comes on")
+  -- drop an item on a slot: it goes in the chosen set, in that slot
+  cursorItem = trA
+  local slot = win.slots[14]
+  scripts[slot].OnReceiveDrag(slot)
+  cursorItem = nil
+  local inTravel = S.travel.items[13] == trA or S.travel.items[14] == trA
+  ok(inTravel, "an item dropped on a slot goes in the chosen set")
+  -- right-click a piece: out of the set
+  scripts[win.slots[10]].OnClick(win.slots[10], "RightButton")
+  ok(S.travel.items[10] == nil, "right-click takes a piece out")
+  ns.WardrobeAdd("travel", rideGloves)
+  -- the on/off button for the chosen set
+  scripts[win.toggle].OnClick(win.toggle)
+  ok(S.travel.enabled == false, "the chosen set can be turned off")
+  scripts[win.toggle].OnClick(win.toggle)
+  ok(S.travel.enabled == true, "and on again")
+  -- "Use what I'm wearing" for Equipped
+  local eqLine
+  for _, line in ipairs(win.lines) do if line.set.key == "equipped" then eqLine = line end end
+  scripts[eqLine].OnClick(eqLine, "LeftButton"); tick(0.3)
+  ok(win.save:IsShown(), "Equipped: \"Use what I'm wearing\"")
+  scripts[travelLine].OnClick(travelLine, "LeftButton"); tick(0.3)
+  ok(not win.save:IsShown(), "not for a set that's made of a few pieces")
+  swimming = false
+  ns.ToggleWardrobe()
+  CreateFrame = realCreate
+  ok(#errors == 0, "the window: no errors " .. table.concat(errors, " | "))
+end
 -- === Bag sorting ===
 do
   -- two 8-slot bags; on screen bag 1 is the top two rows, the backpack (bag 0) the bottom two
