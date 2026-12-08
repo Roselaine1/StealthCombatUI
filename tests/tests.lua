@@ -463,10 +463,10 @@ do
   bagLinks[9] = newGloves
   clock = clock + 5; tick(0.3)
 end
--- One battle gear per talent spec (dual talents): switch talents and your gear for them goes on
+-- Rogues: an Assassination set and a Combat set, checked against your talents
 do
   local W = ns.charDB.wardrobe
-  local daggerMH, daggerOH, swordMH, swordOH = L(7101), L(7102), L(7103), L(7104)
+  local daggerMH, daggerOH, swordMH, swordOH, newSword = L(7101), L(7102), L(7103), L(7104), L(7105)
   local function FreeSlot() for i = 1, 8 do if not bagLinks[i] then return i end end end
   local group = 1
   local oldGroup, oldTab, oldNumTabs = GetActiveTalentGroup, GetTalentTabInfo, GetNumTalentTabs
@@ -479,36 +479,40 @@ do
   local function PutOn(mh, oh)
     for k, v in pairs(bagLinks) do if v == mh or v == oh then bagLinks[k] = nil end end
     if equipped[16] then bagLinks[FreeSlot()] = equipped[16] end
-    if equipped[17] then bagLinks[FreeSlot()] = equipped[17] end
-    equipped[16], equipped[17] = mh, oh
+    if oh and equipped[17] then bagLinks[FreeSlot()] = equipped[17] end
+    equipped[16] = mh; if oh then equipped[17] = oh end
     clock = clock + 5
-    fire("PLAYER_EQUIPMENT_CHANGED", 16, true); fire("PLAYER_EQUIPMENT_CHANGED", 17, true); runTimers()
+    fire("PLAYER_EQUIPMENT_CHANGED", 16, true); if oh then fire("PLAYER_EQUIPMENT_CHANGED", 17, true) end; runTimers()
   end
+  ok(W.sets.assassination and W.sets.combat, "rogues: an Assassination set and a Combat set")
   equipped[16], equipped[17] = daggerMH, daggerOH
   bagLinks[FreeSlot()] = swordMH; bagLinks[FreeSlot()] = swordOH
   Switch(1)
-  ns.WardrobeSaveEquipped()
-  ok(W.sets.equipped.items[16] == daggerMH and W.sets.equipped.items[17] == daggerOH, "talents 1 (Assassination): your daggers")
+  ns.WardrobeSaveWorn("assassination")
+  ok(W.sets.assassination.items[16] == daggerMH and W.sets.assassination.items[17] == daggerOH, "\"Use what I'm wearing\" on Assassination: your daggers")
   Switch(2)
-  ok(equipped[16] == daggerMH, "the first time in talents 2 (Combat): your gear stays as it is")
+  ok(equipped[16] == daggerMH, "Combat talents, Combat set still empty: your gear stays as it is")
   PutOn(swordMH, swordOH)
-  ok(W.sets.equipped.items[16] == swordMH and W.sets.equipped.items[17] == swordOH, "swords you put on in Combat talents: your Combat gear")
-  for _ = 1, 4 do clock = clock + 1; tick(0.3) end
-  ok(equipped[16] == swordMH, "and they stay on")
+  ns.WardrobeSaveWorn("combat")
+  ok(W.sets.combat.items[16] == swordMH and W.sets.combat.items[17] == swordOH, "\"Use what I'm wearing\" on Combat: your swords")
   Switch(1)
-  ok(equipped[16] == daggerMH and equipped[17] == daggerOH, "switch to Assassination: your daggers go on by themselves")
-  ok(W.sets.equipped.items[16] == daggerMH, "and the Equipped set is your Assassination gear again")
+  ok(equipped[16] == daggerMH and equipped[17] == daggerOH, "switch to Assassination talents: your daggers go on")
   Switch(2)
-  ok(equipped[16] == swordMH and equipped[17] == swordOH, "switch to Combat: your swords go on by themselves")
-  ok(ns.IsProtectedItem(daggerMH) and ns.IsProtectedItem(daggerOH), "your Assassination daggers, in your bags meanwhile, can't be sold by mistake")
-  ok(ns.WardrobeSpecName and ns.WardrobeSpecName() == "Combat", "the Equipped set says whose gear it is: Combat")
-  Switch(1)
-  ok(ns.WardrobeSpecName() == "Assassination", "and Assassination")
+  ok(equipped[16] == swordMH and equipped[17] == swordOH, "switch to Combat talents: your swords go on")
+  ok(ns.IsProtectedItem(daggerMH), "the other set's daggers in your bags can't be sold by mistake")
+  bagLinks[FreeSlot()] = newSword
+  PutOn(newSword)
+  ok(W.sets.combat.items[16] == newSword, "a new sword you put on in Combat talents becomes your Combat sword")
+  for _ = 1, 4 do clock = clock + 1; tick(0.3) end
+  ok(equipped[16] == newSword, "and isn't swapped back")
+  ok(ns.WardrobeSpecName() == "Combat", "it reads your talents: Combat")
   -- clean up for the tests below
+  Switch(1)
   GetActiveTalentGroup, GetTalentTabInfo, GetNumTalentTabs = oldGroup, oldTab, oldNumTabs
-  W.sets.equipped.items = {}; W.equippedBySpec = nil; W.equippedSpec = nil
+  W.sets.assassination.items = {}; W.sets.combat.items = {}
+  fire("PLAYER_ENTERING_WORLD"); runTimers()
   equipped[16], equipped[17] = nil, nil
-  for k, v in pairs(bagLinks) do if v == daggerMH or v == daggerOH or v == swordMH or v == swordOH then bagLinks[k] = nil end end
+  for k, v in pairs(bagLinks) do if v == daggerMH or v == daggerOH or v == swordMH or v == swordOH or v == newSword then bagLinks[k] = nil end end
   clock = clock + 5; tick(0.3)
 end
 -- skinning: pointing at a skinnable corpse

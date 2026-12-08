@@ -11,13 +11,16 @@
 --   Stealth     stealthed (Stealth or Prowl)
 --   Travel      mounted
 --   Argent Dawn in the Plaguelands and the Scourge's instances
+--   Assassination / Combat   your talents are that tree (rogues)
 --   Equipped    always: your battle gear, wherever no set above needs the slot (lowest priority)
 --
 -- The Equipped set checks itself: any slot that isn't wearing its piece (and isn't needed by
 -- another set) gets it put back, so your gear comes back even if something interrupted a swap.
 -- It follows you: whatever you put on yourself becomes its piece for that slot, and a piece you
--- take off yourself leaves it. With dual talents each set of talents has its own Equipped gear
--- (daggers for Assassination, swords for Combat): switch talents and that one's goes on.
+-- take off yourself leaves it.
+--
+-- Rogues also get an Assassination and a Combat set, checked against your talents (the tree with
+-- the most points in the talents you're using): switch talents and that set goes on.
 --
 -- A set only needs the pieces that change (say, gloves and a trinket); every other slot is
 -- left alone. Higher sets win a slot when two situations happen at once.
@@ -59,12 +62,23 @@ local SETS = {
     { key = "argent",     name = "Argent Dawn", icon = "Interface\\Icons\\INV_Jewelry_Talisman_07",
       hint = "Plaguelands, Scholomance, Stratholme, Naxxramas",
       tip = "Scourgestones only drop while you wear the Argent Dawn Commission. Your Argent Dawn Commission is added here by itself when it's in your bags. While you ride, your Travel set still comes first." },
+    { key = "assassination", name = "Assassination", icon = "Interface\\Icons\\Ability_Rogue_Eviscerate", class = "ROGUE", tree = 1,
+      hint = "Your talents are Assassination",
+      tip = "Checked against your talents: on while the talents you're using have the most points in Assassination. Fill it with \"Use what I'm wearing\" while you wear your Assassination gear. While it's on, anything you put on yourself becomes part of it." },
+    { key = "combat",     name = "Combat",     icon = "Interface\\Icons\\Ability_DualWield", class = "ROGUE", tree = 2,
+      hint = "Your talents are Combat",
+      tip = "Checked against your talents: on while the talents you're using have the most points in Combat. Fill it with \"Use what I'm wearing\" while you wear your Combat gear. While it's on, anything you put on yourself becomes part of it." },
     { key = "equipped",   name = "Equipped",   icon = "Interface\\Icons\\INV_Sword_04",
       hint = "Always: your battle gear",
-      tip = "Your own gear. Wherever no other set needs a slot, this is what's worn, and the Wardrobe keeps checking: if a piece isn't on, it goes back on. Fill it with \"Use what I'm wearing\". Anything you put on yourself becomes part of it; a piece you take off yourself leaves it. With dual talents each set of talents has its own: switch talents and its gear goes on." },
+      tip = "Your own gear. Wherever no other set needs a slot, this is what's worn, and the Wardrobe keeps checking: if a piece isn't on, it goes back on. Fill it with \"Use what I'm wearing\". Anything you put on yourself becomes part of it; a piece you take off yourself leaves it." },
 }
 local SET_BY_KEY = {}
 for i, s in ipairs(SETS) do s.priority = i; SET_BY_KEY[s.key] = s end
+-- Is this set name one of the talent sets (Assassination, Combat)?
+local function FromTree(name)
+    for _, s in ipairs(SETS) do if s.tree and s.name == name then return true end end
+    return false
+end
 
 -- Sets that belong to some classes (Pickpocket, Stealth) only exist for those classes.
 local function DropOtherClassSets()
@@ -86,6 +100,7 @@ ns.OnLoad(DropOtherClassSets)
 local HOVER_HOLD = 0.35     -- covers the gap between the 0.25s hover checks
 local gathering = nil       -- which gathering set's spell you're casting right now
 local FISHING_LINGER = 45
+local mainTree = nil        -- your talents' main tree (see YOUR TALENTS), for the Assassination / Combat sets
 
 -- Spell names that keep a gathering set on while you use them.
 local GATHER_SPELLS = { Skinning = "skinning", ["Herb Gathering"] = "herbalism", Mining = "mining", Fishing = "fishing" }
@@ -245,6 +260,7 @@ local function IsActive(set)
     if set.key == "stealth" then return Stealthed() end
     if set.key == "argent" then return inScourgeLands end
     if set.key == "equipped" then return true end -- always: wherever no set above needs the slot
+    if set.tree then return mainTree == set.tree end
     -- gathering and fishing sets come off in a fight (a pole or a skinning knife isn't for
     -- fighting; weapons can change mid-fight, so your own go straight back on)
     if UnitAffectingCombat("player") then return false end
@@ -463,10 +479,8 @@ end
 ns.WardrobeReconcile = Reconcile
 
 -- === YOUR TALENTS =============================================================
--- With dual talents, each set of talents keeps its own Equipped gear. The one in use is in
--- sets.equipped (everything else works on it as before); the others wait in equippedBySpec,
--- keyed by talent set (1, 2). The first time in a set of talents, its gear starts as a copy of
--- what you had, and whatever you put on from then on is learned for it.
+-- The Assassination and Combat sets are checked against your talents: the tree with the most
+-- points in the talents you're using now (dual talents: whichever set of them is active).
 
 local function TalentGroup()
     local get = GetActiveTalentGroup or (C_SpecializationInfo and C_SpecializationInfo.GetActiveSpecGroup)
@@ -475,53 +489,29 @@ local function TalentGroup()
     if ok and type(g) == "number" and not ns.IsSecret(g) then return g end
 end
 
--- The talent tree with the most points in a set of talents ("Assassination"), or nil.
-local function TreeName(group)
+-- Your main tree now: its number (1 Assassination, 2 Combat, 3 Subtlety for rogues) and name.
+local function MainTree()
     if not (GetNumTalentTabs and GetTalentTabInfo) then return nil end
+    local group = TalentGroup()
     local okN, tabs = pcall(GetNumTalentTabs)
-    local best, bestPoints = nil, 0
+    local best, bestName, bestPoints = nil, nil, 0
     for tab = 1, (okN and tonumber(tabs) or 0) do
         local r = { pcall(GetTalentTabInfo, tab, false, false, group) }
         if r[1] then
             -- older clients: name, icon, points, ...; newer ones: id, name, description, icon, points, ...
             local name, points
             if type(r[2]) == "number" then name, points = r[3], r[6] else name, points = r[2], r[4] end
-            if type(name) == "string" and type(points) == "number" and points > bestPoints then best, bestPoints = name, points end
+            if type(points) == "number" and points > bestPoints then best, bestName, bestPoints = tab, name, points end
         end
     end
-    return best
+    return best, bestName
 end
-function ns.WardrobeSpecName() local g = TalentGroup() return g and TreeName(g) end
-
-local function SyncSpec()
-    if not ns.charDB then return end
-    local g = TalentGroup()
-    if not g then return end
-    local data = Data()
-    local def = data.sets.equipped
-    if data.equippedSpec == nil then data.equippedSpec = g return end -- the gear you have is this one's
-    if data.equippedSpec == g then return end
-    data.equippedBySpec = data.equippedBySpec or {}
-    data.equippedBySpec[data.equippedSpec] = def.items
-    local theirs = data.equippedBySpec[g]
-    if theirs then
-        def.items = theirs
-    else
-        local copy = {}
-        for slot, link in pairs(def.items) do copy[slot] = link end
-        def.items = copy
-        if next(copy) then
-            Print(("Equipped set: your %s talents. Put on what you want for them; it's remembered and goes on whenever you switch to these talents."):format(TreeName(g) or "other"))
-        end
-    end
-    data.equippedBySpec[g] = nil
-    data.equippedSpec = g
-    wipe(failures)
-    waitUntil = 0
-    if ns.RefreshWardrobe then ns.RefreshWardrobe() end
-    if ns.UpdateBagMarks then ns.UpdateBagMarks() end
+function ns.WardrobeSpecName() return select(2, MainTree()) end
+local function CheckTalents()
+    local was = mainTree
+    mainTree = MainTree()
+    return mainTree ~= was
 end
-ns.WardrobeSyncSpec = SyncSpec
 
 -- === NOTICING SITUATIONS ======================================================
 
@@ -684,65 +674,82 @@ for _, ev in ipairs({ "PLAYER_MOUNT_DISPLAY_CHANGED", "UPDATE_STEALTH", "UPDATE_
     end)
 end
 ns.On("PLAYER_EQUIPMENT_CHANGED", function() waitUntil = 0 end)
--- Switching talents: that set of talents' gear goes on.
-for _, ev in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "PLAYER_ENTERING_WORLD" }) do
+-- Switching talents (or spending points): the Assassination / Combat set that fits goes on.
+for _, ev in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED", "PLAYER_ENTERING_WORLD" }) do
     ns.On(ev, function()
-        local before = ns.charDB and Data().equippedSpec
-        pcall(SyncSpec)
-        if ns.charDB and Data().equippedSpec ~= before then
+        local ok, changed = pcall(CheckTalents)
+        if ok and changed then
             settleUntil = GetTime() + 2
+            wipe(failures)
+            waitUntil = 0
             for _, delay in ipairs({ 0, 0.3, 0.8, 1.5, 2.5 }) do
                 C_Timer.After(delay, function() pcall(Reconcile) end)
             end
+            if ns.RefreshWardrobe then ns.RefreshWardrobe() end
         end
     end)
 end
+ns.OnLoad(function() pcall(CheckTalents) end)
 
 -- === THE EQUIPPED SET =========================================================
 
--- Fill it with what you wear now (for a slot another set has taken, the gear it replaced).
-function ns.WardrobeSaveEquipped()
+-- Fill a set (Equipped, Assassination, Combat) with what you wear now (for a slot another set
+-- has taken, the gear it replaced).
+function ns.WardrobeSaveWorn(key)
     local data = Data()
+    local set = SET_BY_KEY[key]
+    if not set then return 0 end
     local want, from = Wanted()
     local items, n = {}, 0
     for slot = 1, 19 do
         local link
-        if want[slot] and from[slot] ~= "Equipped" then
+        if want[slot] and from[slot] ~= set.name and from[slot] ~= "Equipped" and not (SET_BY_KEY[key].tree and FromTree(from[slot])) then
             link = data.originals[slot] or nil -- false: the slot was empty
         else
             link = EquippedLink(slot)
         end
         if link then items[slot] = link; n = n + 1 end
     end
-    local def = data.sets.equipped
+    local def = data.sets[key]
     def.items, def.enabled = items, true
     waitUntil = 0
-    Print(("Equipped set saved: %d pieces. Wherever no other set needs a slot, these go back on by themselves."):format(n))
+    if set.tree then
+        Print(("%s set saved: %d pieces. They go on whenever your talents are %s."):format(set.name, n, set.name))
+    else
+        Print(("Equipped set saved: %d pieces. Wherever no other set needs a slot, these go back on by themselves."):format(n))
+    end
     if ns.RefreshWardrobe then ns.RefreshWardrobe() end
     if ns.UpdateBagMarks then ns.UpdateBagMarks() end
     return n
 end
+
+function ns.WardrobeSaveEquipped() return ns.WardrobeSaveWorn("equipped") end
 
 -- It follows you: a piece you put on yourself becomes its piece for that slot; a piece you
 -- take off yourself leaves it. Changes the Wardrobe makes, and slots another set is using
 -- right now, don't count.
 local function Learn(slot)
     if type(slot) ~= "number" or not ns.charDB then return end
-    local def = Data().sets.equipped
-    if not (def and def.enabled and next(def.items)) then return end
     if (ourSwap[slot] or 0) > GetTime() then return end
     local want, from = Wanted()
-    if want[slot] and from[slot] ~= "Equipped" then return end
+    -- the talent set that's on (Assassination, Combat) learns its slots; Equipped the rest
+    local key = "equipped"
+    for _, s in ipairs(SETS) do
+        if s.tree and want[slot] and from[slot] == s.name then key = s.key end
+    end
+    local def = Data().sets[key]
+    if not (def and def.enabled and next(def.items)) then return end
+    if want[slot] and from[slot] ~= SET_BY_KEY[key].name then return end
     local link = EquippedLink(slot)
     local name = SLOT_FULL_NAME[slot] or ("slot " .. slot)
     if not link then
         if def.items[slot] then
             def.items[slot] = nil
-            Print(("Equipped set: nothing in %s now (you took it off)."):format(name))
+            Print(("%s set: nothing in %s now (you took it off)."):format(SET_BY_KEY[key].name, name))
         end
     elseif not (def.items[slot] and ItemKey(def.items[slot]) == ItemKey(link)) then
         def.items[slot] = link
-        Print(("Equipped set: %s is now your %s."):format(link, name))
+        Print(("%s set: %s is now your %s."):format(SET_BY_KEY[key].name, link, name))
     else
         return
     end
@@ -870,11 +877,6 @@ function ns.IsProtectedItem(link)
     for _, l in pairs(data.originals) do
         if l and ItemKey(l) == key then return true, "your gear (worn while a set is on)" end
     end
-    for _, items in pairs(data.equippedBySpec or {}) do
-        for _, l in pairs(items) do
-            if ItemKey(l) == key then return true, "Equipped (your other talents)" end
-        end
-    end
     return false
 end
 
@@ -883,11 +885,6 @@ local function SetsContaining(key)
     for _, set in ipairs(SETS) do
         for _, l in pairs(Data().sets[set.key].items) do
             if ItemKey(l) == key then table.insert(names, set.name) break end
-        end
-    end
-    for _, items in pairs(Data().equippedBySpec or {}) do
-        for _, l in pairs(items) do
-            if ItemKey(l) == key then table.insert(names, "Equipped (your other talents)") break end
         end
     end
     return names
@@ -1217,13 +1214,13 @@ local function BuildRow(parent, set, index)
     row.switch:SetPoint("RIGHT", -12, 0)
 
     row.slots = {}
-    if set.key == "equipped" then
+    if set.key == "equipped" or set.tree then
         -- Too many pieces for a row of slots: a button to fill it, and a summary to hover.
         local save = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
         save:SetSize(170, 24)
         save:SetPoint("LEFT", row, "LEFT", 236, 0)
         save:SetText("Use what I'm wearing")
-        save:SetScript("OnClick", function() ns.WardrobeSaveEquipped() end)
+        save:SetScript("OnClick", function() ns.WardrobeSaveWorn(set.key) end)
         row.save = save
         local summary = CreateFrame("Frame", nil, row)
         summary:SetSize(150, 24)
@@ -1233,8 +1230,8 @@ local function BuildRow(parent, set, index)
         summary:EnableMouse(true)
         summary:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:AddLine("Equipped set")
-            local items = Data().sets.equipped.items
+            GameTooltip:AddLine(set.name .. " set")
+            local items = Data().sets[set.key].items
             for slot = 1, 19 do
                 if items[slot] then GameTooltip:AddDoubleLine(SLOT_FULL_NAME[slot], items[slot]) end
             end
@@ -1347,12 +1344,7 @@ function ns.RefreshWardrobe()
             local n = 0
             for _ in pairs(def.items) do n = n + 1 end
             row.summary.text:SetText(n > 0 and (n .. " pieces  ·  hover to see") or "|cff888888empty|r")
-            if set.key == "equipped" then
-                row.status:SetText(active and "|cff66ccffALWAYS|r" or (def.enabled and "" or "|cff777777off|r"))
-                local tree = ns.WardrobeSpecName()
-                row.name:SetText(tree and (set.name .. " · " .. tree) or set.name)
-                row.hint:SetText(tree and ("Always: your battle gear for " .. tree) or set.hint)
-            end
+            if set.key == "equipped" then row.status:SetText(active and "|cff66ccffALWAYS|r" or (def.enabled and "" or "|cff777777off|r")) end
         end
         local slots = {}
         for slot in pairs(def.items) do table.insert(slots, slot) end
@@ -1411,6 +1403,7 @@ ns.OnLoad(function(_, charDB)
     w.originals = w.originals or {}
     for _, set in ipairs(SETS) do
         w.sets[set.key] = w.sets[set.key] or { enabled = true, items = {} }
+        w.equippedBySpec, w.equippedSpec = nil, nil -- (an earlier version kept Equipped per talents)
         w.sets[set.key].items = w.sets[set.key].items or {}
     end
 end)
