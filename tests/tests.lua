@@ -514,11 +514,12 @@ do
   -- a client whose talent trees say no points: the tree's own talented spells tell
   local oldKnown = IsPlayerSpell
   GetTalentTabInfo = function(tab) return trees[tab], "icon", 0, "bg" end
-  IsPlayerSpell = function(id) return (group == 1 and id == 14177) or (group == 2 and id == 13877) end
+  -- (Rose's Combat build has Cold Blood too: it says nothing; Mutilate's rank 3 has its own ID)
+  IsPlayerSpell = function(id) return id == 14177 or (group == 1 and id == 34413) or (group == 2 and (id == 13877 or id == 13750)) end
   group = 1; for _ = 1, 6 do clock = clock + 1; tick(0.3) end
-  ok(equipped[16] == daggerMH, "no points to read: Cold Blood says Assassination, your daggers go on")
+  ok(equipped[16] == daggerMH, "no points to read: Mutilate says Assassination, your daggers go on")
   group = 2; for _ = 1, 6 do clock = clock + 1; tick(0.3) end
-  ok(equipped[16] == newSword, "Blade Flurry says Combat, your sword goes on")
+  ok(equipped[16] == newSword, "Blade Flurry and Adrenaline Rush (and Cold Blood) say Combat, your sword goes on")
   IsPlayerSpell = oldKnown
   GetTalentTabInfo = function(tab, _, _, g) return trees[tab], "Interface\\Icons\\x", points[g or group][tab], "bg" end
   printed = {}

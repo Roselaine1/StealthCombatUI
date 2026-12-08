@@ -497,13 +497,45 @@ end
 
 -- Your main tree now: its number (1 Assassination, 2 Combat, 3 Subtlety for rogues), its name,
 -- and how it was read. Clients differ, so it tries, in turn: the points per tree, the points
--- talent by talent, the game's specialization, and the tree's own talented spells.
+-- talent by talent, the trees' own talented spells, and the game's specialization.
 local TREE_NAMES = { ROGUE = { "Assassination", "Combat", "Subtlety" } }
+-- Each tree's own talented spells, by name (any rank) and ID. Only ones a talent build of another
+-- tree can't also have: Cold Blood isn't here, a Combat build can take it.
 local TREE_SPELLS = { ROGUE = {
-    { 14177, 1329, 34411 },        -- Assassination: Cold Blood, Mutilate
-    { 13877, 13750 },              -- Combat: Blade Flurry, Adrenaline Rush
-    { 14185, 14183, 16511 },       -- Subtlety: Preparation, Premeditation, Hemorrhage
+    { names = { "Mutilate" }, ids = { 1329, 34411, 34412, 34413, 48663, 48666 } },
+    { names = { "Adrenaline Rush", "Blade Flurry", "Killing Spree" }, ids = { 13750, 13877, 51690 } },
+    { names = { "Preparation", "Premeditation", "Hemorrhage", "Shadowstep" }, ids = { 14185, 14183, 16511, 36554 } },
 } }
+-- The names of everything in your spellbook.
+local function SpellbookNames()
+    local names = {}
+    local count = 0
+    if C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines then
+        local okN, lines = pcall(C_SpellBook.GetNumSpellBookSkillLines)
+        for l = 1, (okN and lines or 0) do
+            local ok, info = pcall(C_SpellBook.GetSpellBookSkillLineInfo, l)
+            if ok and info then count = math.max(count, (info.itemIndexOffset or 0) + (info.numSpellBookItems or 0)) end
+        end
+    elseif GetNumSpellTabs and GetSpellTabInfo then
+        for t = 1, GetNumSpellTabs() do
+            local _, _, offset, n = GetSpellTabInfo(t)
+            count = math.max(count, (offset or 0) + (n or 0))
+        end
+    end
+    for i = 1, count do
+        local name
+        if C_SpellBook and C_SpellBook.GetSpellBookItemName then
+            local ok, n = pcall(C_SpellBook.GetSpellBookItemName, i, (Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player) or 0)
+            if ok then name = n end
+        end
+        if not name and GetSpellBookItemName then
+            local ok, n = pcall(GetSpellBookItemName, i, BOOKTYPE_SPELL or "spell")
+            if ok then name = n end
+        end
+        if type(name) == "string" then names[name] = true end
+    end
+    return names
+end
 local lastTalentRead = "nothing read yet"
 local function Call(f, ...) if not f then return false end return pcall(f, ...) end
 local function MainTree()
@@ -540,21 +572,25 @@ local function MainTree()
     end
     local best, bestPoints = nil, 0
     for tab, p in pairs(points) do if p > bestPoints then best, bestPoints = tab, p end end
-    -- 3) the game's specialization
+    -- 3) the trees' own talented spells: the tree with the most of them known
+    if not best then
+        local known = IsPlayerSpell or IsSpellKnown
+        local book = SpellbookNames()
+        local most = 0
+        for tab, t in ipairs(TREE_SPELLS[ns.CLASS or ""] or {}) do
+            local n = 0
+            for _, name in ipairs(t.names) do if book[name] then n = n + 1 end end
+            for _, id in ipairs(t.ids) do
+                local ok, yes = Call(known, id)
+                if ok and yes == true then n = n + 1 end
+            end
+            if n > most then best, most, how = tab, n, "its talented spells" end
+        end
+    end
+    -- 4) the game's specialization
     if not best and GetSpecialization then
         local ok, spec = Call(GetSpecialization)
         if ok and type(spec) == "number" and spec > 0 then best, how = spec, "specialization" end
-    end
-    -- 4) the tree's own talented spells
-    if not best then
-        local known = IsPlayerSpell or IsSpellKnown
-        for tab, ids in ipairs(TREE_SPELLS[ns.CLASS or ""] or {}) do
-            for _, id in ipairs(ids) do
-                local ok, yes = Call(known, id)
-                if ok and yes == true then best, how = tab, "its talented spells" break end
-            end
-            if best then break end
-        end
     end
     if best then
         lastTalentRead = ("%s, from %s"):format(names[best] or ("tree " .. best), how)
