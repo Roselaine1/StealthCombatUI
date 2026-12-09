@@ -76,15 +76,17 @@ ns.BRD_ROUTES = { map = 230, entrance = { 458.3, 26.5 }, order = { "loop", "boss
     } },
   } },
   boss = { name = "Boss run", steps = {
-    { title = "Loregrain's room", tip = "On the way in, Pick Lock the two Shadowforge Gates (250 lockpicking, or the Shadowforge Key). Head straight to Pyromancer Loregrain, the first of the bosses. Sap both Twilight Emissaries, Garrote him, build to a 4-point Rupture, Deathmark. No Vanish ready? Kill the Emissaries too and bandage after.", stops = {
-        { 530.2, -243.9, -43.0, { 9024 }, "Pyromancer Loregrain: Sap both Emissaries, Garrote, 4-point Rupture, Deathmark. Your gear: go for it.", true },
-        { 532.6, -246.0, -43.0, { 8913, 8913 }, "2 Twilight Emissarys" },
-        { 554.0, -266.7, -43.0, { 8896, 8897 }, "Shadowforge Peasant, Doomforge Craftsman" },
-    } },
-    { title = "Ring of Law, middle floor", tip = "Pick the Ring as usual, sprinting through the mobs.", stops = {
-        { 568.6, -239.7, -35.5, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
-        { 541.5, -175.1, -35.6, { 8894, 8894, 8896, 8896, 8902, 8902, 8916, 8916, 8916 }, "3 Arena Spectators, 2 Anvilrage Medics, 2 Shadowforge Peasants, 2 Shadowforge Citizens" },
+    { title = "Ring of Law, on the way in", tip = "On the way in, Pick Lock the two Shadowforge Gates (250 lockpicking, or the Shadowforge Key). From the entrance into the Ring of Law's middle floor: pick the stands, sprinting through the mobs, up to the side nearest Loregrain's shrine. Don't touch the arena gate.", stops = {
         { 572.4, -137.6, -35.7, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
+        { 541.5, -175.1, -35.6, { 8894, 8894, 8896, 8896, 8902, 8902, 8916, 8916, 8916 }, "3 Arena Spectators, 2 Anvilrage Medics, 2 Shadowforge Peasants, 2 Shadowforge Citizens" },
+        { 568.6, -239.7, -35.5, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
+    } },
+    { title = "Loregrain's room", tip = "Into the Shrine of Thaurissan for Pyromancer Loregrain, the first of the bosses. Sap both Twilight Emissaries, Garrote him, build to a 4-point Rupture, Deathmark. No Vanish ready? Kill the Emissaries too and bandage after.", stops = {
+        { 554.0, -266.7, -43.0, { 8896, 8897 }, "Shadowforge Peasant, Doomforge Craftsman" },
+        { 532.6, -246.0, -43.0, { 8913, 8913 }, "2 Twilight Emissarys" },
+        { 530.2, -243.9, -43.0, { 9024 }, "Pyromancer Loregrain: Sap both Emissaries, Garrote, 4-point Rupture, Deathmark. Your gear: go for it.", true },
+    } },
+    { title = "Ring of Law, the rest", tip = "Back out of the shrine and finish the loop of the Ring.", stops = {
         { 632.4, -233.8, -35.6, { 8893, 8895, 8896, 8896, 8902, 8902, 8904, 8916, 8916 }, "2 Shadowforge Peasants, 2 Shadowforge Citizens, 2 Arena Spectators, Anvilrage Soldier, Anvilrage Officer, Shadowforge Senator" },
         { 652.3, -179.3, -35.8, { 8893, 8895, 8896, 8896, 8902, 8902, 8904, 8916, 8916 }, "2 Shadowforge Peasants, 2 Shadowforge Citizens, 2 Arena Spectators, Anvilrage Soldier, Anvilrage Officer, Shadowforge Senator" },
         { 636.0, -147.6, -35.7, { 8894, 8894, 8896, 8896, 8902, 8902, 8916, 8916, 8916 }, "3 Arena Spectators, 2 Anvilrage Medics, 2 Shadowforge Peasants, 2 Shadowforge Citizens" },

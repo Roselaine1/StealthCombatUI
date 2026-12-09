@@ -152,10 +152,25 @@ DARK_KEEPERS = sorted(e for e, t in tmpl.items() if t["Name"].startswith("Dark K
 PATRONS = (9545, 9547, 9554)
 KEGS = (915.7, -149.3, -49.8)       # the three Thunderbrew Lager Kegs: Hurley comes when they're broken
 PORTRAIT = (831.5, -339.6, -46.8)   # the Dark Keeper Portrait
+# The Ring of Law split around Loregrain, as in the video: in from the entrance, pick the stands up to
+# the side nearest his shrine, kill him, then finish the loop.
+def ring_split():
+    groups = clusters(RING[2])
+    centre = lambda g: (sum(s["x"] for s in g) / len(g), sum(s["y"] for s in g) / len(g))
+    here, ordered = ENTRANCE, []
+    while groups:
+        g = min(groups, key=lambda g: d2(centre(g), here))
+        groups.remove(g); ordered.append(g); here = centre(g)
+    shrine = (boss_spawns[9024]["x"], boss_spawns[9024]["y"])
+    cut = min(range(len(ordered)), key=lambda i: d2(centre(ordered[i]), shrine))
+    return [s for g in ordered[:cut + 1] for s in g], [s for g in ordered[cut + 1:] for s in g]
+RING_IN, RING_OUT = ring_split()
+
 BOSS = [
-    ("Loregrain's room", "Head straight to Pyromancer Loregrain, the first of the bosses. Sap both Twilight Emissaries, Garrote him, build to a 4-point Rupture, Deathmark. No Vanish ready? Kill the Emissaries too and bandage after.",
+    ("Ring of Law, on the way in", "From the entrance into the Ring of Law's middle floor: pick the stands, sprinting through the mobs, up to the side nearest Loregrain's shrine. Don't touch the arena gate.", RING_IN),
+    ("Loregrain's room", "Into the Shrine of Thaurissan for Pyromancer Loregrain, the first of the bosses. Sap both Twilight Emissaries, Garrote him, build to a 4-point Rupture, Deathmark. No Vanish ready? Kill the Emissaries too and bandage after.",
      LORE[2], [([9024], "Pyromancer Loregrain: Sap both Emissaries, Garrote, 4-point Rupture, Deathmark. Your gear: go for it.")]),
-    ("Ring of Law, middle floor", "Pick the Ring as usual, sprinting through the mobs.", RING[2]),
+    ("Ring of Law, the rest", "Back out of the shrine and finish the loop of the Ring.", RING_OUT),
     ("Weapon technicians", "On to the window jump: don't jump at the first spot, hold W, then jump at the second. Then pick everybody in the weapon technicians' room.", MANU[2]),
     ("Grim Guzzler patrons", "Pick the patrons while Vanish comes back. Don't pick Plugger Spazzring yet.",
      pick(lambda s: s["id"] in PATRONS)),
