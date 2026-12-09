@@ -267,10 +267,19 @@ end
 -- the world), otherwise north up, east right, the whole route fitted in.
 local bounds, proj -- (worked out again for each route)
 local view          -- the world rect shown: x0 north edge, x1 south, y0 west, y1 east (nil: fit it all)
+local img, pview    -- a picture map under the route (BRD_IMAGE_MAPS), and the part of it shown, in its pixels
+local function ToPx(x, y)
+    local m = img.m
+    return m[1] * x + m[2] * y + m[3], m[4] * x + m[5] * y + m[6]
+end
 local function Proj(x, y)
     return (y - proj.tl.y) / (proj.br.y - proj.tl.y), (x - proj.tl.x) / (proj.br.x - proj.tl.x)
 end
 local function MapXY(x, y)
+    if img and pview then
+        local px, py = ToPx(x, y)
+        return (px - pview.u0) / (pview.u1 - pview.u0) * MAP_W, -(py - pview.v0) / (pview.v1 - pview.v0) * MAP_H
+    end
     if view then
         return (view.y0 - y) / (view.y0 - view.y1) * MAP_W, -(view.x0 - x) / (view.x0 - view.x1) * MAP_H
     end
@@ -437,7 +446,7 @@ end
 -- dungeon maps, but its files may still have them.
 -- The step you're on, with where you come in from: the area the map zooms to.
 local drawnStep
-local function StepView()
+local function StepPoints()
     local at = math.min(State().at, #flat)
     local here = flat[at]
     if not here then return nil end
@@ -453,6 +462,28 @@ local function StepView()
             end
         end
     end
+    return pts
+end
+
+-- The step you're on, as a square of the picture map (in its pixels), with room around it.
+local function StepPixels()
+    local pts = StepPoints()
+    if not pts then return nil end
+    local m = img.m
+    local perYard = math.sqrt(math.abs(m[1] * m[5] - m[2] * m[4]))
+    local u0, u1, v0, v1 = math.huge, -math.huge, math.huge, -math.huge
+    for _, p in ipairs(pts) do
+        local px, py = ToPx(p.x, p.y)
+        u0, u1, v0, v1 = math.min(u0, px), math.max(u1, px), math.min(v0, py), math.max(v1, py)
+    end
+    local cu, cv = (u0 + u1) / 2, (v0 + v1) / 2
+    local half = math.max(40 * perYard, math.max(u1 - u0, v1 - v0) / 2 + 25 * perYard)
+    return { u0 = cu - half, u1 = cu + half, v0 = cv - half, v1 = cv + half }
+end
+
+local function StepView()
+    local pts = StepPoints()
+    if not pts then return nil end
     local x0, x1, y0, y1 = -math.huge, math.huge, -math.huge, math.huge
     for _, p in ipairs(pts) do
         x0, x1 = math.max(x0, p.x), math.min(x1, p.x)
@@ -473,7 +504,7 @@ function R.MapSource() return mapSource end
 local TryMap
 local function DrawArt()
     for _, t in ipairs(R.art) do t:Hide() end
-    proj, mapSource, view = nil, nil, nil
+    proj, mapSource, view, img, pview = nil, nil, nil, nil, nil
     floorDrawn = Floor()
     if C_Map and C_Map.GetMapArtLayers and C_Map.GetMapArtLayerTextures and C_Map.GetWorldPosFromMapPos and CreateVector2D then
         local tried = {}
@@ -484,11 +515,13 @@ local function DrawArt()
             end
         end
     end
-    -- Forever's files have none: our own map of BRD, drawn from where everything in it stands
-    -- (BRDMapData.lua, tools/questdata/make_brd_map.py)
-    local D = ns.BRD_DRAWN_MAP
-    if not D then return false end
-    proj = { tl = D.tl, br = D.br }
+    -- Forever's files have none: Atlas's map of BRD (BRDAtlasData.lua), or else our own drawn one
+    -- (BRDMapData.lua), placed by where a world spot lands on it.
+    local maps = ns.BRD_IMAGE_MAPS or {}
+    local key = maps.atlas and "atlas" or maps.drawn and "drawn"
+    if not key then return false end
+    img = maps[key]
+    pview = R.View() == "step" and StepPixels() or { u0 = 0, u1 = img.w, v0 = 0, v1 = img.h }
     MAP_H = MAP_W
     f.map:SetSize(MAP_W, MAP_H)
     f:SetHeight(H - 200 + MAP_H)
@@ -497,17 +530,14 @@ local function DrawArt()
         t = f.map:CreateTexture(nil, "BACKGROUND", nil, 1)
         R.art[1] = t
     end
-    if R.View() == "step" then view = StepView() end
-    view = view or { x0 = D.tl.x, x1 = D.br.x, y0 = D.tl.y, y1 = D.br.y }
-    local spanY, spanX = D.tl.y - D.br.y, D.tl.x - D.br.x
-    t:SetTexture(D.file)
-    t:SetTexCoord((D.tl.y - view.y0) / spanY, (D.tl.y - view.y1) / spanY, (D.tl.x - view.x0) / spanX, (D.tl.x - view.x1) / spanX)
+    t:SetTexture(img.file)
+    t:SetTexCoord(pview.u0 / img.w, pview.u1 / img.w, pview.v0 / img.h, pview.v1 / img.h)
     t:SetSize(MAP_W, MAP_H)
     t:ClearAllPoints()
     t:SetPoint("TOPLEFT", f.map, "TOPLEFT", 0, 0)
     t:SetVertexColor(1, 1, 1)
     t:Show()
-    mapSource = "drawn"
+    mapSource = key
     return true
 end
 
@@ -644,9 +674,18 @@ local function Report()
     local x = Where()
     ns.Print(("BRD route: you're in Blackrock Depths (entry %d of %d this hour). The game shows your facing: %s. Your position: %s. Its own map of BRD: %s.")
         :format(#Entries(), ENTRIES, Facing() and "yes, the arrow on the map is you" or "no",
-        x and "yes" or "hidden, so the arrow follows how you walk from each pick", mapSource == "drawn" and "not in this game's files, so the window shows a map drawn from where everything in BRD stands"
-        or mapSource and ("yes (map %d in the game's files), the route is drawn on it"):format(mapSource) or "none, a plain map instead"))
+        x and "yes" or "hidden, so the arrow follows how you walk from each pick", mapSource == "atlas" and "not in this game's files, so the window shows Atlas's map of BRD"
+        or mapSource == "drawn" and "not in this game's files, so the window shows a map drawn from where everything in BRD stands"
+        or type(mapSource) == "number" and ("yes (map %d in the game's files), the route is drawn on it"):format(mapSource)
+        or "none, a plain map instead"))
 end
+
+R.doorMarks = {}
+local DOOR_LOOK = {
+    open     = { icon = "Interface\\Icons\\INV_Misc_Key_03", r = 1, g = 0.82, b = 0.25 },
+    avoid    = { icon = "Interface\\Buttons\\UI-GroupLoot-Pass-Up", r = 1, g = 0.35, b = 0.3 },
+    optional = { icon = "Interface\\Icons\\INV_Box_02", r = 0.75, g = 0.75, b = 0.8 },
+}
 
 -- Draw the chosen route on the map: a dot per stop, a line between each, the step numbers.
 function R.DrawMap()
@@ -724,6 +763,33 @@ function R.DrawMap()
         R.exitLine:SetStartPoint("TOPLEFT", map, lx, ly)
         R.exitLine:SetEndPoint("TOPLEFT", map, ex, ey)
         R.exitLine:Show()
+    end
+    -- the doors on the way: gates to Pick Lock, the Shadowforge Lock to leave alone, coffers
+    for _, d in ipairs(R.doorMarks) do d:Hide() d.label:Hide() end
+    local n = 0
+    for _, door in ipairs(ROUTES.doors or {}) do
+        if door[7] and door[7][R.Route()] then
+            n = n + 1
+            local d = R.doorMarks[n]
+            if not d then
+                d = map:CreateTexture(nil, "OVERLAY", nil, 4)
+                d:SetSize(14, 14)
+                d.label = map:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                d.label:SetShadowOffset(1, -1)
+                d.label:SetPoint("LEFT", d, "RIGHT", 2, 0)
+                R.doorMarks[n] = d
+            end
+            local kind = DOOR_LOOK[door[6]] or DOOR_LOOK.open
+            d:SetTexture(kind.icon)
+            d.label:SetText(door[4])
+            d.label:SetTextColor(kind.r, kind.g, kind.b)
+            d.tip = door[5]
+            local x, y = MapXY(door[1], door[2])
+            d:ClearAllPoints()
+            d:SetPoint("CENTER", map, "TOPLEFT", x, y)
+            d:Show()
+            d.label:Show()
+        end
     end
 end
 function R.Count() return #flat end
@@ -994,7 +1060,9 @@ ns.On("COMBAT_LOG_EVENT_UNFILTERED", function()
     local st = State()
     for i = st.at, math.min(#flat, st.at + 4) do
         local s = flat[i]
-        if s.boss and s.ids[1] == id then
+        local mine = false
+        for _, sid in ipairs(s.boss and s.ids or {}) do if sid == id then mine = true end end
+        if mine then
             local g = st.got[i] or { total = 0 }
             g.killed = true
             st.got[i] = g

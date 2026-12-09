@@ -99,11 +99,16 @@ steps=ImageChops.multiply(steps,inner)
 img=Image.alpha_composite(img,Image.merge('RGBA',[steps.point(lambda v:140),steps.point(lambda v:150),steps.point(lambda v:180),steps]))
 img=Image.alpha_composite(img,Image.merge('RGBA',[edge.point(lambda v:196),edge.point(lambda v:164),edge.point(lambda v:98),edge]))
 img.save(os.path.join(ROOT, "Textures", "brd_map.tga"))
+# where a world spot lands on the picture, in its pixels: px = m1*x + m2*y + m3, py = m4*x + m5*y + m6
+sy, sx = N / (Y0 - Y1), N / (X0 - X1)
+M = (0.0, -sy, sy * Y0, -sx, 0.0, sx * X0)
 with open(os.path.join(ROOT, "BRDMapData.lua"), "w", encoding="utf-8") as f:
     f.write("-- Made by tools/questdata/make_brd_map.py (from the cMaNGOS classic-db, GPLv3). Don't edit by hand.\n")
-    f.write("-- Our own drawn map of the route's part of Blackrock Depths: its texture and where its corners\n")
-    f.write("-- are in the world (tl: top-left, north-west; br: bottom-right, south-east).\nlocal _, ns = ...\n")
-    f.write("ns.BRD_DRAWN_MAP = { file = \"Interface\\\\AddOns\\\\StealthCombatUI\\\\Textures\\\\brd_map\", tl = { x = %.1f, y = %.1f }, br = { x = %.1f, y = %.1f } }\n" % (X0, Y0, X1, Y1))
+    f.write("-- Our own drawn map of the route's part of Blackrock Depths, and where a world spot lands on it\n")
+    f.write("-- (in its pixels: px = m1*x + m2*y + m3, py = m4*x + m5*y + m6). The fallback under the route.\nlocal _, ns = ...\n")
+    f.write("ns.BRD_IMAGE_MAPS = ns.BRD_IMAGE_MAPS or {}\n")
+    f.write("ns.BRD_IMAGE_MAPS.drawn = { file = \"Interface\\\\AddOns\\\\StealthCombatUI\\\\Textures\\\\brd_map\", w = %d, h = %d,\n" % (N, N))
+    f.write("    m = { %.6f, %.6f, %.3f, %.6f, %.6f, %.3f } }\n" % M)
 if len(sys.argv) > 2:
     # preview with the loop route over it
     pv=Image.new('RGBA',(N,N),(10,13,22,255)); pv=Image.alpha_composite(pv,img); dd=ImageDraw.Draw(pv)

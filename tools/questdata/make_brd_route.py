@@ -23,7 +23,7 @@ def rows(t):
         yield {c: r[i] for c, i in ix.items()}
 
 tmpl = {r["Entry"]: r for r in rows("creature_template")}
-BOSSES = {9024, 9499, 9041, 9042, 9056}   # Loregrain, Plugger, Warder Stilgiss, Verek, Fineous Darkvire
+BOSSES = {9024, 9499, 9041, 9042}   # Loregrain, Plugger, Warder Stilgiss, Verek
 boss_spawns = {}
 spawns = []
 for r in rows("creature"):
@@ -89,8 +89,13 @@ def build(steps):
     bosses = step[3] if len(step) > 3 else []
     stops = clusters(mobs)
     note = {}
-    for ids, say in bosses:   # a boss (and whoever fights beside it) is a stop of its own
-        g = [dict(boss_spawns[i]) for i in ids]
+    for b in bosses:   # a boss is a stop of its own (where it stands, or where it shows up)
+        ids, say = b[0], b[1]
+        if len(b) > 2:
+            x, y, z = b[2]
+            g = [{"id": i, "name": "", "x": x, "y": y, "z": z} for i in ids]
+        else:
+            g = [dict(boss_spawns[i]) for i in ids]
         g[0]["boss"] = say
         stops.append(g)
     centre = lambda g: (sum(s["x"] for s in g) / len(g), sum(s["y"] for s in g) / len(g), sum(s["z"] for s in g) / len(g))
@@ -103,7 +108,10 @@ def build(steps):
         here = centre(g)[:2]
     # then shorten it (2-opt): the walk from where you came in, through every stop, to where the
     # next step begins, so a step doesn't wander off and come back across itself
-    nxt = (steps[n][2] or [boss_spawns[i] for ids, _ in steps[n][3] for i in ids]) if n < len(steps) else None
+    def where(b):
+        if len(b) > 2: return {"x": b[2][0], "y": b[2][1]}
+        return boss_spawns[b[0][0]]
+    nxt = (steps[n][2] or [where(b) for b in steps[n][3]]) if n < len(steps) else None
     end = (sum(s["x"] for s in nxt) / len(nxt), sum(s["y"] for s in nxt) / len(nxt)) if nxt else None
     pts = [centre(g)[:2] for g in ordered]
     def cost(order):
@@ -135,22 +143,48 @@ LOOP = [
     ("Dark Iron Highway, again", "Pick the Highway again on your way round.", H[2]),
     ("Ring of Law, again", "One more circle of the middle floor, then leave at about 12 minutes and reset. Leaving earlier wastes one of your 5 entries an hour.", RING[2]),
 ]
-# The boss run (after a video of a 4-boss BRD route for Forever): the Ring of Law, Loregrain, the
-# Manufactory, Plugger, then the Black Vault's Warder Stilgiss and Fineous Darkvire, and out past the
-# Ring. Each boss says how it went against Rose's gear check (December 2026).
+# The boss run, after the narration of a 4-kill BRD rogue video for Forever ("110G Per Hour As A
+# Rogue", youtube.com/watch?v=wn2usNPtYTQ): Loregrain first, the Ring, the window jump, the weapon
+# technicians, the Grim Guzzler (Hurley Blackbreath from its barrels, then Plugger's key), the Black
+# Vault (Verek, then Warder Stilgiss), the Dark Keeper and the coffers, and out. Each boss also says how
+# it went against Rose's gear check (December 2026).
+DARK_KEEPERS = sorted(e for e, t in tmpl.items() if t["Name"].startswith("Dark Keeper "))
+PATRONS = (9545, 9547, 9554)
+KEGS = (915.7, -149.3, -49.8)       # the three Thunderbrew Lager Kegs: Hurley comes when they're broken
+PORTRAIT = (831.5, -339.6, -46.8)   # the Dark Keeper Portrait
 BOSS = [
-    RING,
-    ("Loregrain's room", "Sap both Twilight Emissaries, then Pyromancer Loregrain: Garrote, Kick every cast, click his totem to break it, Evasion for his big hits. Vanish to the side after so the adds don't follow.",
-     LORE[2], [([9024], "Pyromancer Loregrain. Your gear: go for it.")]),
-    ("Manufactory", "Take the hallway skip to the golem rooms: pick the Weapon Technicians and Doomforge Craftsmen on the way to the Bar.", MANU[2]),
-    ("Grim Guzzler", "Sell your food and grays to Plugger Spazzring first (you can't once he's dead), then pick him for the Grim Guzzler Key.", [],
-     [([9499], "Plugger Spazzring. Your gear: risky. Only with Evasion ready: Garrote, and when he casts, run round a corner to break line of sight.")]),
-    ("Black Vault", "On to the Black Vault.", [],
-     [([9041, 9042], "Warder Stilgiss, with his dog Verek. Your gear: should be fine."),
-      ([9056], "Fineous Darkvire. Your gear: skip for now (he hits like Plugger with more health). Press Skip.")]),
-    ("Ring of Law, again", "Back past the Ring: one more circle of the middle floor (pockets refilled), then leave and reset.", RING[2]),
+    ("Loregrain's room", "Head straight to Pyromancer Loregrain, the first of the bosses. Sap both Twilight Emissaries, Garrote him, build to a 4-point Rupture, Deathmark. No Vanish ready? Kill the Emissaries too and bandage after.",
+     LORE[2], [([9024], "Pyromancer Loregrain: Sap both Emissaries, Garrote, 4-point Rupture, Deathmark. Your gear: go for it.")]),
+    ("Ring of Law, middle floor", "Pick the Ring as usual, sprinting through the mobs.", RING[2]),
+    ("Weapon technicians", "On to the window jump: don't jump at the first spot, hold W, then jump at the second. Then pick everybody in the weapon technicians' room.", MANU[2]),
+    ("Grim Guzzler patrons", "Pick the patrons while Vanish comes back. Don't pick Plugger Spazzring yet.",
+     pick(lambda s: s["id"] in PATRONS)),
+    ("Hurley Blackbreath", "Destroy the three barrels to bring Hurley. When he comes, Vanish (he resets), wait by the patrons for him to come back, then fight.", [],
+     [([9537], "Hurley Blackbreath: Evasion on him; his Drunken Rage is very powerful. Your gear: risky, so follow the plan.", KEGS)]),
+    ("Plugger's key", "Sprint and Preparation, then pick Plugger Spazzring for the Grim Guzzler Key.",
+     [s for s in spawns if s["id"] == 9499]),
+    ("Verek", "Into the Black Vault. Sap Warder Stilgiss first.", [],
+     [([9042], "Verek: Garrote, straight into Evasion, 5-point Rupture, Deathmark. Kidney Shot him at about 20% health: his enrage is very dangerous. Your gear: risky, so follow the plan.")]),
+    ("Warder Stilgiss", "Vanish, then open on Warder Stilgiss.", [],
+     [([9041], "Warder Stilgiss: stand so that if he runs to the wall you can still hit him. His sword vendors for about 3g. Your gear: should be fine.")]),
+    ("Dark Keeper", "Open the Dark Keeper Portrait.", [],
+     [(DARK_KEEPERS, "Dark Keeper, if one spawns (if not, press Skip): open a coffer and pull him into it away from his guards, pick him, Kick his fireballs (his curse doubles your damage taken), Kidney Shot.", PORTRAIT)]),
+    ("Coffers and out", "Open the Relic Coffers with your keys (from the Dark Keeper or Hurley) and the Dark Coffer, then pickpocket on your way out and reset.", RING[2]),
 ]
 ROUTES = [("loop", "12-minute loop", LOOP), ("boss", "Boss run", BOSS), ("full", "Full lap", STEPS)]
+
+# Doors on the way (cMaNGOS classic-db gameobjects; what opens them: warcraft.wiki.gg's Lockpicking table
+# and Warcraft Tavern's BRD guide). The two Shadowforge Gates between the entrance and the Highway take
+# Pick Lock at 250 or the Shadowforge Key. The Shadowforge Lock (the wheel in the East Garrison) shuts
+# the Giant Doors between the Highway and Shadowforge City when it's used: the route goes through them.
+GATE = "Shadowforge Gate: Pick Lock it (250 lockpicking) or use the Shadowforge Key."
+DOORS = [
+    (496.4, 16.0, -70.3, "Pick Lock", GATE, "open", ("loop", "boss", "full")),
+    (569.6, -9.4, -70.3, "Pick Lock", GATE, "open", ("loop", "boss", "full")),
+    (615.6, -49.8, -60.1, "Don't touch", "The Shadowforge Lock: leave the wheel alone. Using it shuts the Giant Doors your route goes through.", "avoid", ("loop", "boss", "full")),
+    (813.5, -347.4, -49.3, "Coffers", "Relic Coffers: each opens with a Relic Coffer Key.", "optional", ("boss",)),
+]
+FIRST = "On the way in, Pick Lock the two Shadowforge Gates (250 lockpicking, or the Shadowforge Key). "
 
 def lua_str(v): return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
 def plural(name, n):
@@ -166,6 +200,7 @@ with open(out, "w", encoding="utf-8") as f:
     f.write("ns.BRD_ROUTES = { map = 230, entrance = { %.1f, %.1f }, order = { %s },\n" % (ENTRANCE + (", ".join(lua_str(k) for k, _, _ in ROUTES),)))
     for key, name, steps in ROUTES:
         route = build(steps)
+        route[0] = (route[0][0], FIRST + route[0][1], route[0][2])
         f.write("  %s = { name = %s, steps = {\n" % (key, lua_str(name)))
         total = 0
         for title, tip, stops in route:
@@ -182,4 +217,8 @@ with open(out, "w", encoding="utf-8") as f:
             f.write("    } },\n")
         f.write("  } },\n")
         print("%-16s %d steps, %d stops, %d picks" % (name, len(route), sum(len(st) for _, _, st in route), total))
+    f.write("  doors = {\n")
+    for x, y, z, label, tip, kind, keys in DOORS:
+        f.write("    { %.1f, %.1f, %.1f, %s, %s, %s, { %s } },\n" % (x, y, z, lua_str(label), lua_str(tip), lua_str(kind), ", ".join("%s = true" % k for k in keys)))
+    f.write("  },\n")
     f.write("}\n")

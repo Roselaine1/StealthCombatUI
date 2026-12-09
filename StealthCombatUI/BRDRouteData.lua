@@ -4,7 +4,7 @@
 local _, ns = ...
 ns.BRD_ROUTES = { map = 230, entrance = { 458.3, 26.5 }, order = { "loop", "boss", "full" },
   loop = { name = "12-minute loop", steps = {
-    { title = "Dark Iron Highway", tip = "Loop the road and pick every dwarf on it.", stops = {
+    { title = "Dark Iron Highway", tip = "On the way in, Pick Lock the two Shadowforge Gates (250 lockpicking, or the Shadowforge Key). Loop the road and pick every dwarf on it.", stops = {
         { 613.8, 89.1, -73.8, { 8893, 8893, 8893, 8894, 8895 }, "3 Anvilrage Soldiers, Anvilrage Medic, Anvilrage Officer" },
         { 638.4, 126.4, -73.8, { 8892, 8893, 8893, 8894, 8895 }, "2 Anvilrage Soldiers, Anvilrage Footman, Anvilrage Medic, Anvilrage Officer" },
         { 657.8, 195.9, -72.1, { 8892, 8893, 8893, 8894, 8895 }, "2 Anvilrage Soldiers, Anvilrage Footman, Anvilrage Medic, Anvilrage Officer" },
@@ -76,38 +76,52 @@ ns.BRD_ROUTES = { map = 230, entrance = { 458.3, 26.5 }, order = { "loop", "boss
     } },
   } },
   boss = { name = "Boss run", steps = {
-    { title = "Ring of Law, middle floor", tip = "Stay on the middle floor and go all the way round. Don't touch the arena gate. Hug the wall past the Blazing Fireguards.", stops = {
-        { 572.4, -137.6, -35.7, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
-        { 636.0, -147.6, -35.7, { 8894, 8894, 8896, 8896, 8902, 8902, 8916, 8916, 8916 }, "3 Arena Spectators, 2 Anvilrage Medics, 2 Shadowforge Peasants, 2 Shadowforge Citizens" },
-        { 652.3, -179.3, -35.8, { 8893, 8895, 8896, 8896, 8902, 8902, 8904, 8916, 8916 }, "2 Shadowforge Peasants, 2 Shadowforge Citizens, 2 Arena Spectators, Anvilrage Soldier, Anvilrage Officer, Shadowforge Senator" },
-        { 632.4, -233.8, -35.6, { 8893, 8895, 8896, 8896, 8902, 8902, 8904, 8916, 8916 }, "2 Shadowforge Peasants, 2 Shadowforge Citizens, 2 Arena Spectators, Anvilrage Soldier, Anvilrage Officer, Shadowforge Senator" },
-        { 541.5, -175.1, -35.6, { 8894, 8894, 8896, 8896, 8902, 8902, 8916, 8916, 8916 }, "3 Arena Spectators, 2 Anvilrage Medics, 2 Shadowforge Peasants, 2 Shadowforge Citizens" },
-        { 568.6, -239.7, -35.5, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
-    } },
-    { title = "Loregrain's room", tip = "Sap both Twilight Emissaries, then Pyromancer Loregrain: Garrote, Kick every cast, click his totem to break it, Evasion for his big hits. Vanish to the side after so the adds don't follow.", stops = {
-        { 554.0, -266.7, -43.0, { 8896, 8897 }, "Shadowforge Peasant, Doomforge Craftsman" },
+    { title = "Loregrain's room", tip = "On the way in, Pick Lock the two Shadowforge Gates (250 lockpicking, or the Shadowforge Key). Head straight to Pyromancer Loregrain, the first of the bosses. Sap both Twilight Emissaries, Garrote him, build to a 4-point Rupture, Deathmark. No Vanish ready? Kill the Emissaries too and bandage after.", stops = {
+        { 530.2, -243.9, -43.0, { 9024 }, "Pyromancer Loregrain: Sap both Emissaries, Garrote, 4-point Rupture, Deathmark. Your gear: go for it.", true },
         { 532.6, -246.0, -43.0, { 8913, 8913 }, "2 Twilight Emissarys" },
-        { 530.2, -243.9, -43.0, { 9024 }, "Pyromancer Loregrain. Your gear: go for it.", true },
+        { 554.0, -266.7, -43.0, { 8896, 8897 }, "Shadowforge Peasant, Doomforge Craftsman" },
     } },
-    { title = "Manufactory", tip = "Take the hallway skip to the golem rooms: pick the Weapon Technicians and Doomforge Craftsmen on the way to the Bar.", stops = {
+    { title = "Ring of Law, middle floor", tip = "Pick the Ring as usual, sprinting through the mobs.", stops = {
+        { 568.6, -239.7, -35.5, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
+        { 541.5, -175.1, -35.6, { 8894, 8894, 8896, 8896, 8902, 8902, 8916, 8916, 8916 }, "3 Arena Spectators, 2 Anvilrage Medics, 2 Shadowforge Peasants, 2 Shadowforge Citizens" },
+        { 572.4, -137.6, -35.7, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
+        { 632.4, -233.8, -35.6, { 8893, 8895, 8896, 8896, 8902, 8902, 8904, 8916, 8916 }, "2 Shadowforge Peasants, 2 Shadowforge Citizens, 2 Arena Spectators, Anvilrage Soldier, Anvilrage Officer, Shadowforge Senator" },
+        { 652.3, -179.3, -35.8, { 8893, 8895, 8896, 8896, 8902, 8902, 8904, 8916, 8916 }, "2 Shadowforge Peasants, 2 Shadowforge Citizens, 2 Arena Spectators, Anvilrage Soldier, Anvilrage Officer, Shadowforge Senator" },
+        { 636.0, -147.6, -35.7, { 8894, 8894, 8896, 8896, 8902, 8902, 8916, 8916, 8916 }, "3 Arena Spectators, 2 Anvilrage Medics, 2 Shadowforge Peasants, 2 Shadowforge Citizens" },
+    } },
+    { title = "Weapon technicians", tip = "On to the window jump: don't jump at the first spot, hold W, then jump at the second. Then pick everybody in the weapon technicians' room.", stops = {
+        { 773.9, 3.1, -53.7, { 8920 }, "Weapon Technician" },
         { 758.1, 54.4, -53.6, { 8920, 8920, 8920, 8920, 8920, 8920, 8920, 8920 }, "8 Weapon Technicians" },
         { 781.4, 45.2, -53.7, { 8920, 8920, 8920, 8920, 8920 }, "5 Weapon Technicians" },
         { 806.9, 51.6, -53.6, { 8920, 8920, 8920 }, "3 Weapon Technicians" },
         { 803.9, 13.0, -53.7, { 8920 }, "Weapon Technician" },
-        { 773.9, 3.1, -53.7, { 8920 }, "Weapon Technician" },
         { 811.9, -25.2, -53.7, { 8920 }, "Weapon Technician" },
         { 789.3, -39.9, -53.7, { 8920, 8920, 8920, 8920, 8920, 8920 }, "6 Weapon Technicians" },
         { 855.3, -254.6, -49.9, { 8897 }, "Doomforge Craftsman" },
         { 934.8, -242.9, -50.2, { 8920 }, "Weapon Technician" },
     } },
-    { title = "Grim Guzzler", tip = "Sell your food and grays to Plugger Spazzring first (you can't once he's dead), then pick him for the Grim Guzzler Key.", stops = {
-        { 888.5, -177.9, -43.0, { 9499 }, "Plugger Spazzring. Your gear: risky. Only with Evasion ready: Garrote, and when he casts, run round a corner to break line of sight.", true },
+    { title = "Grim Guzzler patrons", tip = "Pick the patrons while Vanish comes back. Don't pick Plugger Spazzring yet.", stops = {
+        { 875.1, -206.0, -43.4, { 9545, 9545, 9545, 9545, 9545, 9545, 9545, 9547, 9547, 9547, 9547, 9547, 9547, 9547, 9554, 9554, 9554, 9554, 9554, 9545, 9547, 9547, 9547, 9545, 9545, 9545 }, "11 Grim Patrons, 10 Guzzling Patrons, 5 Hammered Patrons" },
+        { 842.0, -189.3, -49.7, { 9554, 9554 }, "2 Hammered Patrons" },
+        { 823.8, -169.5, -49.7, { 9545, 9545, 9545, 9545, 9545, 9545, 9547, 9547, 9547, 9547, 9547, 9547, 9554, 9554, 9554, 9554, 9545 }, "7 Grim Patrons, 6 Guzzling Patrons, 4 Hammered Patrons" },
+        { 871.9, -161.7, -48.7, { 9545, 9545, 9547, 9547, 9547, 9547, 9547, 9547, 9547, 9554, 9545, 9545, 9545, 9547, 9547, 9547, 9547, 9545, 9545, 9545, 9545, 9545, 9547 }, "12 Guzzling Patrons, 10 Grim Patrons, Hammered Patron" },
     } },
-    { title = "Black Vault", tip = "On to the Black Vault.", stops = {
-        { 960.0, -340.9, -71.5, { 9056 }, "Fineous Darkvire. Your gear: skip for now (he hits like Plugger with more health). Press Skip.", true },
-        { 822.5, -341.3, -50.1, { 9041, 9042 }, "Warder Stilgiss, with his dog Verek. Your gear: should be fine.", true },
+    { title = "Hurley Blackbreath", tip = "Destroy the three barrels to bring Hurley. When he comes, Vanish (he resets), wait by the patrons for him to come back, then fight.", stops = {
+        { 915.7, -149.3, -49.8, { 9537 }, "Hurley Blackbreath: Evasion on him; his Drunken Rage is very powerful. Your gear: risky, so follow the plan.", true },
     } },
-    { title = "Ring of Law, again", tip = "Back past the Ring: one more circle of the middle floor (pockets refilled), then leave and reset.", stops = {
+    { title = "Plugger's key", tip = "Sprint and Preparation, then pick Plugger Spazzring for the Grim Guzzler Key.", stops = {
+        { 888.5, -177.9, -43.0, { 9499 }, "Plugger Spazzring" },
+    } },
+    { title = "Verek", tip = "Into the Black Vault. Sap Warder Stilgiss first.", stops = {
+        { 821.7, -340.4, -50.1, { 9042 }, "Verek: Garrote, straight into Evasion, 5-point Rupture, Deathmark. Kidney Shot him at about 20% health: his enrage is very dangerous. Your gear: risky, so follow the plan.", true },
+    } },
+    { title = "Warder Stilgiss", tip = "Vanish, then open on Warder Stilgiss.", stops = {
+        { 823.4, -342.3, -50.1, { 9041 }, "Warder Stilgiss: stand so that if he runs to the wall you can still hit him. His sword vendors for about 3g. Your gear: should be fine.", true },
+    } },
+    { title = "Dark Keeper", tip = "Open the Dark Keeper Portrait.", stops = {
+        { 831.5, -339.6, -46.8, { 9437, 9438, 9439, 9441, 9442, 9443 }, "Dark Keeper, if one spawns (if not, press Skip): open a coffer and pull him into it away from his guards, pick him, Kick his fireballs (his curse doubles your damage taken), Kidney Shot.", true },
+    } },
+    { title = "Coffers and out", tip = "Open the Relic Coffers with your keys (from the Dark Keeper or Hurley) and the Dark Coffer, then pickpocket on your way out and reset.", stops = {
         { 632.4, -233.8, -35.6, { 8893, 8895, 8896, 8896, 8902, 8902, 8904, 8916, 8916 }, "2 Shadowforge Peasants, 2 Shadowforge Citizens, 2 Arena Spectators, Anvilrage Soldier, Anvilrage Officer, Shadowforge Senator" },
         { 652.3, -179.3, -35.8, { 8893, 8895, 8896, 8896, 8902, 8902, 8904, 8916, 8916 }, "2 Shadowforge Peasants, 2 Shadowforge Citizens, 2 Arena Spectators, Anvilrage Soldier, Anvilrage Officer, Shadowforge Senator" },
         { 636.0, -147.6, -35.7, { 8894, 8894, 8896, 8896, 8902, 8902, 8916, 8916, 8916 }, "3 Arena Spectators, 2 Anvilrage Medics, 2 Shadowforge Peasants, 2 Shadowforge Citizens" },
@@ -117,7 +131,7 @@ ns.BRD_ROUTES = { map = 230, entrance = { 458.3, 26.5 }, order = { "loop", "boss
     } },
   } },
   full = { name = "Full lap", steps = {
-    { title = "Dark Iron Highway", tip = "Loop the road and pick every dwarf on it.", stops = {
+    { title = "Dark Iron Highway", tip = "On the way in, Pick Lock the two Shadowforge Gates (250 lockpicking, or the Shadowforge Key). Loop the road and pick every dwarf on it.", stops = {
         { 613.8, 89.1, -73.8, { 8893, 8893, 8893, 8894, 8895 }, "3 Anvilrage Soldiers, Anvilrage Medic, Anvilrage Officer" },
         { 638.4, 126.4, -73.8, { 8892, 8893, 8893, 8894, 8895 }, "2 Anvilrage Soldiers, Anvilrage Footman, Anvilrage Medic, Anvilrage Officer" },
         { 657.8, 195.9, -72.1, { 8892, 8893, 8893, 8894, 8895 }, "2 Anvilrage Soldiers, Anvilrage Footman, Anvilrage Medic, Anvilrage Officer" },
@@ -212,4 +226,10 @@ ns.BRD_ROUTES = { map = 230, entrance = { 458.3, 26.5 }, order = { "loop", "boss
         { 572.4, -137.6, -35.7, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
     } },
   } },
+  doors = {
+    { 496.4, 16.0, -70.3, "Pick Lock", "Shadowforge Gate: Pick Lock it (250 lockpicking) or use the Shadowforge Key.", "open", { loop = true, boss = true, full = true } },
+    { 569.6, -9.4, -70.3, "Pick Lock", "Shadowforge Gate: Pick Lock it (250 lockpicking) or use the Shadowforge Key.", "open", { loop = true, boss = true, full = true } },
+    { 615.6, -49.8, -60.1, "Don't touch", "The Shadowforge Lock: leave the wheel alone. Using it shuts the Giant Doors your route goes through.", "avoid", { loop = true, boss = true, full = true } },
+    { 813.5, -347.4, -49.3, "Coffers", "Relic Coffers: each opens with a Relic Coffer Key.", "optional", { boss = true } },
+  },
 }

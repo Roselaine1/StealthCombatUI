@@ -2869,6 +2869,12 @@ do
   local bossAt
   for i = 1, R.Count() do if R.Stop(i).boss then bossAt = i break end end
   ok(bossAt and R.Stop(bossAt).ids[1] == 9024, "brd route: the boss run's first boss is Loregrain")
+  local bosses = {}
+  for i = 1, R.Count() do if R.Stop(i).boss then bosses[#bosses + 1] = R.Stop(i).ids[1] end end
+  ok(bosses[1] == 9024 and bosses[2] == 9537 and bosses[3] == 9042 and bosses[4] == 9041, "brd route: the video's kills in its order: Loregrain, Hurley, Verek, Warder Stilgiss (then the Dark Keeper)")
+  local plugger
+  for i = 1, R.Count() do if R.Stop(i).ids[1] == 9499 then plugger = R.Stop(i) end end
+  ok(plugger and not plugger.boss, "brd route: Plugger is only picked (his key), not fought")
   R.Jump(bossAt)
   ok(f.next.text:find("Boss", 1, true) and f.next.text:find("Your gear: go for it", 1, true), "brd route: a boss stop: Boss, and your gear's verdict")
   ok(R.dots[bossAt].boss, "brd route: boss stops are marked on the map")
@@ -2948,25 +2954,43 @@ do
   if R.SetView then R.SetView("route") end -- the whole route first
   R.DrawMap()
   tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
-  ok(tiles == 1 and R.MapSource() == "drawn" and R.art[1].texture:find("brd_map", 1, true), "brd route: not in the files either (Forever): our own drawn map of BRD")
+  ok(tiles == 1 and R.MapSource() == "atlas" and R.art[1].texture:find("brd_atlas", 1, true), "brd route: not in the game's files (Forever): Atlas's map of BRD")
+  -- where a world spot lands on a picture map, worked out here independently
+  local IMG = ns.BRD_IMAGE_MAPS.atlas
+  local function OnMap(x, y)
+    local m = IMG.m
+    return (m[1] * x + m[2] * y + m[3]) / IMG.w * 300, -(m[4] * x + m[5] * y + m[6]) / IMG.h * 300
+  end
   local stop1 = R.Stop(1)
-  local u = (stop1.y - ns.BRD_DRAWN_MAP.tl.y) / (ns.BRD_DRAWN_MAP.br.y - ns.BRD_DRAWN_MAP.tl.y)
-  local v = (stop1.x - ns.BRD_DRAWN_MAP.tl.x) / (ns.BRD_DRAWN_MAP.br.x - ns.BRD_DRAWN_MAP.tl.x)
+  local u, v = OnMap(stop1.x, stop1.y)
   local a1 = R.dots[1].anchors[#R.dots[1].anchors]
-  ok(u > 0 and u < 1 and v > 0 and v < 1 and math.abs(a1[4] - u * 300) < 0.5 and math.abs(a1[5] + v * 300) < 0.5, "brd route: the route's stops sit where they are on the drawn map")
+  ok(u > 0 and u < 300 and v < 0 and v > -300 and math.abs(a1[4] - u) < 0.5 and math.abs(a1[5] - v) < 0.5, "brd route: the route's stops sit where they are on Atlas's map")
   -- where you start (the instance entrance) and where you end (the last group, then out)
   local function at(t) local a = t.anchors[#t.anchors] return a[4], a[5] end
-  local D = ns.BRD_DRAWN_MAP
   local ent = ns.BRD_ROUTES.entrance
   local sx, sy = at(R.startMark)
-  local eu = (ent[2] - D.tl.y) / (D.br.y - D.tl.y) * 300
-  local ev = -(ent[1] - D.tl.x) / (D.br.x - D.tl.x) * 300
+  local eu, ev = OnMap(ent[1], ent[2])
   ok(R.startMark:IsShown() and math.abs(sx - eu) < 0.5 and math.abs(sy - ev) < 0.5, "brd route: Start marked at the instance entrance")
   ok(R.startLabel.text:find("Start", 1, true), "brd route: labelled Start")
   local last = R.Stop(#R.dots > 0 and R.Count() or 1)
   local lx, ly = at(R.endMark)
-  local lu = (last.y - D.tl.y) / (D.br.y - D.tl.y) * 300
+  local lu = OnMap(last.x, last.y)
   ok(R.endMark:IsShown() and math.abs(lx - lu) < 0.5, "brd route: End marked at the last group")
+  -- the doors on the way: pick the two gates, leave the Shadowforge Lock alone
+  local doors, gates, avoid = 0, 0, 0
+  for _, d in ipairs(R.doorMarks) do
+    if d:IsShown() then
+      doors = doors + 1
+      if d.label.text:find("Pick Lock", 1, true) then gates = gates + 1 end
+      if d.label.text:find("Don't touch", 1, true) then avoid = avoid + 1 end
+    end
+  end
+  ok(gates == 2 and avoid == 1, "brd route: the doors: two gates to Pick Lock, the Shadowforge Lock not to touch")
+  local g1 = ns.BRD_ROUTES.doors[1]
+  local gx, gy = OnMap(g1[1], g1[2])
+  local dx, dy = at(R.doorMarks[1])
+  ok(math.abs(dx - gx) < 0.5 and math.abs(dy - gy) < 0.5, "brd route: each door where it is on the map")
+  ok(f.tip.text:find("Shadowforge Gates", 1, true) or R.Stop(R.At()).step ~= 1, "brd route: the first step says to pick the gates on the way in")
   ok(R.endLabel.text:find("End", 1, true), "brd route: labelled End")
   ok(R.startLine:IsShown() and R.exitLine:IsShown(), "brd route: a line from the entrance to the first group, and from the last one back out")
   -- "This step": the map zooms to the step you're on, its packs numbered in the order to pick them
@@ -3012,12 +3036,15 @@ do
   platesList = keepPlates
   UnitGUID = realG2
   scripts[f.viewBtn].OnClick(f.viewBtn) -- whole route for the checks below
-  local realDrawn = ns.BRD_DRAWN_MAP
-  ns.BRD_DRAWN_MAP = nil
+  local realImages = ns.BRD_IMAGE_MAPS
+  ns.BRD_IMAGE_MAPS = { drawn = realImages.drawn }
+  R.DrawMap()
+  ok(R.MapSource() == "drawn" and R.art[1].texture:find("brd_map", 1, true), "brd route: without Atlas's map: our own drawn one")
+  ns.BRD_IMAGE_MAPS = {}
   R.DrawMap()
   tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
   ok(tiles == 0 and not R.MapSource(), "brd route: no map at all: the plain map")
-  ns.BRD_DRAWN_MAP = realDrawn
+  ns.BRD_IMAGE_MAPS = realImages
   -- your heading against the route: where you face vs the way to the next group
   local realFacing = GetPlayerFacing
   R.Jump(2)
