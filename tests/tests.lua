@@ -3288,6 +3288,7 @@ do
   local f = SCUI_Intel
   ok(f and f:IsShown(), "stealthed, an enemy targeted: the intel panel appears")
   ok(heard["my_codec_open.ogg"] == 1 and not Rang(), "it opens with the codec opening sound, and no ring")
+  ok(ns.IntelTimings and type(ns.IntelTimings.total) == "number", "how long the briefing took is kept, to find a hitch")
   local body = f.body.text or ""
   ok(f.name.text == "Overmaster Pyron" and (f.sub.text or ""):find("Level 52 Elite"), "its name, level and rank: " .. tostring(f.sub.text))
   ok(body:find("Kill for|r Overmaster Pyron", 1, true) and body:find("0/1", 1, true), "your quest to kill it, with your progress")
@@ -3367,6 +3368,16 @@ do
   tgt = nil; fire("PLAYER_TARGET_CHANGED"); runTimers()
   ok(#soundsPlayed == 1, "and no click when it closes")
   -- sounds off: nothing
+  -- an opening sound kept as .mp3: the missing .ogg is looked for once, not every time
+  mine = { ["my_codec_open.mp3"] = true, ["my_codec_close.ogg"] = true }
+  ns.IntelSoundReset()
+  heard = {}
+  for _ = 1, 3 do
+    tgt = pyron; stealthNow = true; fire("PLAYER_TARGET_CHANGED"); clock = clock + 2
+    fire("PLAYER_REGEN_DISABLED"); combat = false; fire("PLAYER_REGEN_ENABLED"); runTimers(); clock = clock + 2
+  end
+  ok((heard["my_codec_open.ogg"] or 0) <= 1 and (heard["my_codec_open.mp3"] or 0) >= 2, "the file that's there is remembered: no looking for a missing one every time")
+  tgt = nil; fire("PLAYER_TARGET_CHANGED"); runTimers()
   db.intel.sound = false; soundsPlayed = {}; heard = {}; mine = { ["my_codec_open.ogg"] = true, ["my_codec_close.ogg"] = true }
   clock = clock + 5
   tgt = pyron; fire("PLAYER_TARGET_CHANGED"); clock = clock + 5
@@ -3441,11 +3452,13 @@ do
   ok(ns.IntelForeverDB() == nil and loads == 0, "ForeverDB isn't loaded in a fight")
   combat = false
   ns.IntelForeverDBReset()
+  fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ok(loads == 1, "ForeverDB is loaded as you log in (behind the loading screen), not when you first target something")
   stealthNow = true; fire("UPDATE_STEALTH"); runTimers()
   fire("PLAYER_TARGET_CHANGED")
   local f = SCUI_Intel
   local body = f.body.text or ""
-  ok(loads == 1, "ForeverDB is loaded the first time a briefing needs it")
+  ok(loads == 1, "and not again for a briefing")
   ok(f.title.text == "<Brotherhood Raider>" and (f.sub.text or ""):find("(13–16)", 1, true), "Forever's own title and level range")
   ok(body:find("Carries about", 1, true) and body:find("340 kills on Forever", 1, true), "Forever's coin per kill, from counted kills")
   ok(body:find("Linen Cloth", 1, true) and body:find("41%", 1, true) and body:find("Tigerseye", 1, true), "Forever's drop chances")

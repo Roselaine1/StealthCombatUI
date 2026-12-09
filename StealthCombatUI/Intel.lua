@@ -490,13 +490,24 @@ local panel, lastOpen, lastClose = nil, -100, -100
 -- The codec's own opening and hang-up sounds (your my_codec_open and my_codec_close files in
 -- Sounds), never the ring. Without an opening sound of yours, a soft click.
 local SOUNDS = "Interface\\AddOns\\StealthCombatUI\\Sounds\\"
+-- Which of the names is there is remembered after the first try (false: none is), so a missing
+-- file isn't looked for on disk every time the panel opens: that look can hitch the game.
+local found = {}
 local function PlayFirst(names)
+    local key = names[1]
+    if found[key] == false then return false end
+    if found[key] then
+        local ok, willPlay = pcall(PlaySoundFile, SOUNDS .. found[key], "Master")
+        return ok and willPlay and true or false
+    end
     for _, name in ipairs(names) do
         local ok, willPlay = pcall(PlaySoundFile, SOUNDS .. name, "Master")
-        if ok and willPlay then return true end
+        if ok and willPlay then found[key] = name return true end
     end
+    found[key] = false
     return false
 end
+ns.IntelSoundReset = function() wipe(found) end -- for the tests
 local function OpenSound()
     if not DB().sound or GetTime() - lastOpen < 1 then return end
     lastOpen = GetTime()
@@ -611,6 +622,10 @@ local function Wanted()
     return Safe(UnitCanAttack, "player", "target") and true or false
 end
 
+-- How long the last briefing took, in milliseconds, part by part (/stealthui intel shows it).
+local function Clock() return debugprofilestop and debugprofilestop() or GetTime() * 1000 end
+ns.IntelTimings = nil
+
 local function Refresh()
     if not Wanted() then
         Close()
@@ -620,8 +635,10 @@ local function Refresh()
     local guid = Safe(UnitGUID, "target")
     if panel.dismissed and panel.dismissed == guid then return end -- you closed it for this one
     panel.dismissed = nil
+    local t0 = Clock()
     local intel = ns.IntelFor("target")
     if not intel then Close() return end
+    local t1 = Clock()
     local wasShown = panel:IsShown()
     panel.name:SetText(intel.name)
     panel.title:SetText(intel.title or "")
@@ -630,14 +647,21 @@ local function Refresh()
     local textH = tonumber(Plain(panel.body:GetStringHeight())) or (#intel.lines * 15)
     panel:SetHeight(math.max(PORTRAIT_H + 16, 64 + textH + 10))
     panel:Show()
+    local t2 = Clock()
     panel.model:SetUnit("target")
     if panel.model.SetPortraitZoom then panel.model:SetPortraitZoom(0.9) end
     panel.guid = guid
+    local t3 = Clock()
     if not wasShown then OpenSound() end
+    local t4 = Clock()
+    ns.IntelTimings = { data = t1 - t0, text = t2 - t1, model = t3 - t2, sound = t4 - t3, total = t4 - t0 }
 end
 ns.IntelRefresh = Refresh
 
 ns.On("PLAYER_TARGET_CHANGED", Refresh)
+-- ForeverDB is big: load it while the loading screen is still up, not on your first target.
+ns.On("PLAYER_LOGIN", function() pcall(ForeverData) end)
+ns.On("PLAYER_ENTERING_WORLD", function() pcall(ForeverData) end)
 ns.On("UPDATE_STEALTH", function() C_Timer.After(0.1, Refresh) end)
 ns.On("PLAYER_REGEN_DISABLED", Close)
 ns.On("PLAYER_REGEN_ENABLED", function() C_Timer.After(0.5, Refresh) end)
@@ -664,6 +688,11 @@ ns.Command("intel", function(rest)
         db.stealthOnly = was
     else
         ns.Print(("Intel on your target: %s (only while stealthed: %s)."):format(ns.OnOff(db.enabled), ns.OnOff(db.stealthOnly)))
+        local t = ns.IntelTimings
+        if t then
+            print(("  Last briefing took %.1f ms: databases %.1f, text %.1f, 3D portrait %.1f, sound %.1f."):format(
+                t.total, t.data, t.text, t.model, t.sound))
+        end
         local state
         if FDB then
             state = "|cff66ff66loaded|r" .. (FDB.meta and FDB.meta.build and (" (data from " .. FDB.meta.build .. ")") or "")
