@@ -72,6 +72,7 @@ function Frame(kind)
     self.events = self.events or {}; self.events[e] = true
   end
   f.CreateTexture = function() return Frame("Texture") end
+  f.CreateLine = function() return Frame("Line") end
   f.CreateFontString = function() return Frame("FontString") end
   f.CreateAnimationGroup = function() local g = Frame("AnimGroup"); g.Play = function(s) s.playing = true end; g.Stop = function(s) s.playing = false end; g.CreateAnimation = function() return Frame("Anim") end; return g end
   f.CreateAnimation = function() return Frame("Anim") end

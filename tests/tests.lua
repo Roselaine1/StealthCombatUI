@@ -2756,6 +2756,55 @@ do
   UnitIsDead, UnitExists, UnitName, PlaySoundFile, UnitPower, UnitGUID, UnitIsPlayer = realDead, realExists, realName, realPlay, realPower, realGUID, realIsPlayer
   CreateFrame = realCreate
 end
+-- BRD pickpocket route: the steps in a small window with a map of the path, moving on as you pick
+do
+  local R = ns.BRDRoute
+  ok(R and ns.BRD_ROUTE, "brd route: loaded, with its route")
+  local realInst, realGUID = GetInstanceInfo, UnitGUID
+  local inBRD, targetNpc = false, 8892
+  GetInstanceInfo = function() if inBRD then return "Blackrock Depths", "party", 1, "Normal", 5, 0, false, 230 end return "Eastern Kingdoms", "none", 0, "", 0, 0, false, 0 end
+  UnitGUID = function(u) if u == "target" then return "Creature-0-1-0-1-" .. targetNpc .. "-00000ABC" .. math.random(1000) end return realGUID(u) end
+  fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ok(not (R.frame and R.frame:IsShown()), "brd route: outside BRD, nothing")
+  inBRD = true
+  fire("PLAYER_ENTERING_WORLD"); runTimers()
+  local f = R.frame
+  ok(f and f:IsShown(), "brd route: in BRD, the route window")
+  local first = ns.BRD_ROUTE.steps[1].stops[1]
+  ok(f.step.text:find("Dark Iron Highway", 1, true) and f.next.text:find(first[5], 1, true), "brd route: step 1, the Highway, and the first group to pick")
+  local dots = 0 for _ in pairs(R.dots) do dots = dots + 1 end
+  local stops = 0 for _, st in ipairs(ns.BRD_ROUTE.steps) do stops = stops + #st.stops end
+  ok(dots == stops, "brd route: the map has every stop on it")
+  ok(R.dots[1].current, "brd route: the first stop is marked on the map")
+  -- pick that group: on to the next stop
+  for _, id in ipairs(first[4]) do
+    targetNpc = id
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "pp", 921)
+  end
+  ok(R.At() == 2, "brd route: the group picked, on to the next stop")
+  ok(f.next.text:find(ns.BRD_ROUTE.steps[1].stops[2][5], 1, true), "brd route: and it says who's next")
+  ok(R.dots[1].done and R.dots[2].current, "brd route: the map marks the first done, the next current")
+  -- coin from pockets, counted for the run
+  for _, fn in ipairs(ns.lootListeners or {}) do fn("pick", 12345) end
+  ok(f.tally.text:find("1g 23s", 1, true) or f.tally.text:find("1g", 1, true), "brd route: the run's coin from pockets")
+  -- skip and back
+  scripts[f.skip].OnClick(f.skip)
+  ok(R.At() == 3, "brd route: skip a stop")
+  scripts[f.back].OnClick(f.back)
+  ok(R.At() == 2, "brd route: back one")
+  -- restart
+  scripts[f.restart].OnClick(f.restart)
+  ok(R.At() == 1, "brd route: start the run again")
+  -- out and back in after a while: a fresh run
+  R.Jump(5)
+  inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ok(not f:IsShown(), "brd route: out of BRD, it goes")
+  clock = clock + 1500
+  inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ok(f:IsShown() and R.At() == 1, "brd route: back in after a reset's worth of time: a fresh run")
+  inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  GetInstanceInfo, UnitGUID = realInst, realGUID
+end
 -- glints over NPCs (on their nameplates) don't show through the AFK screen
 do
   local keep = { UnitIsPlayer = UnitIsPlayer, UnitIsFriend = UnitIsFriend, UnitPlayerControlled = UnitPlayerControlled,

@@ -28,6 +28,8 @@ Lure.lua
 Camp.lua
 Narrator.lua
 Tumblers.lua
+BRDRouteData.lua
+BRDRoute.lua
 KillCam.lua
 Wardrobe.lua
 Bags.lua

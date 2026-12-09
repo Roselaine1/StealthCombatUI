@@ -119,6 +119,9 @@ ns.DEFAULTS = {
         enabled = true,           -- a noir voice-over as subtitles, now and then (Narrator.lua)
         clean   = false,          -- clean lines instead of salty ones
     },
+    brdRoute = {
+        enabled = true,           -- the Blackrock Depths pickpocket route window and map (BRDRoute.lua)
+    },
     tumblers = {
         enabled = true,           -- a lock's pins clicking up while Pick Lock casts (Tumblers.lua)
         volume  = 1,              -- how loud their clicks are (0: silent)
@@ -506,6 +509,7 @@ ns.MODULE_INFO = {
     { key = "Merchant",    cat = "gear",      label = "Merchant",            desc = "Sells gray items and repairs your gear at vendors." },
     { key = "Lure",        cat = "gear",      label = "Lure button",         desc = "One click puts your best lure on your fishing pole.", setting = "lure.enabled" },
     { key = "Narrator",    cat = "social",    label = "Narrator captions",   desc = "A detective's voice-over as subtitles, now and then: a lockbox cracked, a fat pickpocket haul, slipping out of a fight, a rare dead, a capital at night, dying. Rarely, and never mid-fight. Salty unless you pick clean language.", setting = "narrator.enabled" },
+    { key = "BRDRoute",    cat = "class",     label = "BRD pickpocket route", desc = "In Blackrock Depths, a window with a map of the best-coin pickpocket route from the entrance to the end: the next group to pick glows, done stops fade, and it moves on as you pick. Counts the run's picks and coin.", classes = { ROGUE = true }, setting = "brdRoute.enabled" },
     { key = "Tumblers",    cat = "class",     label = "Lockpicking tumblers", desc = "While Pick Lock casts, a lock above the cast bar: its pins click up one by one, then the plug turns (or the pins drop if it fails).", classes = { ROGUE = true }, setting = "tumblers.enabled" },
     { key = "KillCam",     cat = "class",     label = "Kill-cam", desc = "When your Eviscerate kills, the target's last look in a small window: its face drained gray, a slash, CASE CLOSED. /stealthui killcam to see it and move it.", classes = { ROGUE = true }, setting = "killcam.enabled" },
     { key = "Camp",        cat = "social",    label = "Camp button",         desc = "At a campfire with room, a button opens a ring of the camp items in your bags (Camp Tent, Camp Chair...) to put one down. It stays away once the game says the camp is full, and while your hour is running.", setting = "camp.enabled" },

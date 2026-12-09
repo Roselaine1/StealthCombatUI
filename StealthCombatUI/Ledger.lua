@@ -304,6 +304,7 @@ ns.On("LOOT_CLOSED", function()
         local gained = GetMoney() - done.money
         if gained > 0 then AddCoins(done.kind, gained) end
         if ns.OnLedgerLoot then pcall(ns.OnLedgerLoot, done.kind, gained) end -- (the narrator)
+        for _, fn in ipairs(ns.lootListeners or {}) do pcall(fn, done.kind, gained) end -- (the BRD route)
         ns.lootKind = nil
         Refresh()
     end)
