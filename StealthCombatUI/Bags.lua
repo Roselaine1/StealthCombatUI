@@ -10,7 +10,7 @@
 --
 -- It really moves the items, so Blizzard's own bag window shows that order. The order comes
 -- from where each slot actually sits on screen, so it keeps working when you get bigger bags.
--- It sorts when you open your bags (out of combat), and again after you use the broom
+-- It sorts when you open your bags (out of combat, and not while you're dead), and again after you use the broom
 -- button, so Blizzard's own cleanup can't scramble your layout.
 --
 -- Pressing B also opens your reagent bag (and any other bag the combined window leaves out),
@@ -167,6 +167,9 @@ local function InteractionOpen()
     return false
 end
 
+-- Dead or a ghost, the game refuses to move items: each move would bounce back onto the cursor.
+local function Dead() return UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") and true or false end
+
 local function Finish(message)
     job = nil
     worker:Hide()
@@ -176,7 +179,7 @@ end
 
 local function Step()
     if not job then return end
-    if InCombatLockdown() or UnitAffectingCombat("player") or InteractionOpen() then Finish() return end
+    if InCombatLockdown() or UnitAffectingCombat("player") or InteractionOpen() or Dead() then Finish() return end
     if CursorHasItem and CursorHasItem() then return end -- you're holding something: wait
     job.rounds = job.rounds + 1
     if job.rounds > 400 then Finish() return end
@@ -214,6 +217,13 @@ local function Step()
         end
     end
     if misplaced == 0 then Finish() return end
+    -- Getting anywhere? If the misplaced count hasn't gone down in about 3 seconds, the game isn't
+    -- taking the moves (they bounce back onto the cursor): stop rather than keep trying.
+    if misplaced < job.best then job.best, job.flat = misplaced, 0
+    else
+        job.flat = job.flat + 1
+        if job.flat > 30 then Finish() return end
+    end
     if moved == 0 then
         job.stuck = job.stuck + 1
         if job.stuck > 30 then Finish() end -- nothing movable for a while: leave it
@@ -242,9 +252,13 @@ function ns.SortBags(manual)
         if manual then ns.Print("Close the auction house, vendor, bank, mail or trade window first, then sort.") end
         return
     end
+    if Dead() then
+        if manual then ns.Print("Bags can't be sorted while you're dead: the game won't move items. They'll sort when you next open them alive.") end
+        return
+    end
     if job then return end
     local slots, target = Plan()
-    job = { slots = slots, target = target, rounds = 0, stuck = 0 }
+    job = { slots = slots, target = target, rounds = 0, stuck = 0, best = math.huge, flat = 0 }
     worker:Show()
 end
 
@@ -357,6 +371,8 @@ local function Hook()
 end
 
 ns.On("PLAYER_ENTERING_WORLD", Hook)
+-- Dying stops a sort too (the game won't move items while you're dead).
+ns.On("PLAYER_DEAD", function() if job then Finish() end end)
 -- Stop any sort the moment one of those windows opens.
 for _, ev in ipairs({ "AUCTION_HOUSE_SHOW", "MERCHANT_SHOW", "BANKFRAME_OPENED", "MAIL_SHOW", "TRADE_SHOW",
     "GUILDBANKFRAME_OPENED" }) do

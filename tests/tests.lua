@@ -1068,6 +1068,43 @@ do
   ok(table.concat(printed, " "):find("Close the auction house"), "manual sort explains why it waits")
   AuctionHouseFrame.shown = false
   ContainerFrameCombinedBags.shown = false
+  -- dead (or a ghost): the game won't move items, so no sorting at all
+  local realDead = UnitIsDeadOrGhost
+  local pickups = 0
+  local realPickup = C_Container.PickupContainerItem
+  C_Container.PickupContainerItem = function(...) pickups = pickups + 1 return realPickup(...) end
+  UnitIsDeadOrGhost = function(u) return u == "player" end
+  ContainerFrameCombinedBags.shown = true
+  scripts[ContainerFrameCombinedBags].OnShow(ContainerFrameCombinedBags)
+  clock = clock + 5; runTimers(); runTimers()
+  for i = 1, 20 do tick(0.11) end
+  ok(pickups == 0 and not ns.IsSortingBags(), "dead: opening your bags doesn't sort them (nothing picked up)")
+  printed = {}
+  SlashCmdList.STEALTHUI("sort")
+  ok(table.concat(printed, " "):find("dead", 1, true), "dead: a manual sort says why it waits")
+  ContainerFrameCombinedBags.shown = false
+  -- dying mid-sort stops it, with nothing left on the cursor
+  UnitIsDeadOrGhost = realDead
+  model[0][3] = { id = 100, n = 1 }; model[1][1] = { id = 500, n = 1 } -- out of order again
+  ns.SortBags(true)
+  ok(ns.IsSortingBags(), "alive: a sort starts")
+  UnitIsDeadOrGhost = function(u) return u == "player" end
+  fire("PLAYER_DEAD")
+  tick(0.11)
+  ok(not ns.IsSortingBags() and not CursorHasItem(), "dying mid-sort stops it, cursor empty")
+  UnitIsDeadOrGhost = realDead
+  -- moves the server refuses (the item never lands): give up quickly, never 40 s of flicker
+  C_Container.PickupContainerItem = function(bag, slot)
+    pickups = pickups + 1
+    if held then return end -- the drop is refused: the item stays on the cursor
+    return realPickup(bag, slot)
+  end
+  pickups = 0
+  ns.SortBags(true)
+  for i = 1, 40 do tick(0.11) end
+  ok(not ns.IsSortingBags(), "moves that never land: it gives up within a few seconds")
+  ok(not CursorHasItem(), "and leaves nothing on your cursor")
+  C_Container.PickupContainerItem = realPickup
   -- restore
   for k, v in pairs(real) do C_Container[k] = v end
   C_Item.GetItemInfoInstant, C_Item.GetItemInfo = realInstant, realInfo
