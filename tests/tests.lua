@@ -2867,8 +2867,7 @@ do
   ok(R.Route() == "full" and f.route.text:find("Full lap", 1, true), "brd route: switch to the full lap")
   local dots2 = 0 for _ in pairs(R.dots) do dots2 = dots2 + 1 end
   local stops2 = 0 for _, st in ipairs(ns.BRD_ROUTES.full.steps) do stops2 = stops2 + #st.stops end
-  local shown = 0 for _, d in pairs(R.dots) do if d:IsShown() then shown = shown + 1 end end
-  ok(shown == stops2, "brd route: the map redraws for the full lap")
+  ok(R.Count() == stops2, "brd route: the map redraws for the full lap")
   scripts[f.switch].OnClick(f.switch)
   ok(R.Route() == "loop", "brd route: and back to the loop")
   -- out and back in after a while: a fresh run
@@ -2929,6 +2928,8 @@ do
   tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
   ok(tiles == 12 and R.MapSource() == 243, "brd route: BRD's map from the game's files, though the game doesn't show it")
   C_Map.GetMapArtLayerTextures = function() return {} end
+  local defaultView = R.View and R.View()
+  if R.SetView then R.SetView("route") end -- the whole route first
   R.DrawMap()
   tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
   ok(tiles == 1 and R.MapSource() == "drawn" and R.art[1].texture:find("brd_map", 1, true), "brd route: not in the files either (Forever): our own drawn map of BRD")
@@ -2952,6 +2953,49 @@ do
   ok(R.endMark:IsShown() and math.abs(lx - lu) < 0.5, "brd route: End marked at the last group")
   ok(R.endLabel.text:find("End", 1, true), "brd route: labelled End")
   ok(R.startLine:IsShown() and R.exitLine:IsShown(), "brd route: a line from the entrance to the first group, and from the last one back out")
+  -- "This step": the map zooms to the step you're on, its packs numbered in the order to pick them
+  ok(defaultView == "step", "brd route: the map shows this step by default")
+  R.SetView("step")
+  R.Jump(1); R.DrawMap(); R.Refresh()
+  local step1 = 0 for _, st in ipairs({ R.Stop(1) }) do step1 = st.step end
+  local inStep = 0 for i = 1, R.Count() do if R.Stop(i).step == R.Stop(1).step then inStep = inStep + 1 end end
+  local shownNums = 0 for _, n in ipairs(R.nums) do if n:IsShown() then shownNums = shownNums + 1 end end
+  ok(shownNums == inStep and R.nums[1].text == "1", "brd route: this step's packs are numbered 1, 2, 3... in order")
+  ok(f.next.text:find("Pack 1 of " .. inStep, 1, true), "brd route: the next line says which numbered pack")
+  local other
+  for i = 1, R.Count() do if R.Stop(i).step ~= R.Stop(1).step then other = i break end end
+  ok(not R.dots[other]:IsShown() and not (R.Stop(other).line and R.Stop(other).line:IsShown()), "brd route: this step's view shows only this step's packs and path")
+  local function at(t) local a = t.anchors[#t.anchors] return a[4], a[5] end
+  local d1x, d1y = at(R.dots[1])
+  local farthest = 0
+  for i = 1, R.Count() do if R.Stop(i).step == R.Stop(1).step then local x, y = at(R.dots[i]) farthest = math.max(farthest, x, -y) end end
+  ok(d1x >= 0 and d1x <= 300 and -d1y >= 0 and -d1y <= 300 and farthest > 150, "brd route: zoomed: the step's packs spread across the map")
+  ok(R.art[1].texCoord and R.art[1].texCoord[1] > 0, "brd route: zoomed: the drawn map is cropped to the step")
+  scripts[f.viewBtn].OnClick(f.viewBtn)
+  ok(R.View() == "route" and R.art[1].texCoord[1] == 0, "brd route: Whole route shows it all")
+  scripts[f.viewBtn].OnClick(f.viewBtn)
+  ok(R.View() == "step", "brd route: and back to this step")
+  -- the mobs in the next pack get its number over their nameplates
+  local want = R.Stop(R.At()).ids[1]
+  local guidOf = { nameplate1 = "Creature-0-1-0-5-" .. want .. "-00000AAA01", nameplate2 = "Creature-0-1-0-5-9999-00000AAA02" }
+  local realG2 = UnitGUID
+  UnitGUID = function(u) if guidOf[u] then return guidOf[u] end return realG2(u) end
+  local p1, p2 = Frame("Plate"), Frame("Plate")
+  p1.namePlateUnitToken, p2.namePlateUnitToken = "nameplate1", "nameplate2"
+  local keepPlates = platesList
+  platesList = { p1, p2 }
+  R.MarkPlates()
+  ok(R.badges[p1] and R.badges[p1]:IsShown() and R.badges[p1].num.text == "1", "brd route: a mob in the next pack: its number over its nameplate")
+  ok(not (R.badges[p2] and R.badges[p2]:IsShown()), "brd route: other mobs: nothing")
+  ns.OnPickPocket = ns.OnPickPocket -- (HUD marks it picked)
+  local realWas = ns.WasPickpocketed
+  ns.WasPickpocketed = function(g) return g == guidOf.nameplate1 end
+  R.MarkPlates()
+  ok(not R.badges[p1]:IsShown(), "brd route: once picked, its number goes")
+  ns.WasPickpocketed = realWas
+  platesList = keepPlates
+  UnitGUID = realG2
+  scripts[f.viewBtn].OnClick(f.viewBtn) -- whole route for the checks below
   local realDrawn = ns.BRD_DRAWN_MAP
   ns.BRD_DRAWN_MAP = nil
   R.DrawMap()

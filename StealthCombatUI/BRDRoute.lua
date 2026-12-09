@@ -33,7 +33,7 @@ local PICK_POCKET = 921
 local BRD = 230
 local STALE = 20 * 60
 local LOOP_TIME = 12 * 60
-local W, H, MAP_W, MAP_H = 324, 456, 300, 200
+local W, H, MAP_W, MAP_H = 324, 474, 300, 200
 local ENTRIES, HOUR = 5, 3600
 local ARROW = "Interface\\Minimap\\MinimapArrow"
 local DOT = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask" -- a soft round white mark
@@ -71,6 +71,14 @@ local function State()
     st.picks = st.picks or 0
     st.copper = st.copper or 0
     return st
+end
+
+-- What the map shows: "step", the area of the step you're on, zoomed in with its packs numbered;
+-- or "route", the whole route.
+function R.View() return DB().view == "route" and "route" or "step" end
+function R.SetView(v)
+    DB().view = v
+    if R.DrawMap then R.DrawMap() R.Refresh() end
 end
 
 local function InBRD()
@@ -204,10 +212,14 @@ end
 -- Map position of a world spot: on the game's map when it's drawn (proj: where its corners are in
 -- the world), otherwise north up, east right, the whole route fitted in.
 local bounds, proj -- (worked out again for each route)
+local view          -- the world rect shown: x0 north edge, x1 south, y0 west, y1 east (nil: fit it all)
 local function Proj(x, y)
     return (y - proj.tl.y) / (proj.br.y - proj.tl.y), (x - proj.tl.x) / (proj.br.x - proj.tl.x)
 end
 local function MapXY(x, y)
+    if view then
+        return (view.y0 - y) / (view.y0 - view.y1) * MAP_W, -(view.x0 - x) / (view.x0 - view.x1) * MAP_H
+    end
     if proj then
         local u, v = Proj(x, y)
         return math.max(0, math.min(1, u)) * MAP_W, -math.max(0, math.min(1, v)) * MAP_H
@@ -254,13 +266,17 @@ local function Build()
     f.route:SetTextColor(1, 0.82, 0.25)
     f.switch = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     f.switch:SetSize(86, 20)
-    f.switch:SetPoint("TOPRIGHT", -8, -6)
+    f.switch:SetPoint("TOPRIGHT", -8, -26)
+    f.viewBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    f.viewBtn:SetSize(96, 20)
+    f.viewBtn:SetPoint("RIGHT", f.switch, "LEFT", -4, 0)
+    f.viewBtn:SetScript("OnClick", function() R.SetView(R.View() == "step" and "route" or "step") end)
     f.switch:SetScript("OnClick", function() R.SetRoute(R.Route() == "loop" and "full" or "loop") end)
 
     -- the map
     local map = CreateFrame("Frame", nil, f)
     map:SetSize(MAP_W, MAP_H)
-    map:SetPoint("TOP", 0, -30)
+    map:SetPoint("TOP", 0, -50)
     local mbg = map:CreateTexture(nil, "BACKGROUND")
     mbg:SetAllPoints()
     mbg:SetColorTexture(0.06, 0.08, 0.13, 1)
@@ -344,6 +360,7 @@ local function Build()
         if tick >= 0.2 then
             tick = 0
             R.Heading()
+            pcall(R.MarkPlates)
             local fl = Floor()
             if fl and fl ~= floorDrawn then R.DrawMap() R.Refresh() end
             R.Clock()
@@ -365,6 +382,35 @@ end
 
 -- BRD's own maps in the game's files (Detention Block and Shadowforge City): Forever doesn't show
 -- dungeon maps, but its files may still have them.
+-- The step you're on, with where you come in from: the area the map zooms to.
+local drawnStep
+local function StepView()
+    local at = math.min(State().at, #flat)
+    local here = flat[at]
+    if not here then return nil end
+    drawnStep = here.step
+    local pts = {}
+    for i, st in ipairs(flat) do
+        if st.step == here.step then
+            pts[#pts + 1] = st
+            if #pts == 1 then
+                local prev = flat[i - 1]
+                local ent = ROUTES.entrance
+                pts[#pts + 1] = prev or (ent and { x = ent[1], y = ent[2] })
+            end
+        end
+    end
+    local x0, x1, y0, y1 = -math.huge, math.huge, -math.huge, math.huge
+    for _, p in ipairs(pts) do
+        x0, x1 = math.max(x0, p.x), math.min(x1, p.x)
+        y0, y1 = math.max(y0, p.y), math.min(y1, p.y)
+    end
+    local cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    local hw = math.max(40, math.max((y0 - y1) / 2, (x0 - x1) / 2 * MAP_W / MAP_H) + 25)
+    local hh = hw * MAP_H / MAP_W
+    return { x0 = cx + hh, x1 = cx - hh, y0 = cy + hw, y1 = cy - hw }
+end
+
 local BRD_MAPS = { 243, 242 }
 local mapSource
 function R.MapSource() return mapSource end
@@ -374,7 +420,7 @@ function R.MapSource() return mapSource end
 local TryMap
 local function DrawArt()
     for _, t in ipairs(R.art) do t:Hide() end
-    proj, mapSource = nil, nil
+    proj, mapSource, view = nil, nil, nil
     floorDrawn = Floor()
     if C_Map and C_Map.GetMapArtLayers and C_Map.GetMapArtLayerTextures and C_Map.GetWorldPosFromMapPos and CreateVector2D then
         local tried = {}
@@ -398,8 +444,11 @@ local function DrawArt()
         t = f.map:CreateTexture(nil, "BACKGROUND", nil, 1)
         R.art[1] = t
     end
+    if R.View() == "step" then view = StepView() end
+    view = view or { x0 = D.tl.x, x1 = D.br.x, y0 = D.tl.y, y1 = D.br.y }
+    local spanY, spanX = D.tl.y - D.br.y, D.tl.x - D.br.x
     t:SetTexture(D.file)
-    t:SetTexCoord(0, 1, 0, 1)
+    t:SetTexCoord((D.tl.y - view.y0) / spanY, (D.tl.y - view.y1) / spanY, (D.tl.x - view.x0) / spanX, (D.tl.x - view.x1) / spanX)
     t:SetSize(MAP_W, MAP_H)
     t:ClearAllPoints()
     t:SetPoint("TOPLEFT", f.map, "TOPLEFT", 0, 0)
@@ -555,6 +604,7 @@ function R.DrawMap()
         MAP_H = 200
         map:SetSize(MAP_W, MAP_H)
         f:SetHeight(H)
+        if R.View() == "step" then view = StepView() end
     end
     for _, t in pairs(dots) do t:Hide() end
     for _, t in pairs(lines) do t:Hide() end
@@ -599,7 +649,7 @@ function R.DrawMap()
             n:ClearAllPoints()
             n:SetPoint("BOTTOMLEFT", d, "TOPRIGHT", 0, -2)
             n:SetText(tostring(s.step))
-            n:Show()
+            n:SetShown(R.View() == "route")
         end
     end
     for i = #flat + 1, #dots do dots[i].done, dots[i].current = nil, nil end
@@ -652,10 +702,13 @@ function R.SetRoute(key)
     R.Restart()
 end
 
+R.nums = {}
+
 function R.Refresh()
     if not f then return end
     local st = State()
     local here = flat[st.at]
+    if R.View() == "step" and here and here.step ~= drawnStep then R.DrawMap() end
     for i = 1, #flat do
         local d, s = dots[i], flat[i]
         d.done, d.current = i < st.at, i == st.at
@@ -669,7 +722,41 @@ function R.Refresh()
             d:SetSize(7, 7); d:SetVertexColor(0.55, 0.65, 0.9); d:SetAlpha(0.8)
         end
         if s.line then s.line:SetAlpha(i <= st.at and 0.25 or 0.6) end
+        -- this step's view: only this step's packs and path, and the spot you come in from
+        if R.View() == "step" and here then
+            local mine = s.step == here.step
+            local from = flat[i + 1] and flat[i + 1].step == here.step and s.step ~= here.step
+            d:SetShown(mine or from)
+            if s.line then s.line:SetShown(mine) end
+        else
+            d:Show()
+            if s.line then s.line:Show() end
+        end
     end
+    -- this step's packs, numbered in the order to pick them
+    for _, n in ipairs(R.nums) do n:Hide() end
+    local inStep = 0
+    if here then
+        for i, s in ipairs(flat) do
+            if s.step == here.step then
+                inStep = inStep + 1
+                local n = R.nums[inStep]
+                if not n then
+                    n = f.map:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    n:SetShadowOffset(1, -1)
+                    R.nums[inStep] = n
+                end
+                n:ClearAllPoints()
+                n:SetPoint("BOTTOM", dots[i], "TOP", 0, 1)
+                n:SetText(tostring(s.index))
+                if i == st.at then n:SetFontObject("GameFontNormalLarge") n:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+                elseif i < st.at then n:SetFontObject("GameFontNormal") n:SetTextColor(0.5, 0.5, 0.55)
+                else n:SetFontObject("GameFontNormal") n:SetTextColor(1, 1, 1) end
+                n:Show()
+            end
+        end
+    end
+    f.viewBtn:SetText(R.View() == "step" and "Whole route" or "This step")
     local route = ROUTES[R.Route()]
     f.route:SetText(route and route.name or "")
     f.switch:SetText(R.Route() == "loop" and "Full lap" or "12-min loop")
@@ -678,7 +765,8 @@ function R.Refresh()
         f.step:SetText(("Step %d of %d: |cffffd100%s|r"):format(here.step, #Steps(), step.title))
         f.tip:SetText(step.tip)
         local got = st.got[st.at] and st.got[st.at].total or 0
-        f.next:SetText(("Next: %s%s"):format(here.say, got > 0 and ("  |cff88ff88(%d/%d)|r"):format(got, #here.ids) or ""))
+        f.next:SetText(("Next: |cffffd100Pack %d of %d|r: %s%s"):format(here.index, inStep, here.say,
+            got > 0 and ("  |cff88ff88(%d/%d picked)|r"):format(got, #here.ids) or ""))
     else
         f.step:SetText("|cff88ff88Route done.|r")
         f.tip:SetText("Leave, reset the instance, and come back in for the next run.")
@@ -759,6 +847,7 @@ local function Show()
         if f then
             if f:IsShown() then State().seen = GetTime() end
             f:Hide()
+            pcall(R.MarkPlates)
         end
     end
 end
@@ -766,6 +855,51 @@ R.Show = Show
 
 ns.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(0.5, Show) end)
 ns.On("ZONE_CHANGED_NEW_AREA", function() C_Timer.After(0.5, Show) end)
+
+-- === THE MOBS TO PICK =========================================================
+-- The mobs in the pack you're heading for get its number over their nameplates (the same number as
+-- on the map), until you've picked them.
+
+R.badges = {}
+
+local function Badge(plate)
+    local b = CreateFrame("Frame", nil, plate)
+    b:SetSize(26, 26)
+    b:SetPoint("BOTTOM", plate, "TOP", 0, 22)
+    local disc = b:CreateTexture(nil, "ARTWORK")
+    disc:SetAllPoints()
+    disc:SetTexture(DOT)
+    disc:SetVertexColor(GOLD[1], GOLD[2], GOLD[3])
+    b.num = b:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    b.num:SetPoint("CENTER")
+    b.num:SetTextColor(0.08, 0.06, 0.02)
+    R.badges[plate] = b
+    return b
+end
+
+function R.MarkPlates()
+    for _, b in pairs(R.badges) do b:Hide() end
+    local st = State()
+    local here = flat[st.at]
+    if not (here and f and f:IsShown()) then return end
+    local want = {}
+    for _, id in ipairs(here.ids) do want[id] = true end
+    if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
+    local ok, plates = pcall(C_NamePlate.GetNamePlates)
+    if not ok or type(plates) ~= "table" then return end
+    for _, plate in ipairs(plates) do
+        local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+        local guid = unit and Known(UnitGUID(unit))
+        local id = guid and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)"))
+        if id and want[id] and not (ns.WasPickpocketed and ns.WasPickpocketed(guid)) then
+            local b = R.badges[plate] or Badge(plate)
+            b.num:SetText(tostring(here.index))
+            b:Show()
+        end
+    end
+end
+
+ns.On("NAME_PLATE_UNIT_ADDED", function() if f and f:IsShown() then pcall(R.MarkPlates) end end)
 
 ns.On("PLAYER_TARGET_CHANGED", function()
     if f and f:IsShown() then NoteInstance(Known(UnitGUID("target"))) R.Refresh() end
