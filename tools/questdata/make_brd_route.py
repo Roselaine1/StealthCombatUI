@@ -76,18 +76,54 @@ def clusters(mobs, radius=12):
         out.append(group)
     return out
 
-route = []
-here = ENTRANCE
-for n, (title, tip, mobs) in enumerate(STEPS, 1):
+def build(steps):
+  route = []
+  here = ENTRANCE
+  for n, (title, tip, mobs) in enumerate(steps, 1):
     stops = clusters(mobs)
     centre = lambda g: (sum(s["x"] for s in g) / len(g), sum(s["y"] for s in g) / len(g), sum(s["z"] for s in g) / len(g))
     ordered = []
+    start = here
     while stops:
         g = min(stops, key=lambda g: d2(centre(g)[:2], here))
         stops.remove(g)
         ordered.append(g)
         here = centre(g)[:2]
+    # then shorten it (2-opt): the walk from where you came in, through every stop, to where the
+    # next step begins, so a step doesn't wander off and come back across itself
+    nxt = steps[n][2] if n < len(steps) else None
+    end = (sum(s["x"] for s in nxt) / len(nxt), sum(s["y"] for s in nxt) / len(nxt)) if nxt else None
+    pts = [centre(g)[:2] for g in ordered]
+    def cost(order):
+        path = [start] + [pts[i] for i in order] + ([end] if end else [])
+        return sum(d2(path[i], path[i + 1]) for i in range(len(path) - 1))
+    order = list(range(len(pts)))
+    better = True
+    while better:
+        better = False
+        for i in range(len(order) - 1):
+            for j in range(i + 1, len(order)):
+                cand = order[:i] + order[i:j + 1][::-1] + order[j + 1:]
+                if cost(cand) < cost(order) - 0.01:
+                    order, better = cand, True
+    ordered = [ordered[i] for i in order]
+    if ordered: here = centre(ordered[-1])[:2]
     route.append((title, tip, [(centre(g), g) for g in ordered]))
+  return route
+
+# The 12-minute loop for repeat runs (5 entries an hour fit exactly): the full lap's Highway,
+# Ring, Loregrain, then the hallway skip straight to the Manufactory and the Bar, Plugger, the
+# window, the Highway and the Ring again. It leaves out the upper path past the Bar and the lower path.
+H, RING, LORE, BAR, LOWER, MANU, GUZ, H2, RING2 = STEPS
+LOOP = [
+    H, RING,
+    ("Loregrain's room", "Kill Pyromancer Loregrain if you can (Sap both Emissaries, Garrote, Kick every cast, click his totem; Vanish to the side after). Not geared for him? Pick the group and leave him.", LORE[2]),
+    ("Manufactory", "Take the hallway skip to the golem rooms: pick the Weapon Technicians and Doomforge Craftsmen on the way to the Bar.", MANU[2]),
+    GUZ,
+    ("Dark Iron Highway, again", "Pick the Highway again on your way round.", H[2]),
+    ("Ring of Law, again", "One more circle of the middle floor, then leave at about 12 minutes and reset. Leaving earlier wastes one of your 5 entries an hour.", RING[2]),
+]
+ROUTES = [("loop", "12-minute loop", LOOP), ("full", "Full lap", STEPS)]
 
 def lua_str(v): return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
 def plural(name, n):
@@ -98,19 +134,21 @@ def plural(name, n):
 out = os.path.join(os.path.dirname(__file__), "..", "..", "StealthCombatUI", "BRDRouteData.lua")
 with open(out, "w", encoding="utf-8") as f:
     f.write("-- Made by tools/questdata/make_brd_route.py from the cMaNGOS classic-db (GPLv3). Don't edit by hand.\n")
-    f.write("-- Steps of the Blackrock Depths pickpocket route; each stop: x, y, z (world), the mobs' NPC IDs\n")
+    f.write("-- The Blackrock Depths pickpocket routes: steps, and each stop's x, y, z (world), the mobs' NPC IDs\n")
     f.write("-- (one per mob), and what to say.\nlocal _, ns = ...\n")
-    f.write("ns.BRD_ROUTE = { map = 230, entrance = { %.1f, %.1f }, steps = {\n" % ENTRANCE)
-    total = 0
-    for title, tip, stops in route:
-        f.write("    { title = %s, tip = %s, stops = {\n" % (lua_str(title), lua_str(tip)))
-        for (x, y, z), g in stops:
-            names = Counter(s["name"] for s in g)
-            say = ", ".join(("%d %s" % (c, plural(nm, c))) if c > 1 else nm for nm, c in names.most_common())
-            f.write("        { %.1f, %.1f, %.1f, { %s }, %s },\n" % (x, y, z, ", ".join(str(s["id"]) for s in g), lua_str(say)))
-            total += len(g)
-        f.write("    } },\n")
-    f.write("} }\n")
-for title, tip, stops in route:
-    print("%-28s %2d stops, %3d mobs" % (title, len(stops), sum(len(g) for _, g in stops)))
-print("total picks:", total if 'total' in dir() else "")
+    f.write("ns.BRD_ROUTES = { map = 230, entrance = { %.1f, %.1f }, order = { %s },\n" % (ENTRANCE + (", ".join(lua_str(k) for k, _, _ in ROUTES),)))
+    for key, name, steps in ROUTES:
+        route = build(steps)
+        f.write("  %s = { name = %s, steps = {\n" % (key, lua_str(name)))
+        total = 0
+        for title, tip, stops in route:
+            f.write("    { title = %s, tip = %s, stops = {\n" % (lua_str(title), lua_str(tip)))
+            for (x, y, z), g in stops:
+                names = Counter(s["name"] for s in g)
+                say = ", ".join(("%d %s" % (c, plural(nm, c))) if c > 1 else nm for nm, c in names.most_common())
+                f.write("        { %.1f, %.1f, %.1f, { %s }, %s },\n" % (x, y, z, ", ".join(str(s["id"]) for s in g), lua_str(say)))
+                total += len(g)
+            f.write("    } },\n")
+        f.write("  } },\n")
+        print("%-16s %d steps, %d stops, %d picks" % (name, len(route), sum(len(st) for _, _, st in route), total))
+    f.write("}\n")

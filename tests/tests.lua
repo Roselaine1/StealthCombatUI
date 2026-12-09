@@ -2759,7 +2759,7 @@ end
 -- BRD pickpocket route: the steps in a small window with a map of the path, moving on as you pick
 do
   local R = ns.BRDRoute
-  ok(R and ns.BRD_ROUTE, "brd route: loaded, with its route")
+  ok(R and ns.BRD_ROUTES and ns.BRD_ROUTES.loop and ns.BRD_ROUTES.full, "brd route: loaded, with the 12-minute loop and the full lap")
   local realInst, realGUID = GetInstanceInfo, UnitGUID
   local inBRD, targetNpc = false, 8892
   GetInstanceInfo = function() if inBRD then return "Blackrock Depths", "party", 1, "Normal", 5, 0, false, 230 end return "Eastern Kingdoms", "none", 0, "", 0, 0, false, 0 end
@@ -2770,10 +2770,12 @@ do
   fire("PLAYER_ENTERING_WORLD"); runTimers()
   local f = R.frame
   ok(f and f:IsShown(), "brd route: in BRD, the route window")
-  local first = ns.BRD_ROUTE.steps[1].stops[1]
+  ok(R.Route() == "loop" and f.route.text:find("12-minute loop", 1, true), "brd route: repeat runs: the 12-minute loop by default")
+  local ROUTE = ns.BRD_ROUTES.loop
+  local first = ROUTE.steps[1].stops[1]
   ok(f.step.text:find("Dark Iron Highway", 1, true) and f.next.text:find(first[5], 1, true), "brd route: step 1, the Highway, and the first group to pick")
   local dots = 0 for _ in pairs(R.dots) do dots = dots + 1 end
-  local stops = 0 for _, st in ipairs(ns.BRD_ROUTE.steps) do stops = stops + #st.stops end
+  local stops = 0 for _, st in ipairs(ROUTE.steps) do stops = stops + #st.stops end
   ok(dots == stops, "brd route: the map has every stop on it")
   ok(R.dots[1].current, "brd route: the first stop is marked on the map")
   -- pick that group: on to the next stop
@@ -2782,7 +2784,7 @@ do
     fire("UNIT_SPELLCAST_SUCCEEDED", "player", "pp", 921)
   end
   ok(R.At() == 2, "brd route: the group picked, on to the next stop")
-  ok(f.next.text:find(ns.BRD_ROUTE.steps[1].stops[2][5], 1, true), "brd route: and it says who's next")
+  ok(f.next.text:find(ROUTE.steps[1].stops[2][5], 1, true), "brd route: and it says who's next")
   ok(R.dots[1].done and R.dots[2].current, "brd route: the map marks the first done, the next current")
   -- coin from pockets, counted for the run
   for _, fn in ipairs(ns.lootListeners or {}) do fn("pick", 12345) end
@@ -2792,9 +2794,23 @@ do
   ok(R.At() == 3, "brd route: skip a stop")
   scripts[f.back].OnClick(f.back)
   ok(R.At() == 2, "brd route: back one")
+  -- the run's clock: leave at 12 minutes, not before
+  ok(f.clock.text:find("12:00", 1, true), "brd route: the clock says when to leave")
+  clock = clock + 12 * 60 + 5; R.Refresh()
+  ok(f.clock.text:find("leave", 1, true) or f.clock.text:find("Leave", 1, true), "brd route: past 12 minutes: time to leave")
   -- restart
   scripts[f.restart].OnClick(f.restart)
   ok(R.At() == 1, "brd route: start the run again")
+  ok(f.clock.text:find("0:0", 1, true), "brd route: restarting restarts the clock")
+  -- switch to the full lap and back
+  scripts[f.switch].OnClick(f.switch)
+  ok(R.Route() == "full" and f.route.text:find("Full lap", 1, true), "brd route: switch to the full lap")
+  local dots2 = 0 for _ in pairs(R.dots) do dots2 = dots2 + 1 end
+  local stops2 = 0 for _, st in ipairs(ns.BRD_ROUTES.full.steps) do stops2 = stops2 + #st.stops end
+  local shown = 0 for _, d in pairs(R.dots) do if d:IsShown() then shown = shown + 1 end end
+  ok(shown == stops2, "brd route: the map redraws for the full lap")
+  scripts[f.switch].OnClick(f.switch)
+  ok(R.Route() == "loop", "brd route: and back to the loop")
   -- out and back in after a while: a fresh run
   R.Jump(5)
   inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
