@@ -1,0 +1,5 @@
+<Bindings>
+	<!-- StealthCombatUI: keys for the BRD route's Pick bar (BRDRoute.lua). It's only there in Blackrock Depths; elsewhere these keys do nothing. -->
+	<Binding name="CLICK SCUI_BRDPick:LeftButton" header="SCUI_BRD"/>
+	<Binding name="CLICK SCUI_BRDPickSap:LeftButton"/>
+</Bindings>

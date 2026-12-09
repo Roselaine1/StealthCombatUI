@@ -20,6 +20,12 @@
 -- (20 minutes) starts over by itself.
 
 local _, ns = ...
+
+-- The Pick bar's keys in the game's Key Bindings (Bindings.xml), named even while the module is off.
+BINDING_HEADER_SCUI_BRD = "StealthCombatUI: BRD route"
+_G["BINDING_NAME_CLICK SCUI_BRDPick:LeftButton"] = "Pick (BRD)"
+_G["BINDING_NAME_CLICK SCUI_BRDPickSap:LeftButton"] = "Pick + Sap (BRD)"
+
 ns.Define("BRDRoute", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local R = {}
@@ -122,12 +128,15 @@ local function Coin(copper)
     return ("%ds %dc"):format(s, copper % 100)
 end
 
--- === THE MACROS ===============================================================
--- Two macros to drag onto your bars. Pick: mash it through safe mobs. Pick + Sap: picks, then
--- saps the same mob in the same press, so if the pick is resisted (the mob would turn on you) it's
--- already asleep. Both work on the mob under your mouse (or your target, or the nearest enemy),
--- and put you back in Stealth if it dropped. Pick Pocket has no cooldown, so both fire at once.
--- (It still fails while you're moving: stop, then press.)
+-- === THE PICK BAR =============================================================
+-- Two buttons that are there only in Blackrock Depths, holding the macros (so nothing lands in your
+-- macro list or stays on your bars). Pick: mash it through safe mobs. Pick + Sap: picks, then saps
+-- the same mob in the same press, so if the pick is resisted (the mob would turn on you) it's
+-- already asleep. Both work on the mob under your mouse (or your target, or the nearest enemy), and
+-- put you back in Stealth if it dropped. Pick Pocket has no cooldown, so both fire at once. (It
+-- still fails while you're moving: stop, then press.) Give them keys in the game's Key Bindings,
+-- under StealthCombatUI (Bindings.xml); outside BRD the keys do nothing. The game won't let these
+-- buttons change in a fight, so leaving BRD mid-fight hides them when it ends.
 
 local MACROS = {
     pick = { name = "SCUI Pick", icon = "INV_Misc_Bag_11", body = table.concat({
@@ -148,46 +157,91 @@ local MACROS = {
 }
 R.MACROS = MACROS
 
-local function MakeMacro(key)
-    local m = MACROS[key]
-    if InCombatLockdown and InCombatLockdown() then
-        ns.Print("BRD route: the game doesn't allow making macros in a fight. Click it again after.")
-        return
-    end
-    local ok, idx = pcall(GetMacroIndexByName, m.name)
-    idx = ok and idx or 0
-    if idx and idx > 0 then
-        pcall(EditMacro, idx, m.name, m.icon, m.body)
-    else
-        ok, idx = pcall(CreateMacro, m.name, m.icon, m.body, true)
-        if not ok or not idx then
-            ns.Print("BRD route: couldn't make the macro (your character's macro slots may be full).")
-            return
-        end
-    end
-    PickupMacro(idx)
-end
+local bar, pendingBar
 
-local function MacroButton(key, x)
+local function BarButton(key, name, x)
     local m = MACROS[key]
-    local b = CreateFrame("Button", nil, f)
-    b:SetSize(30, 30)
-    b:SetPoint("BOTTOMLEFT", x, 92)
-    local t = b:CreateTexture(nil, "ARTWORK")
-    t:SetAllPoints()
-    t:SetTexture("Interface\\Icons\\" .. m.icon)
-    b:RegisterForDrag("LeftButton")
-    b:SetScript("OnClick", function() MakeMacro(key) end)
-    b:SetScript("OnDragStart", function() MakeMacro(key) end)
+    local b = CreateFrame("Button", name, bar, "SecureActionButtonTemplate")
+    b:SetSize(40, 40)
+    b:SetPoint("LEFT", bar, "LEFT", x, 0)
+    b:RegisterForClicks("AnyUp")
+    b:SetAttribute("macrotext", m.body)
+    local icon = b:CreateTexture(nil, "ARTWORK")
+    icon:SetAllPoints()
+    icon:SetTexture("Interface\\Icons\\" .. m.icon)
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b.key = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmallGray")
+    b.key:SetPoint("TOPRIGHT", -2, -2)
     b:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(m.name)
+        GameTooltip:SetText(m.name:gsub("^SCUI ", ""))
         GameTooltip:AddLine(m.tip, 1, 1, 1, true)
-        GameTooltip:AddLine("Click or drag it onto an action bar.", 0.6, 0.8, 1, true)
+        GameTooltip:AddLine("Keys: the game's Key Bindings, under StealthCombatUI. Drag the bar by its edge.", 0.6, 0.8, 1, true)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return b
+end
+
+local function BuildBar()
+    bar = CreateFrame("Frame", "SCUI_BRDPickBar", UIParent)
+    bar:SetSize(100, 52)
+    bar:SetClampedToScreen(true)
+    bar:SetMovable(true)
+    bar:EnableMouse(true)
+    bar:RegisterForDrag("LeftButton")
+    bar:SetScript("OnDragStart", bar.StartMoving)
+    bar:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, _, x, y = self:GetPoint()
+        DB().barPoint = { point, x, y }
+    end)
+    local p = DB().barPoint
+    if p then bar:SetPoint(p[1], UIParent, p[1], p[2], p[3]) else bar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 230) end
+    local bg = bar:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.03, 0.04, 0.07, 0.85)
+    R.pickBtn = BarButton("pick", "SCUI_BRDPick", 6)
+    R.sapBtn = BarButton("sap", "SCUI_BRDPickSap", 54)
+    bar:Hide()
+    R.bar = bar
+end
+
+local function KeyText(name)
+    if not GetBindingKey then return "" end
+    local ok, k = pcall(GetBindingKey, "CLICK " .. name .. ":LeftButton")
+    return ok and k and GetBindingText and select(2, pcall(GetBindingText, k, true)) or (ok and k) or ""
+end
+
+-- Show the bar (and make its keys work) only in BRD, and never change it mid-fight.
+local function SetBar(on)
+    if InCombatLockdown and InCombatLockdown() then pendingBar = on return end
+    pendingBar = nil
+    if not bar then
+        if not on then return end
+        BuildBar()
+    end
+    for _, b in ipairs({ R.pickBtn, R.sapBtn }) do
+        b:SetAttribute("type", on and "macro" or nil)
+        b.key:SetText(KeyText(b == R.pickBtn and "SCUI_BRDPick" or "SCUI_BRDPickSap"))
+    end
+    bar:SetShown(on)
+end
+R.SetBar = SetBar
+
+ns.On("PLAYER_REGEN_ENABLED", function() if pendingBar ~= nil then SetBar(pendingBar) end end)
+ns.On("UPDATE_BINDINGS", function() if bar and not (InCombatLockdown and InCombatLockdown()) then SetBar(bar:IsShown()) end end)
+
+-- The route window used to make "SCUI Pick" and "SCUI Pick+Sap" macros; the bar replaces them, so
+-- they're cleared away once.
+function R.ClearOldMacros()
+    if ns.charDB.brdOldMacrosGone or (InCombatLockdown and InCombatLockdown()) then return end
+    if not (GetMacroIndexByName and DeleteMacro) then return end
+    for _, name in ipairs({ "SCUI Pick+Sap", "SCUI Pick" }) do
+        local ok, idx = pcall(GetMacroIndexByName, name)
+        if ok and idx and idx > 0 then pcall(DeleteMacro, idx) end
+    end
+    ns.charDB.brdOldMacrosGone = true
 end
 
 -- === THE WINDOW ===============================================================
@@ -337,10 +391,9 @@ local function Build()
     f.clock = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     f.clock:SetPoint("BOTTOMLEFT", 12, 56)
     local ml = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    ml:SetPoint("BOTTOMLEFT", 12, 102)
-    ml:SetText("Macros, drag to a bar:")
-    f.macroPick = MacroButton("pick", 150)
-    f.macroSap = MacroButton("sap", 186)
+    ml:SetPoint("BOTTOMLEFT", 12, 96)
+    ml:SetTextColor(0.65, 0.7, 0.8)
+    ml:SetText("Pick bar: in BRD only. Keys: Key Bindings, StealthCombatUI.")
     f.tally = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.tally:SetPoint("BOTTOMLEFT", 12, 38)
     f.back = Button("Back", function() R.Jump(State().at - 1) end)
@@ -838,12 +891,15 @@ local function Show()
         local now = GetTime()
         if not st.seen or now - st.seen > STALE or now < st.seen then R.Restart() end
         State().seen = now
+        SetBar(true)
+        R.ClearOldMacros()
         f:Show()
         R.DrawMap()
         R.Refresh()
         Report()
     else
         if not InBRD() then ns.charDB.brdInside = nil end
+        SetBar(false)
         if f then
             if f:IsShown() then State().seen = GetTime() end
             f:Hide()

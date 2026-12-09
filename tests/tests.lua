@@ -3041,34 +3041,37 @@ do
   R.Heading()
   ok(not R.arrow:IsShown(), "brd route: no facing from the game: no arrow")
   GetPlayerFacing, C_Map, CreateVector2D = realFacing, realMap, realVec
-  -- the macros: icons in the window to drag onto your bars
-  local macros, picked, realCombat = {}, nil, InCombatLockdown
-  local made = 0
-  GetMacroIndexByName = function(name) for i, m in pairs(macros) do if m.name == name then return i end end return 0 end
-  CreateMacro = function(name, icon, body, perChar) made = made + 1 macros[made] = { name = name, icon = icon, body = body, perChar = perChar } return made end
-  EditMacro = function(i, name, icon, body) macros[i].body = body return i end
-  PickupMacro = function(i) picked = i end
-  InCombatLockdown = function() return false end
-  ok(f.macroPick and f.macroSap, "brd route: two macro icons in the window")
-  scripts[f.macroSap].OnClick(f.macroSap)
-  local m = macros[picked]
-  ok(m and m.perChar, "brd route: clicking makes the macro (this character's) and puts it on your cursor to drop on a bar")
-  local body = m.body
-  local pp, sap = body:find("Pick Pocket", 1, true), body:find("/cast [@mouseover,harm,nodead][] Sap", 1, true)
-  ok(pp and sap and pp < sap, "brd route: Pick + Sap picks first, then saps the same mob before a resisted pick can turn it on you")
-  ok(body:find("[nostealth,nocombat] Stealth", 1, true) and body:find("@mouseover", 1, true), "brd route: mouseover, and back into Stealth if it dropped")
-  ok(#body <= 255, "brd route: fits a macro (255 characters)")
-  scripts[f.macroPick].OnClick(f.macroPick)
-  local p2 = macros[picked]
-  ok(p2.body:find("Pick Pocket", 1, true) and not p2.body:find("Sap", 1, true), "brd route: the plain Pick macro: no Sap, for mashing through safe mobs")
-  scripts[f.macroSap].OnClick(f.macroSap)
-  ok(made == 2, "brd route: clicking again updates the macro, no duplicates")
+  -- the Pick bar: two buttons that are there only in BRD (the macros live in them, not in your macro list)
+  local bar, pick, sap = R.bar, R.pickBtn, R.sapBtn
+  ok(bar and bar:IsShown(), "brd route: in BRD, the Pick bar")
+  local pt, st = pick.attrs.macrotext or "", sap.attrs.macrotext or ""
+  ok(pick.attrs.type == "macro" and pt:find("Pick Pocket", 1, true) and not pt:find("Sap", 1, true), "brd route: Pick: picks, no Sap")
+  local pp, sp = st:find("Pick Pocket", 1, true), st:find("] Sap", 1, true)
+  ok(sap.attrs.type == "macro" and pp and sp and pp < sp, "brd route: Pick + Sap: picks first, then saps the same mob")
+  ok(st:find("@mouseover", 1, true) and st:find("[nostealth,nocombat] Stealth", 1, true), "brd route: mouseover, and back into Stealth if it dropped")
+  ok(_G["BINDING_NAME_CLICK SCUI_BRDPick:LeftButton"] and _G["BINDING_NAME_CLICK SCUI_BRDPickSap:LeftButton"], "brd route: both can have keys (Key Bindings)")
+  -- the macros the window used to make are cleared away (the bar replaces them)
+  local deleted = {}
+  GetMacroIndexByName = function(name) if name == "SCUI Pick" then return 3 elseif name == "SCUI Pick+Sap" then return 4 end return 0 end
+  DeleteMacro = function(i) deleted[#deleted + 1] = i end
+  ns.charDB.brdOldMacrosGone = nil
+  R.ClearOldMacros()
+  ok(#deleted == 2, "brd route: the old SCUI macros are removed")
+  -- out of BRD: gone, and its keys do nothing
+  inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ok(not bar:IsShown() and pick.attrs.type == nil and sap.attrs.type == nil, "brd route: out of BRD, the bar's gone and its keys do nothing")
+  -- leaving in a fight: the game won't let it change then, so it waits for the fight to end
+  inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ok(bar:IsShown() and pick.attrs.type == "macro", "brd route: back in BRD, back again")
+  local realCombat = InCombatLockdown
   InCombatLockdown = function() return true end
-  local before = picked
-  picked = nil
-  scripts[f.macroSap].OnClick(f.macroSap)
-  ok(picked == nil, "brd route: in combat the game won't allow macros to be made: it waits")
+  inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ok(bar:IsShown(), "brd route: left mid-fight: it waits")
+  InCombatLockdown = function() return false end
+  fire("PLAYER_REGEN_ENABLED")
+  ok(not bar:IsShown(), "brd route: the fight's over: it goes")
   InCombatLockdown = realCombat
+  inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
   inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
   GetInstanceInfo, UnitGUID = realInst, realGUID
 end
