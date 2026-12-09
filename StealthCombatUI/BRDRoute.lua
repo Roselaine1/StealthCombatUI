@@ -259,14 +259,33 @@ local function Floor()
     return ok and Known(id) or nil
 end
 
--- Lay the client's own map of the floor you're on under the route, if it has one that the route
--- fits on. Returns whether it did.
+-- BRD's own maps in the game's files (Detention Block and Shadowforge City): Forever doesn't show
+-- dungeon maps, but its files may still have them.
+local BRD_MAPS = { 243, 242 }
+local mapSource
+function R.MapSource() return mapSource end
+
+-- Lay a map from the client's own files under the route: the floor the game says you're on if
+-- it has art the route fits on, else BRD's own maps. Returns whether it did.
+local TryMap
 local function DrawArt()
     for _, t in ipairs(R.art) do t:Hide() end
+    proj, mapSource = nil, nil
+    floorDrawn = Floor()
+    if not (C_Map and C_Map.GetMapArtLayers and C_Map.GetMapArtLayerTextures and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return false end
+    local tried = {}
+    for _, id in ipairs({ floorDrawn, BRD_MAPS[1], BRD_MAPS[2] }) do
+        if id and not tried[id] then
+            tried[id] = true
+            if TryMap(id) then mapSource = id return true end
+        end
+    end
+    return false
+end
+
+TryMap = function(id)
+    local M = C_Map
     proj = nil
-    local M, id = C_Map, Floor()
-    floorDrawn = id
-    if not (id and M.GetMapArtLayers and M.GetMapArtLayerTextures and M.GetWorldPosFromMapPos and CreateVector2D) then return false end
     local ok1, _, tl = pcall(M.GetWorldPosFromMapPos, id, CreateVector2D(0, 0))
     local ok2, _, br = pcall(M.GetWorldPosFromMapPos, id, CreateVector2D(1, 1))
     if not (ok1 and ok2 and type(tl) == "table" and type(br) == "table") then return false end
@@ -378,7 +397,7 @@ local function Report()
     local x = Where()
     ns.Print(("BRD route: you're in Blackrock Depths (entry %d of %d this hour). The game shows your facing: %s. Your position: %s. Its own map of BRD: %s.")
         :format(#Entries(), ENTRIES, Facing() and "yes, the arrow on the map is you" or "no",
-        x and "yes" or "no, the map follows your picks", proj and "yes, the route is drawn on it" or "no, a plain map instead"))
+        x and "yes" or "no, the map follows your picks", mapSource and ("yes (map %d in the game's files), the route is drawn on it"):format(mapSource) or "not in this game's files, a plain map instead"))
 end
 
 -- Draw the chosen route on the map: a dot per stop, a line between each, the step numbers.

@@ -2858,6 +2858,20 @@ do
   R.DrawMap()
   local tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
   ok(tiles == 12, "brd route: the game's BRD map is drawn under the route")
+  -- the game doesn't show BRD's map (it says you're in Searing Gorge), but its files still have it
+  C_Map.GetBestMapForUnit = function() return 32 end
+  C_Map.GetWorldPosFromMapPos = function(id, v)
+    if id == 32 then return 0, { x = -6000 - v.y * 3000, y = -1000 - v.x * 3000 } end
+    return 0, { x = 1000 - v.y * 900, y = 400 - v.x * 900 }
+  end
+  C_Map.GetMapArtLayerTextures = function(id) if id ~= 243 then return {} end local t = {} for i = 1, 12 do t[i] = 2000 + i end return t end
+  R.DrawMap()
+  tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
+  ok(tiles == 12 and R.MapSource() == 243, "brd route: BRD's map from the game's files, though the game doesn't show it")
+  C_Map.GetMapArtLayerTextures = function() return {} end
+  R.DrawMap()
+  tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
+  ok(tiles == 0 and not R.MapSource(), "brd route: not in the files either: the plain map")
   -- your heading against the route: where you face vs the way to the next group
   local realFacing = GetPlayerFacing
   R.Jump(2)
