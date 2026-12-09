@@ -29,7 +29,7 @@ local PICK_POCKET = 921
 local BRD = 230
 local STALE = 20 * 60
 local LOOP_TIME = 12 * 60
-local W, H, MAP_W, MAP_H = 324, 420, 300, 200
+local W, H, MAP_W, MAP_H = 324, 456, 300, 200
 local ENTRIES, HOUR = 5, 3600
 local ARROW = "Interface\\Minimap\\MinimapArrow"
 local DOT = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask" -- a soft round white mark
@@ -108,6 +108,74 @@ local function Coin(copper)
     local g, s = math.floor(copper / 10000), math.floor(copper / 100) % 100
     if g > 0 then return ("%dg %ds"):format(g, s) end
     return ("%ds %dc"):format(s, copper % 100)
+end
+
+-- === THE MACROS ===============================================================
+-- Two macros to drag onto your bars. Pick: mash it through safe mobs. Pick + Sap: picks, then
+-- saps the same mob in the same press, so if the pick is resisted (the mob would turn on you) it's
+-- already asleep. Both work on the mob under your mouse (or your target, or the nearest enemy),
+-- and put you back in Stealth if it dropped. Pick Pocket has no cooldown, so both fire at once.
+-- (It still fails while you're moving: stop, then press.)
+
+local MACROS = {
+    pick = { name = "SCUI Pick", icon = "INV_Misc_Bag_11", body = table.concat({
+        "#showtooltip Pick Pocket",
+        "/cleartarget [dead][help]",
+        "/targetenemy [noexists]",
+        "/cast [@mouseover,harm,nodead][] Pick Pocket",
+        "/cast [nostealth,nocombat] Stealth",
+    }, "\n"), tip = "Pick: picks the pocket of the mob under your mouse (or your target). Mash it through mobs that can't see you." },
+    sap = { name = "SCUI Pick+Sap", icon = "Ability_Sap", body = table.concat({
+        "#showtooltip Sap",
+        "/cleartarget [dead][help]",
+        "/targetenemy [noexists]",
+        "/cast [@mouseover,harm,nodead][] Pick Pocket",
+        "/cast [@mouseover,harm,nodead][] Sap",
+        "/cast [nostealth,nocombat] Stealth",
+    }, "\n"), tip = "Pick + Sap: picks, then saps the same mob in one press, so a resisted pick can't turn it on you. For the one facing you, a patrol, or a pack you'll walk through." },
+}
+R.MACROS = MACROS
+
+local function MakeMacro(key)
+    local m = MACROS[key]
+    if InCombatLockdown and InCombatLockdown() then
+        ns.Print("BRD route: the game doesn't allow making macros in a fight. Click it again after.")
+        return
+    end
+    local ok, idx = pcall(GetMacroIndexByName, m.name)
+    idx = ok and idx or 0
+    if idx and idx > 0 then
+        pcall(EditMacro, idx, m.name, m.icon, m.body)
+    else
+        ok, idx = pcall(CreateMacro, m.name, m.icon, m.body, true)
+        if not ok or not idx then
+            ns.Print("BRD route: couldn't make the macro (your character's macro slots may be full).")
+            return
+        end
+    end
+    PickupMacro(idx)
+end
+
+local function MacroButton(key, x)
+    local m = MACROS[key]
+    local b = CreateFrame("Button", nil, f)
+    b:SetSize(30, 30)
+    b:SetPoint("BOTTOMLEFT", x, 92)
+    local t = b:CreateTexture(nil, "ARTWORK")
+    t:SetAllPoints()
+    t:SetTexture("Interface\\Icons\\" .. m.icon)
+    b:RegisterForDrag("LeftButton")
+    b:SetScript("OnClick", function() MakeMacro(key) end)
+    b:SetScript("OnDragStart", function() MakeMacro(key) end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(m.name)
+        GameTooltip:AddLine(m.tip, 1, 1, 1, true)
+        GameTooltip:AddLine("Click or drag it onto an action bar.", 0.6, 0.8, 1, true)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return b
 end
 
 -- === THE WINDOW ===============================================================
@@ -221,6 +289,11 @@ local function Build()
     f.entries:SetPoint("BOTTOMLEFT", 12, 74)
     f.clock = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     f.clock:SetPoint("BOTTOMLEFT", 12, 56)
+    local ml = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    ml:SetPoint("BOTTOMLEFT", 12, 102)
+    ml:SetText("Macros, drag to a bar:")
+    f.macroPick = MacroButton("pick", 150)
+    f.macroSap = MacroButton("sap", 186)
     f.tally = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.tally:SetPoint("BOTTOMLEFT", 12, 38)
     f.back = Button("Back", function() R.Jump(State().at - 1) end)
