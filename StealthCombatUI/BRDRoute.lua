@@ -23,6 +23,8 @@ local _, ns = ...
 ns.Define("BRDRoute", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local R = {}
+-- WoW's Lua 5.1 has math.atan2 (its math.atan takes one argument); newer Lua's math.atan takes two.
+local Atan2 = math.atan2 or math.atan
 ns.BRDRoute = R
 
 local PICK_POCKET = 921
@@ -471,7 +473,7 @@ function R.Heading()
     R.arrow:SetPoint("CENTER", f.map, "TOPLEFT", mx, my)
     R.arrow:SetRotation(facing)
     R.arrow:Show()
-    local bearing = math.atan(target.y - y, target.x - x)
+    local bearing = Atan2(target.y - y, target.x - x)
     local diff = (facing - bearing + math.pi) % (2 * math.pi) - math.pi
     if math.abs(diff) <= math.pi / 4 then
         f.heading:SetText("|cff88ff88On course|r for the next group.")

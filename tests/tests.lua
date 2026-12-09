@@ -2756,6 +2756,53 @@ do
   UnitIsDead, UnitExists, UnitName, PlaySoundFile, UnitPower, UnitGUID, UnitIsPlayer = realDead, realExists, realName, realPlay, realPower, realGUID, realIsPlayer
   CreateFrame = realCreate
 end
+-- Minimap button gatherer: one button on the minimap that holds every addon's minimap button
+do
+  local G = ns.MinimapGather
+  ok(G, "minimap gatherer: loaded")
+  local function Fake(name, kind)
+    local b = CreateFrame(kind or "Button", name, Minimap)
+    b.GetName = function() return name end
+    b.GetObjectType = function() return kind or "Button" end
+    b.SetParent = function(self, p) self.parent = p end
+    b.GetParent = function(self) return self.parent end
+    b.IsProtected = function() return false end
+    b.GetWidth = function() return 31 end
+    b:Show()
+    return b
+  end
+  local foo, bar = Fake("LibDBIcon10_Questie"), Fake("LibDBIcon10_Details")
+  local custom = Fake("AtlasButton")
+  local tracking, mail = Fake("MiniMapTracking"), Fake("MiniMapMailFrame")
+  local ours = StealthCombatUI_MinimapBtn
+  local kids = { foo, bar, custom, tracking, mail }
+  local realKids = Minimap.GetChildren
+  Minimap.GetChildren = function() return unpack(kids) end
+  fire("PLAYER_ENTERING_WORLD"); runTimers()
+  local panel = G.panel
+  ok(G.button and panel, "minimap gatherer: its button and panel")
+  ok(foo.parent == panel and bar.parent == panel and custom.parent == panel, "minimap gatherer: addon buttons gathered into its panel")
+  ok(tracking.parent == Minimap and mail.parent == Minimap, "minimap gatherer: the game's own minimap buttons left alone")
+  ok(not ours or ours.parent ~= panel, "minimap gatherer: StealthCombatUI's own button stays on the minimap")
+  ok(not panel:IsShown(), "minimap gatherer: closed to start")
+  scripts[G.button].OnClick(G.button, "LeftButton")
+  ok(panel:IsShown(), "minimap gatherer: click: they show")
+  -- their addon tries to put it back on the minimap edge: it stays in the panel
+  local at = #foo.anchors
+  foo:SetPoint("CENTER", Minimap, "CENTER", 80, 0)
+  ok(#foo.anchors == at, "minimap gatherer: a gathered button stays put when its addon moves it")
+  -- a button an addon makes later
+  local late = Fake("LibDBIcon10_ArtisanLedger")
+  table.insert(kids, late)
+  clock = clock + 10; runTimers()
+  G.Scan()
+  ok(late.parent == panel, "minimap gatherer: a button made later is gathered too")
+  ok(G.Count() == 4, "minimap gatherer: counts them")
+  scripts[G.button].OnClick(G.button, "LeftButton")
+  ok(not panel:IsShown(), "minimap gatherer: click again: they go")
+  Minimap.GetChildren = realKids
+end
+
 -- BRD pickpocket route: the steps in a small window with a map of the path, moving on as you pick
 do
   local R = ns.BRDRoute

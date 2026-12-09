@@ -30,6 +30,7 @@ Narrator.lua
 Tumblers.lua
 BRDRouteData.lua
 BRDRoute.lua
+MinimapGather.lua
 KillCam.lua
 Wardrobe.lua
 Bags.lua
