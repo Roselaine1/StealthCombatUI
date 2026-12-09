@@ -1794,6 +1794,26 @@ fire("ADDON_ACTION_BLOCKED", "StealthCombatUI", "MainActionBar:SetAttribute()")
 local said = table.concat(printed, " ")
 local _, count = said:gsub("blocked MainActionBar", "")
 ok(count == 1 and not said:find("Foo"), "a blocked action is reported in chat, once")
+-- an UNKNOWN() block: the game can't name it, so it says where in StealthCombatUI the call came from
+local realStack = debugstack
+debugstack = function() return table.concat({
+  '[string "@Interface/AddOns/StealthCombatUI/Fader.lua"]:350: in function <Fader.lua:345>',
+  '[string "@Interface/AddOns/StealthCombatUI/Core.lua"]:200: in function <Core.lua:190>',
+  '[string "@Interface/AddOns/StealthCombatUI/MinimapGather.lua"]:123: in function \'Gather\'',
+  '[string "@Interface/AddOns/StealthCombatUI/MinimapGather.lua"]:140: in function \'Scan\'' }, "\n") end
+printed = {}
+fire("ADDON_ACTION_FORBIDDEN", "StealthCombatUI", "UNKNOWN()")
+said = table.concat(printed, " ")
+ok(said:find("MinimapGather.lua:123", 1, true), "an UNKNOWN() block says where it came from: " .. said)
+local log = ns.db.blockedLog
+ok(log and log["UNKNOWN()"] and log["UNKNOWN()"].where == "MinimapGather.lua:123", "and it's saved (so it survives faded chat and a reload)")
+debugstack = realStack
+local tipLines = {}
+local realAdd = GameTooltip.AddLine
+GameTooltip.AddLine = function(_, t) tipLines[#tipLines + 1] = t end
+scripts[StealthCombatUI_MinimapBtn].OnEnter(StealthCombatUI_MinimapBtn)
+GameTooltip.AddLine = realAdd
+ok(table.concat(tipLines, " "):find("MinimapGather.lua:123", 1, true), "the minimap button's tooltip shows the last block and where")
 printed = {}
 SlashCmdList.STEALTHUI("bars")
 ok(table.concat(printed, " "):find("bonus bar") and table.concat(printed, " "):find("MainActionBar"), "/stealthui bars shows the page and what was blocked")

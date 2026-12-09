@@ -348,9 +348,21 @@ for _, ev in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
             blockedOther[tostring(addon) .. ": " .. key] = true
             return
         end
+        -- Where in StealthCombatUI it came from: the game raises this while the blocked call is
+        -- still running, so the call chain leads to it (past this handler and the event dispatch).
+        -- An UNKNOWN() block can only be found this way.
+        local where
+        local ok, stack = pcall(debugstack, 2, 40, 0)
+        for file, line in tostring(ok and stack or ""):gmatch("AddOns[/\\]StealthCombatUI[/\\]([%w_]+%.lua)%D+(%d+)") do
+            if file ~= "Fader.lua" and file ~= "Core.lua" then where = file .. ":" .. line break end
+        end
+        ns.db.blockedLog = ns.db.blockedLog or {}
+        ns.db.blockedLog[key] = { where = where, t = time(), stack = ok and stack and tostring(stack):sub(1, 600) or nil }
+        ns.db.blockedLast = key
         if blockedSeen[key] then return end
         blockedSeen[key] = true
-        ns.Print(("|cffff5555The game blocked %s because of StealthCombatUI.|r Please tell Claude this line."):format(key))
+        ns.Print(("|cffff5555The game blocked %s because of StealthCombatUI%s.|r Please tell Claude this line."):format(key,
+            where and (" (from " .. where .. ")") or ""))
     end)
 end
 

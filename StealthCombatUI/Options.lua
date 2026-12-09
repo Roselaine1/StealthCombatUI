@@ -351,6 +351,12 @@ btn:SetScript("OnEnter", function(self)
     GameTooltip:AddLine("Ctrl-Click: Modules (switch parts on or off)", 0.7, 0.85, 1.0)
     GameTooltip:AddLine("Hold " .. (ns.db and ns.db.peekKey or "ALT") .. ": peek at the whole UI", 0.7, 0.85, 1.0)
     GameTooltip:AddLine("/stealthui for all commands", 0.6, 0.6, 0.6)
+    -- the last action the game blocked because of StealthCombatUI, and where it came from
+    local last = ns.db and ns.db.blockedLast
+    local info = last and ns.db.blockedLog and ns.db.blockedLog[last]
+    if info then
+        GameTooltip:AddLine(("Last blocked by the game: %s%s"):format(last, info.where and (" from " .. info.where) or ""), 1, 0.4, 0.4, true)
+    end
     GameTooltip:Show()
 end)
 btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
