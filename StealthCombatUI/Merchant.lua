@@ -14,7 +14,7 @@ local function JunkInBags()
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local link = info and C_Container.GetContainerItemLink(bag, slot)
-            local protected = link and ns.IsProtectedItem and ns.IsProtectedItem(link)
+            local protected = link and ns.IsProtectedItem and ns.IsProtectedItem(link, bag, slot)
             if info and info.quality == poor and not info.hasNoValue and not info.isLocked and not protected then
                 local sell = select(11, C_Item.GetItemInfo(info.itemID)) or 0
                 value = value + sell * (info.stackCount or 1)

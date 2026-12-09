@@ -962,23 +962,65 @@ function ns.WardrobeRemove(setKey, slot)
 end
 
 -- === SELL PROTECTION ==========================================================
--- Protected: every set piece, plus your own gear while a set has taken its place.
+-- Protected: every set piece, plus your own gear while a set has taken its place. Only as many
+-- copies as are needed: the most any one set uses (two of the same dagger, say), plus your own
+-- stored while a set is on. Copies you're wearing count first, then your bags in order; any copy
+-- beyond that is a spare and can be sold.
 
-function ns.IsProtectedItem(link)
-    local key = ItemKey(link)
-    if not (key and ns.charDB) then return false end
-    local data = Data()
+-- How many copies of an item your sets need kept, and why.
+local function Needed(key)
+    local data, most, why = Data(), 0, nil
     for _, set in ipairs(SETS) do
-        local def = data.sets[set.key]
+        local def, n = data.sets[set.key], 0
         for _, l in pairs(def and def.items or {}) do
-            if ItemKey(l) == key then return true, set.name end
+            if ItemKey(l) == key then n = n + 1 end
+        end
+        if n > most then most, why = n, set.name end
+    end
+    local stored = 0
+    for _, l in pairs(data.originals) do
+        if l and ItemKey(l) == key then stored = stored + 1 end
+    end
+    if stored > 0 and not why then why = "your gear (worn while a set is on)" end
+    return most + stored, why
+end
+ns.WardrobeNeeded = function(link) local key = ItemKey(link) return key and Needed(key) or 0 end
+
+local function EquippedCopies(key)
+    local n = 0
+    for slot = 1, 19 do
+        if ItemKey(EquippedLink(slot)) == key then n = n + 1 end
+    end
+    return n
+end
+
+-- Copies of an item you have, worn and in your bags; with bag and slot, also which copy that one is.
+local function Copies(key, bag, slot)
+    local n, rank = EquippedCopies(key), nil
+    for b = 0, (NUM_BAG_SLOTS or 4) do
+        for sl = 1, (C_Container.GetContainerNumSlots(b) or 0) do
+            if ItemKey(C_Container.GetContainerItemLink(b, sl)) == key then
+                n = n + 1
+                if b == bag and sl == slot then rank = n end
+            end
         end
     end
-    for _, l in pairs(data.originals) do
-        if l and ItemKey(l) == key then return true, "your gear (worn while a set is on)" end
-    end
-    return false
+    return n, rank
 end
+
+-- Whether an item is protected. With its bag and slot, whether that copy is (a spare isn't).
+function ns.IsProtectedItem(link, bag, slot)
+    local key = ItemKey(link)
+    if not (key and ns.charDB) then return false end
+    local need, why = Needed(key)
+    if need == 0 then return false end
+    if bag and slot then
+        local _, rank = Copies(key, bag, slot)
+        if rank and rank > need then return false, nil, true end -- a spare
+    end
+    return true, why
+end
+ns.WardrobeCopies = function(link) local key = ItemKey(link) return key and Copies(key) or 0 end
 
 local function SetsContaining(key)
     local names = {}
@@ -1054,7 +1096,7 @@ local function UpdateCovers()
             local bag = b.GetBagID and b:GetBagID()
             local slot = b.GetID and b:GetID()
             local link = bag and slot and C_Container.GetContainerItemLink(bag, slot)
-            if link and ns.IsProtectedItem(link) then
+            if link and ns.IsProtectedItem(link, bag, slot) then
                 local c = Cover(b)
                 c.bag, c.slot, c.link = bag, slot, link
                 c:EnableMouse(merchantOpen)   -- away from vendors, clicks go straight to your bag
@@ -1100,7 +1142,8 @@ local function RescueSold()
     for i = GetNumBuybackItems(), 1, -1 do
         local link = GetBuybackItemLink(i)
         local protected, why = ns.IsProtectedItem(link)
-        if protected and not boughtBack[i .. link] then
+        -- bought back only if you're now short of what your sets need (a sold spare stays sold)
+        if protected and ns.WardrobeCopies(link) < ns.WardrobeNeeded(link) and not boughtBack[i .. link] then
             boughtBack[i .. link] = true
             local ok = pcall(BuybackItem, i)
             if ok then
@@ -1131,7 +1174,17 @@ if TooltipDataProcessor and Enum and Enum.TooltipDataType then
             if not ns.Plain(link) then return end
             local names = SetsContaining(ItemKey(link))
             if #names > 0 then
-                tooltip:AddLine("|cff66ccffWardrobe:|r " .. table.concat(names, ", ") .. " |cff8c8c8c(won't be sold)|r")
+                -- hovering a bag slot: a spare copy (more than your sets use) says it can be sold
+                local owner = tooltip.GetOwner and tooltip:GetOwner()
+                local bag = owner and owner.GetBagID and owner:GetBagID()
+                local slot = owner and owner.GetID and owner:GetID()
+                local _, _, spare = ns.IsProtectedItem(link, bag, slot)
+                if spare then
+                    tooltip:AddLine("|cff66ccffWardrobe:|r " .. table.concat(names, ", ") .. " |cff8c8c8c(a spare: your sets need "
+                        .. ns.WardrobeNeeded(link) .. ", so this one can be sold)|r")
+                else
+                    tooltip:AddLine("|cff66ccffWardrobe:|r " .. table.concat(names, ", ") .. " |cff8c8c8c(won't be sold)|r")
+                end
             end
         end)
     end)

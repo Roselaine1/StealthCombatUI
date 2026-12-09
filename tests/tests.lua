@@ -501,6 +501,19 @@ do
   Switch(2)
   ok(equipped[16] == swordMH and equipped[17] == swordOH, "switch to Combat talents: your swords go on")
   ok(ns.IsProtectedItem(daggerMH), "the other set's daggers in your bags can't be sold by mistake")
+  -- a spare copy beyond what your sets use can be sold (only as many copies as a set needs are kept)
+  local spare = FreeSlot(); bagLinks[spare] = daggerOH
+  local first
+  for sl = 1, 8 do if bagLinks[sl] == daggerOH and not first then first = sl end end
+  ok(first ~= spare and ns.IsProtectedItem(daggerOH, 0, first), "the copy your Assassination set uses stays protected")
+  ok(not ns.IsProtectedItem(daggerOH, 0, spare), "a spare copy (more than any set uses) can be sold")
+  local lines = {}
+  local owner = Frame("Button"); owner.GetBagID = function() return 0 end; owner.GetID = function() return spare end
+  local tip = { GetItem = function() return "Dagger", daggerOH end, GetOwner = function() return owner end,
+    AddLine = function(_, t) lines[#lines + 1] = t end }
+  tooltipPost(tip, { id = 1 })
+  ok(table.concat(lines, " "):find("spare", 1, true) and not table.concat(lines, " "):find("won't be sold", 1, true), "its tooltip says it's a spare you can sell")
+  bagLinks[spare] = nil
   bagLinks[FreeSlot()] = newSword
   PutOn(newSword)
   ok(W.sets.combat.items[16] == newSword, "a new sword you put on in Combat talents becomes your Combat sword")
@@ -597,6 +610,7 @@ ok(equipped[10] == combatGloves and equipped[8] == myBoots and equipped[13] == m
 printed = {}
 MerchantFrame.shown = true; fire("MERCHANT_SHOW"); runTimers()
 buyback = { L(9999), carrot }
+for sl, l in pairs(bagLinks) do if l == carrot then bagLinks[sl] = nil end end -- (selling it takes it out of your bags)
 fire("MERCHANT_UPDATE")
 ok(boughtBackLink == carrot and #buyback == 1, "a sold set piece is bought back automatically")
 ok(table.concat(printed, " "):find("Bought back"), "and you're told why")
