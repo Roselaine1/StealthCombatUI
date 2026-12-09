@@ -2884,6 +2884,29 @@ do
   GetPlayerFacing = function() return toward + math.pi end
   R.Heading()
   ok(f.heading.text:find("next group is", 1, true), "brd route: facing away: says which way the next group is")
+  -- where you are, by how you walk: from your last pick, along your facing at your speed
+  local realSpeed = GetUnitSpeed
+  GetPlayerFacing = function() return 0 end            -- facing north
+  GetUnitSpeed = function() return 7 end
+  R.SetLastPick(1)
+  R.Walk(2)
+  local ex, ey = R.Estimate()
+  ok(ex and math.abs(ex - (a.x + 14)) < 0.01 and math.abs(ey - a.y) < 0.01, "brd route: walking north 2 s at 7 yd/s: 14 yards north of the last pick")
+  GetPlayerFacing = function() return math.pi / 2 end  -- west
+  R.Walk(1)
+  ex, ey = R.Estimate()
+  ok(math.abs(ey - (a.y + 7)) < 0.01, "brd route: then west")
+  GetUnitSpeed = function() return 0 end
+  R.Walk(5)
+  local ex2 = R.Estimate()
+  ok(ex2 == ex, "brd route: standing still: it stays")
+  -- picking a pocket puts you back at that group
+  R.Jump(2)
+  targetNpc = R.Stop(2).ids[1]
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "pp", 921)
+  ex, ey = R.Estimate()
+  ok(math.abs(ex - R.Stop(2).x) < 0.01 and math.abs(ey - R.Stop(2).y) < 0.01, "brd route: a pick puts you back at that group")
+  GetUnitSpeed = realSpeed
   GetPlayerFacing = function() return nil end
   R.Heading()
   ok(not R.arrow:IsShown(), "brd route: no facing from the game: no arrow")

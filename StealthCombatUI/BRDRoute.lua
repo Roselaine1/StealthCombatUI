@@ -233,6 +233,7 @@ local function Build()
     -- the stop you're heading for glows
     f:SetScript("OnUpdate", function(_, elapsed)
         pulse = pulse + elapsed
+        R.Walk(elapsed)
         local d = dots[State().at]
         if d then d:SetAlpha(0.65 + 0.35 * math.sin(pulse * 4)) end
         tick = tick + elapsed
@@ -325,15 +326,33 @@ end
 
 -- === WHICH WAY YOU'RE GOING ===================================================
 
-local lastPick
+-- The game hides where you are in dungeons, so it's worked out from how you walk: from the group
+-- you last picked (you were right beside it), along the way you face, at the speed you move. Each
+-- pick puts it back on that group, so it never drifts far.
+local lastPick, est
 function R.Stop(i) return flat[i] end
-function R.SetLastPick(i) lastPick = i end
+function R.SetLastPick(i)
+    lastPick = i
+    est = flat[i] and { x = flat[i].x, y = flat[i].y } or nil
+end
+function R.Estimate() if est then return est.x, est.y end end
 
 local function Facing()
     if not GetPlayerFacing then return nil end
     local ok, a = pcall(GetPlayerFacing)
     a = ok and Known(a)
     return type(a) == "number" and a or nil
+end
+
+function R.Walk(dt)
+    if not est or not GetUnitSpeed then return end
+    local ok, speed = pcall(GetUnitSpeed, "player")
+    speed = ok and Known(speed)
+    if type(speed) ~= "number" or speed <= 0 then return end
+    local facing = Facing()
+    if not facing then return end
+    est.x = est.x + math.cos(facing) * speed * dt -- facing 0 is north (+x), turning west (+y)
+    est.y = est.y + math.sin(facing) * speed * dt
 end
 
 -- Where you are, when the game shows it: world x (north), y (west).
@@ -363,6 +382,7 @@ function R.Heading()
     local target = flat[st.at]
     local facing = Facing()
     local x, y = Where()
+    if not x and est then x, y = est.x, est.y end
     local fromStop = not x
     if fromStop then
         local s = flat[lastPick or 0] or flat[st.at - 1]
@@ -397,7 +417,7 @@ local function Report()
     local x = Where()
     ns.Print(("BRD route: you're in Blackrock Depths (entry %d of %d this hour). The game shows your facing: %s. Your position: %s. Its own map of BRD: %s.")
         :format(#Entries(), ENTRIES, Facing() and "yes, the arrow on the map is you" or "no",
-        x and "yes" or "no, the map follows your picks", mapSource and ("yes (map %d in the game's files), the route is drawn on it"):format(mapSource) or "not in this game's files, a plain map instead"))
+        x and "yes" or "hidden, so the arrow follows how you walk from each pick", mapSource and ("yes (map %d in the game's files), the route is drawn on it"):format(mapSource) or "not in this game's files, a plain map instead"))
 end
 
 -- Draw the chosen route on the map: a dot per stop, a line between each, the step numbers.
@@ -540,6 +560,7 @@ end
 function R.Restart()
     local c = ns.charDB
     c.brdRoute = nil
+    lastPick, est = nil, nil
     State().seen = GetTime()
     State().started = GetTime()
     R.Refresh()
@@ -562,7 +583,7 @@ local function Picked(id)
             got.total = got.total + 1
             st.got[i] = got
             st.at = i
-            lastPick = i
+            R.SetLastPick(i)
             while flat[st.at] and st.got[st.at] and st.got[st.at].total >= #flat[st.at].ids do st.at = st.at + 1 end
             break
         end
