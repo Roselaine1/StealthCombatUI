@@ -25,6 +25,8 @@ ns.Define("BRDRoute", function() -- runs only while this module is on (see Core.
 local R = {}
 -- WoW's Lua 5.1 has math.atan2 (its math.atan takes one argument); newer Lua's math.atan takes two.
 local Atan2 = math.atan2 or math.atan
+-- (defined further down, but the window's every-frame update needs them, so named up here)
+local Floor, floorDrawn
 ns.BRDRoute = R
 
 local PICK_POCKET = 921
@@ -326,9 +328,8 @@ end
 -- === THE GAME'S MAP ===========================================================
 
 R.art = {}
-local floorDrawn
 
-local function Floor()
+Floor = function()
     local M = C_Map
     if not (M and M.GetBestMapForUnit) then return nil end
     local ok, id = pcall(M.GetBestMapForUnit, "player")

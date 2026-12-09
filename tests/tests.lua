@@ -2785,6 +2785,15 @@ do
   ok(tracking.parent == Minimap and mail.parent == Minimap, "minimap gatherer: the game's own minimap buttons left alone")
   ok(not ours or ours.parent ~= panel, "minimap gatherer: StealthCombatUI's own button stays on the minimap")
   ok(not panel:IsShown(), "minimap gatherer: closed to start")
+  for _, fr in ipairs({ G.button, panel }) do
+    for _, ev in ipairs({ "OnUpdate", "OnEnter", "OnLeave", "OnDragStart" }) do
+      local fn = scripts[fr] and scripts[fr][ev]
+      if fn then local okS, errS = pcall(fn, fr, 0.1) ok(okS, "minimap gatherer: " .. ev .. " runs cleanly (" .. tostring(errS) .. ")") end
+    end
+    local drag = scripts[fr] and scripts[fr].OnUpdate
+    if drag then local okD, errD = pcall(drag, fr, 0.1) ok(okD, "minimap gatherer: dragging runs cleanly (" .. tostring(errD) .. ")") end
+  end
+  scripts[G.button].OnDragStop(G.button)
   scripts[G.button].OnClick(G.button, "LeftButton")
   ok(panel:IsShown(), "minimap gatherer: click: they show")
   -- their addon tries to put it back on the minimap edge: it stays in the panel
@@ -2824,6 +2833,10 @@ do
   local dots = 0 for _ in pairs(R.dots) do dots = dots + 1 end
   local stops = 0 for _, st in ipairs(ROUTE.steps) do stops = stops + #st.stops end
   ok(dots == stops, "brd route: the map has every stop on it")
+  -- the window's every-frame update runs without errors (the game runs it constantly)
+  local upd = scripts[f].OnUpdate
+  local okU, errU = pcall(upd, f, 0.5)
+  ok(okU, "brd route: its every-frame update runs cleanly (" .. tostring(errU) .. ")")
   ok(R.dots[1].current, "brd route: the first stop is marked on the map")
   -- pick that group: on to the next stop
   for _, id in ipairs(first[4]) do
