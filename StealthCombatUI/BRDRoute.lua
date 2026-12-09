@@ -8,8 +8,13 @@
 -- the stops you've done fade, the one you're heading for glows. It moves on by itself as you pick
 -- the group's pockets, and counts your picks and the coin from them this run.
 --
--- The game hides where you are inside dungeons, so there's no arrow: the map shows the path and
--- where you've got to by what you've picked. The route and where each group stands come from
+-- The map is the game's own map of Blackrock Depths (read from your client, the floor you're on),
+-- with the route drawn over it; without it, a plain dark map. Where the game shows which way you
+-- face, an arrow on the map shows it (at the group you last picked, or where you are if the game
+-- shows that too), and a line says whether you're heading for the next group or which way it is.
+-- Each time you come in counts against Forever's 5 entries an hour (once per instance: back into
+-- the same one after dying doesn't count), and the window shows how many you've used. Coming in,
+-- a line in chat says what the game lets the addon see in here. The route and where each group stands come from
 -- BRDRouteData.lua (tools/questdata/make_brd_route.py). Back and Skip move along it by hand;
 -- Restart starts the run over, and a run you come back to after a reset's worth of time
 -- (20 minutes) starts over by itself.
@@ -24,7 +29,9 @@ local PICK_POCKET = 921
 local BRD = 230
 local STALE = 20 * 60
 local LOOP_TIME = 12 * 60
-local W, H, MAP_W, MAP_H = 300, 390, 276, 200
+local W, H, MAP_W, MAP_H = 324, 420, 300, 200
+local ENTRIES, HOUR = 5, 3600
+local ARROW = "Interface\\Minimap\\MinimapArrow"
 local DOT = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask" -- a soft round white mark
 local GOLD = { 1, 0.82, 0.25 }
 
@@ -67,6 +74,29 @@ local function InBRD()
     return ok and Known(id) == BRD
 end
 
+-- === ENTRIES THIS HOUR ========================================================
+
+local function Entries()
+    local c = ns.charDB
+    c.brdEntries = c.brdEntries or {}
+    local list, cut = c.brdEntries, time() - HOUR
+    for i = #list, 1, -1 do if list[i].t < cut then table.remove(list, i) end end
+    return list
+end
+
+-- Which copy of BRD this is: creatures' GUIDs carry it. The first one seen after coming in tells
+-- whether it's the same copy as last time (back in after dying) or a new one (a reset).
+local function NoteInstance(guid)
+    local uid = (guid or ""):match("^Creature%-%d+%-%d+%-%d+%-(%d+)%-")
+    if not uid then return end
+    local list = Entries()
+    local cur = list[#list]
+    if not cur or cur.uid then return end
+    cur.uid = uid
+    local prev = list[#list - 1]
+    if prev and prev.uid == uid then table.remove(list) end
+end
+
 local function NPCID(unit)
     local guid = Known(UnitGUID(unit))
     local kind, id = (guid or ""):match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)")
@@ -99,9 +129,17 @@ local function Button(label, onClick)
     return b
 end
 
--- Map position of a world spot: north up, east right, the whole route fitted in.
-local bounds -- (worked out again for each route)
+-- Map position of a world spot: on the game's map when it's drawn (proj: where its corners are in
+-- the world), otherwise north up, east right, the whole route fitted in.
+local bounds, proj -- (worked out again for each route)
+local function Proj(x, y)
+    return (y - proj.tl.y) / (proj.br.y - proj.tl.y), (x - proj.tl.x) / (proj.br.x - proj.tl.x)
+end
 local function MapXY(x, y)
+    if proj then
+        local u, v = Proj(x, y)
+        return math.max(0, math.min(1, u)) * MAP_W, -math.max(0, math.min(1, v)) * MAP_H
+    end
     if not bounds then
         local minU, maxU, minV, maxV = math.huge, -math.huge, math.huge, -math.huge
         for _, s in ipairs(flat) do
@@ -155,6 +193,11 @@ local function Build()
     mbg:SetAllPoints()
     mbg:SetColorTexture(0.06, 0.08, 0.13, 1)
     f.map = map
+    R.arrow = map:CreateTexture(nil, "OVERLAY")
+    R.arrow:SetTexture(ARROW)
+    R.arrow:SetSize(20, 20)
+    R.arrow:Hide()
+    map:SetClipsChildren(true)
     R.DrawMap()
 
     f.step = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -170,6 +213,12 @@ local function Build()
     f.next:SetPoint("TOPLEFT", f.tip, "BOTTOMLEFT", 0, -6)
     f.next:SetWidth(MAP_W)
     f.next:SetJustifyH("LEFT")
+    f.heading = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.heading:SetPoint("TOPLEFT", f.next, "BOTTOMLEFT", 0, -6)
+    f.heading:SetWidth(MAP_W)
+    f.heading:SetJustifyH("LEFT")
+    f.entries = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.entries:SetPoint("BOTTOMLEFT", 12, 74)
     f.clock = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     f.clock:SetPoint("BOTTOMLEFT", 12, 56)
     f.tally = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -187,9 +236,149 @@ local function Build()
         local d = dots[State().at]
         if d then d:SetAlpha(0.65 + 0.35 * math.sin(pulse * 4)) end
         tick = tick + elapsed
-        if tick >= 1 then tick = 0 R.Clock() end
+        if tick >= 0.2 then
+            tick = 0
+            R.Heading()
+            local fl = Floor()
+            if fl and fl ~= floorDrawn then R.DrawMap() R.Refresh() end
+            R.Clock()
+        end
     end)
     R.frame = f
+end
+
+-- === THE GAME'S MAP ===========================================================
+
+R.art = {}
+local floorDrawn
+
+local function Floor()
+    local M = C_Map
+    if not (M and M.GetBestMapForUnit) then return nil end
+    local ok, id = pcall(M.GetBestMapForUnit, "player")
+    return ok and Known(id) or nil
+end
+
+-- Lay the client's own map of the floor you're on under the route, if it has one that the route
+-- fits on. Returns whether it did.
+local function DrawArt()
+    for _, t in ipairs(R.art) do t:Hide() end
+    proj = nil
+    local M, id = C_Map, Floor()
+    floorDrawn = id
+    if not (id and M.GetMapArtLayers and M.GetMapArtLayerTextures and M.GetWorldPosFromMapPos and CreateVector2D) then return false end
+    local ok1, _, tl = pcall(M.GetWorldPosFromMapPos, id, CreateVector2D(0, 0))
+    local ok2, _, br = pcall(M.GetWorldPosFromMapPos, id, CreateVector2D(1, 1))
+    if not (ok1 and ok2 and type(tl) == "table" and type(br) == "table") then return false end
+    if not (tl.x and br.x and tl.y and br.y) or tl.x == br.x or tl.y == br.y then return false end
+    local okL, layers = pcall(M.GetMapArtLayers, id)
+    local L = okL and type(layers) == "table" and layers[1]
+    local okT, tex = pcall(M.GetMapArtLayerTextures, id, 1)
+    if not (L and L.layerWidth and L.tileWidth and okT and type(tex) == "table" and #tex > 0) then return false end
+    proj = { tl = tl, br = br }
+    local inside = 0
+    for _, s in ipairs(flat) do
+        local u, v = Proj(s.x, s.y)
+        if u >= 0 and u <= 1 and v >= 0 and v <= 1 then inside = inside + 1 end
+    end
+    if inside < #flat / 2 then proj = nil return false end -- not this route's part of BRD
+    MAP_H = math.floor(MAP_W * L.layerHeight / L.layerWidth + 0.5)
+    f.map:SetSize(MAP_W, MAP_H)
+    f:SetHeight(H - 200 + MAP_H)
+    local cols = math.ceil(L.layerWidth / L.tileWidth)
+    local sx, sy = MAP_W / L.layerWidth, MAP_H / L.layerHeight
+    for i, file in ipairs(tex) do
+        local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+        local t = R.art[i]
+        if not t then
+            t = f.map:CreateTexture(nil, "BACKGROUND", nil, 1)
+            R.art[i] = t
+        end
+        t:SetTexture(file)
+        t:SetSize(L.tileWidth * sx, L.tileHeight * sy)
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", f.map, "TOPLEFT", col * L.tileWidth * sx, -row * L.tileHeight * sy)
+        t:SetVertexColor(0.8, 0.8, 0.85)
+        t:Show()
+    end
+    return true
+end
+
+-- === WHICH WAY YOU'RE GOING ===================================================
+
+local lastPick
+function R.Stop(i) return flat[i] end
+function R.SetLastPick(i) lastPick = i end
+
+local function Facing()
+    if not GetPlayerFacing then return nil end
+    local ok, a = pcall(GetPlayerFacing)
+    a = ok and Known(a)
+    return type(a) == "number" and a or nil
+end
+
+-- Where you are, when the game shows it: world x (north), y (west).
+local function Where()
+    local M, id = C_Map, Floor()
+    if proj and id and M.GetPlayerMapPosition then
+        local ok, v = pcall(M.GetPlayerMapPosition, id, "player")
+        if ok and type(v) == "table" then
+            local u, w = v.x, v.y
+            if v.GetXY then u, w = v:GetXY() end
+            if Known(u) and Known(w) then
+                return proj.tl.x + w * (proj.br.x - proj.tl.x), proj.tl.y + u * (proj.br.y - proj.tl.y)
+            end
+        end
+    end
+    if UnitPosition then
+        local ok, x, y = pcall(UnitPosition, "player")
+        if ok and Known(x) and Known(y) then return x, y end
+    end
+end
+
+local COMPASS = { "north", "northwest", "west", "southwest", "south", "southeast", "east", "northeast" }
+
+function R.Heading()
+    if not f then return end
+    local st = State()
+    local target = flat[st.at]
+    local facing = Facing()
+    local x, y = Where()
+    local fromStop = not x
+    if fromStop then
+        local s = flat[lastPick or 0] or flat[st.at - 1]
+        if s then x, y = s.x, s.y end
+    end
+    if not (facing and x and target) then
+        R.arrow:Hide()
+        f.heading:SetText(facing == nil and "" or "")
+        return
+    end
+    local mx, my = MapXY(x, y)
+    R.arrow:ClearAllPoints()
+    R.arrow:SetPoint("CENTER", f.map, "TOPLEFT", mx, my)
+    R.arrow:SetRotation(facing)
+    R.arrow:Show()
+    local bearing = math.atan(target.y - y, target.x - x)
+    local diff = (facing - bearing + math.pi) % (2 * math.pi) - math.pi
+    if math.abs(diff) <= math.pi / 4 then
+        f.heading:SetText("|cff88ff88On course|r for the next group.")
+    else
+        local i = math.floor((bearing % (2 * math.pi)) / (math.pi / 4) + 0.5) % 8 + 1
+        f.heading:SetText(("|cffffb050Off course:|r the next group is %s%s (turn %s)."):format(COMPASS[i],
+            fromStop and " of your last pick" or "", diff > 0 and "right" or "left"))
+    end
+end
+
+-- Once a session, on coming in: what the game lets the addon see in here.
+local reported
+local function Report()
+    if reported then return end
+    reported = true
+    local x = Where()
+    ns.Print(("BRD route: you're in Blackrock Depths (entry %d of %d this hour). The game shows your facing: %s. Your position: %s. Its own map of BRD: %s.")
+        :format(#Entries(), ENTRIES, Facing() and "yes, the arrow on the map is you" or "no",
+        x and "yes" or "no, the map follows your picks", proj and "yes, the route is drawn on it" or "no, a plain map instead"))
 end
 
 -- Draw the chosen route on the map: a dot per stop, a line between each, the step numbers.
@@ -197,6 +386,11 @@ function R.DrawMap()
     if not f then return end
     local map = f.map
     bounds = nil
+    if not DrawArt() then
+        MAP_H = 200
+        map:SetSize(MAP_W, MAP_H)
+        f:SetHeight(H)
+    end
     for _, t in pairs(dots) do t:Hide() end
     for _, t in pairs(lines) do t:Hide() end
     for _, t in pairs(labels) do t:Hide() end
@@ -306,7 +500,15 @@ function R.Refresh()
         f.next:SetText("")
     end
     f.tally:SetText(("This run: %d picks, %s from pockets"):format(st.picks, Coin(st.copper)))
+    local list = Entries()
+    local n = #list
+    local line = ("Entry %d of %d this hour"):format(n, ENTRIES)
+    if n >= ENTRIES and list[1] then
+        line = line .. ("  |cffff8060next entry frees in %d min|r"):format(math.ceil((list[1].t + HOUR - time()) / 60))
+    end
+    f.entries:SetText(line)
     R.Clock()
+    R.Heading()
 end
 
 -- === WHERE YOU'VE GOT TO ======================================================
@@ -341,6 +543,7 @@ local function Picked(id)
             got.total = got.total + 1
             st.got[i] = got
             st.at = i
+            lastPick = i
             while flat[st.at] and st.got[st.at] and st.got[st.at].total >= #flat[st.at].ids do st.at = st.at + 1 end
             break
         end
@@ -352,22 +555,35 @@ local function Show()
     if #flat == 0 then Flatten() end
     local want = DB().enabled and InBRD() and #flat > 0
     if want then
+        if not ns.charDB.brdInside then -- coming in (a /reload inside isn't)
+            ns.charDB.brdInside = true
+            table.insert(Entries(), { t = time() })
+        end
         if not f then Build() end
         local st = State()
         local now = GetTime()
         if not st.seen or now - st.seen > STALE or now < st.seen then R.Restart() end
         State().seen = now
         f:Show()
+        R.DrawMap()
         R.Refresh()
-    elseif f then
-        if f:IsShown() then State().seen = GetTime() end
-        f:Hide()
+        Report()
+    else
+        if not InBRD() then ns.charDB.brdInside = nil end
+        if f then
+            if f:IsShown() then State().seen = GetTime() end
+            f:Hide()
+        end
     end
 end
 R.Show = Show
 
 ns.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(0.5, Show) end)
 ns.On("ZONE_CHANGED_NEW_AREA", function() C_Timer.After(0.5, Show) end)
+
+ns.On("PLAYER_TARGET_CHANGED", function()
+    if f and f:IsShown() then NoteInstance(Known(UnitGUID("target"))) R.Refresh() end
+end)
 
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if unit ~= "player" or not (f and f:IsShown()) then return end

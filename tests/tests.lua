@@ -2818,6 +2818,62 @@ do
   clock = clock + 1500
   inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
   ok(f:IsShown() and R.At() == 1, "brd route: back in after a reset's worth of time: a fresh run")
+  -- entering: counted against the 5 entries an hour, once per instance
+  ok(f.entries.text:find("Entry 2 of 5", 1, true), "brd route: the second entry this hour (the first was earlier in these tests)")
+  inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ok(f.entries.text:find("Entry 3 of 5", 1, true), "brd route: back in: counted until it's known to be the same instance")
+  local realTarget = UnitGUID
+  UnitGUID = function(u) if u == "target" then return "Creature-0-1-0-77-8892-0000000AAA" end return realGUID(u) end
+  fire("PLAYER_TARGET_CHANGED")
+  ok(f.entries.text:find("Entry 3 of 5", 1, true), "brd route: the first instance's mob: that entry is the first instance")
+  inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  fire("PLAYER_TARGET_CHANGED")
+  ok(f.entries.text:find("Entry 3 of 5", 1, true), "brd route: back into the same instance (after dying, say): not a new entry")
+  UnitGUID = function(u) if u == "target" then return "Creature-0-1-0-88-8892-0000000BBB" end return realGUID(u) end
+  inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  fire("PLAYER_TARGET_CHANGED")
+  ok(f.entries.text:find("Entry 4 of 5", 1, true), "brd route: a reset instance: a new entry")
+  now = now + 3700
+  inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ok(f.entries.text:find("Entry 2 of 5", 1, true) or f.entries.text:find("Entry 1 of 5", 1, true), "brd route: entries over an hour old drop off")
+  UnitGUID = realTarget
+  -- what the game shows inside: reported once when you come in
+  local said = false
+  for _, line in ipairs(printed) do if line:find("BRD route", 1, true) and line:find("facing", 1, true) then said = true end end
+  ok(said, "brd route: on coming in, a line says what the game lets it see (facing, position)")
+  -- the game's own map of BRD under the route, when the client has it
+  local realMap, realVec = C_Map, CreateVector2D
+  CreateVector2D = function(x, y) return { x = x, y = y } end
+  C_Map = {
+    GetBestMapForUnit = function() return 243 end,
+    GetMapArtLayers = function() return { { layerWidth = 1024, layerHeight = 768, tileWidth = 256, tileHeight = 256 } } end,
+    GetMapArtLayerTextures = function() local t = {} for i = 1, 12 do t[i] = 1000 + i end return t end,
+    GetWorldPosFromMapPos = function(_, v) return 0, { x = 1000 - v.y * 900, y = 400 - v.x * 900 } end,
+    GetPlayerMapPosition = function() return nil end,
+  }
+  R.DrawMap()
+  local tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
+  ok(tiles == 12, "brd route: the game's BRD map is drawn under the route")
+  -- your heading against the route: where you face vs the way to the next group
+  local realFacing = GetPlayerFacing
+  R.Jump(2)
+  local a, b = R.Stop(1), R.Stop(2)
+  local toward = math.atan(b.y - a.y, b.x - a.x)
+  R.SetLastPick(1)
+  GetPlayerFacing = function() return toward end
+  R.Heading()
+  ok(R.arrow:IsShown() and f.heading.text:find("On course", 1, true), "brd route: facing the next group: on course")
+  GetPlayerFacing = function() return toward + math.pi end
+  R.Heading()
+  ok(f.heading.text:find("next group is", 1, true), "brd route: facing away: says which way the next group is")
+  GetPlayerFacing = function() return nil end
+  R.Heading()
+  ok(not R.arrow:IsShown(), "brd route: no facing from the game: no arrow")
+  GetPlayerFacing, C_Map, CreateVector2D = realFacing, realMap, realVec
   inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
   GetInstanceInfo, UnitGUID = realInst, realGUID
 end
