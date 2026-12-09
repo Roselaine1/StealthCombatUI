@@ -349,15 +349,37 @@ local function DrawArt()
     for _, t in ipairs(R.art) do t:Hide() end
     proj, mapSource = nil, nil
     floorDrawn = Floor()
-    if not (C_Map and C_Map.GetMapArtLayers and C_Map.GetMapArtLayerTextures and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return false end
-    local tried = {}
-    for _, id in ipairs({ floorDrawn, BRD_MAPS[1], BRD_MAPS[2] }) do
-        if id and not tried[id] then
-            tried[id] = true
-            if TryMap(id) then mapSource = id return true end
+    if C_Map and C_Map.GetMapArtLayers and C_Map.GetMapArtLayerTextures and C_Map.GetWorldPosFromMapPos and CreateVector2D then
+        local tried = {}
+        for _, id in ipairs({ floorDrawn, BRD_MAPS[1], BRD_MAPS[2] }) do
+            if id and not tried[id] then
+                tried[id] = true
+                if TryMap(id) then mapSource = id return true end
+            end
         end
     end
-    return false
+    -- Forever's files have none: our own map of BRD, drawn from where everything in it stands
+    -- (BRDMapData.lua, tools/questdata/make_brd_map.py)
+    local D = ns.BRD_DRAWN_MAP
+    if not D then return false end
+    proj = { tl = D.tl, br = D.br }
+    MAP_H = MAP_W
+    f.map:SetSize(MAP_W, MAP_H)
+    f:SetHeight(H - 200 + MAP_H)
+    local t = R.art[1]
+    if not t then
+        t = f.map:CreateTexture(nil, "BACKGROUND", nil, 1)
+        R.art[1] = t
+    end
+    t:SetTexture(D.file)
+    t:SetTexCoord(0, 1, 0, 1)
+    t:SetSize(MAP_W, MAP_H)
+    t:ClearAllPoints()
+    t:SetPoint("TOPLEFT", f.map, "TOPLEFT", 0, 0)
+    t:SetVertexColor(1, 1, 1)
+    t:Show()
+    mapSource = "drawn"
+    return true
 end
 
 TryMap = function(id)
@@ -493,7 +515,8 @@ local function Report()
     local x = Where()
     ns.Print(("BRD route: you're in Blackrock Depths (entry %d of %d this hour). The game shows your facing: %s. Your position: %s. Its own map of BRD: %s.")
         :format(#Entries(), ENTRIES, Facing() and "yes, the arrow on the map is you" or "no",
-        x and "yes" or "hidden, so the arrow follows how you walk from each pick", mapSource and ("yes (map %d in the game's files), the route is drawn on it"):format(mapSource) or "not in this game's files, a plain map instead"))
+        x and "yes" or "hidden, so the arrow follows how you walk from each pick", mapSource == "drawn" and "not in this game's files, so the window shows a map drawn from where everything in BRD stands"
+        or mapSource and ("yes (map %d in the game's files), the route is drawn on it"):format(mapSource) or "none, a plain map instead"))
 end
 
 -- Draw the chosen route on the map: a dot per stop, a line between each, the step numbers.

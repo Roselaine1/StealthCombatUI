@@ -2931,7 +2931,18 @@ do
   C_Map.GetMapArtLayerTextures = function() return {} end
   R.DrawMap()
   tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
-  ok(tiles == 0 and not R.MapSource(), "brd route: not in the files either: the plain map")
+  ok(tiles == 1 and R.MapSource() == "drawn" and R.art[1].texture:find("brd_map", 1, true), "brd route: not in the files either (Forever): our own drawn map of BRD")
+  local stop1 = R.Stop(1)
+  local u = (stop1.y - ns.BRD_DRAWN_MAP.tl.y) / (ns.BRD_DRAWN_MAP.br.y - ns.BRD_DRAWN_MAP.tl.y)
+  local v = (stop1.x - ns.BRD_DRAWN_MAP.tl.x) / (ns.BRD_DRAWN_MAP.br.x - ns.BRD_DRAWN_MAP.tl.x)
+  local a1 = R.dots[1].anchors[#R.dots[1].anchors]
+  ok(u > 0 and u < 1 and v > 0 and v < 1 and math.abs(a1[4] - u * 300) < 0.5 and math.abs(a1[5] + v * 300) < 0.5, "brd route: the route's stops sit where they are on the drawn map")
+  local realDrawn = ns.BRD_DRAWN_MAP
+  ns.BRD_DRAWN_MAP = nil
+  R.DrawMap()
+  tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
+  ok(tiles == 0 and not R.MapSource(), "brd route: no map at all: the plain map")
+  ns.BRD_DRAWN_MAP = realDrawn
   -- your heading against the route: where you face vs the way to the next group
   local realFacing = GetPlayerFacing
   R.Jump(2)
