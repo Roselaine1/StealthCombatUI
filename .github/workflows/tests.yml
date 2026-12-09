@@ -42,3 +42,6 @@ jobs:
 
       - name: Every module switched off in turn, and all off
         run: python3 tests/modules_smoke.py StealthCombatUI
+
+      - name: Only Lua 5.1 (the game's Lua), nothing newer
+        run: python3 tests/lua51_check.py StealthCombatUI

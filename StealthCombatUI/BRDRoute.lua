@@ -63,7 +63,7 @@ local function Flatten()
     wipe(flat)
     for s, step in ipairs(Steps()) do
         for i, stop in ipairs(step.stops) do
-            flat[#flat + 1] = { step = s, index = i, x = stop[1], y = stop[2], z = stop[3], ids = stop[4], say = stop[5] }
+            flat[#flat + 1] = { step = s, index = i, x = stop[1], y = stop[2], z = stop[3], ids = stop[4], say = stop[5], boss = stop[6] and true or nil }
         end
     end
 end
@@ -325,7 +325,7 @@ local function Build()
     f.viewBtn:SetSize(96, 20)
     f.viewBtn:SetPoint("RIGHT", f.switch, "LEFT", -4, 0)
     f.viewBtn:SetScript("OnClick", function() R.SetView(R.View() == "step" and "route" or "step") end)
-    f.switch:SetScript("OnClick", function() R.SetRoute(R.Route() == "loop" and "full" or "loop") end)
+    f.switch:SetScript("OnClick", function() R.SetRoute(R.NextRoute()) end)
 
     -- the map
     local map = CreateFrame("Frame", nil, f)
@@ -747,6 +747,13 @@ function R.Clock()
     end
 end
 
+-- The routes in turn: the 12-minute loop, the boss run, the full lap.
+function R.NextRoute()
+    local order, cur = ROUTES.order, R.Route()
+    for i, k in ipairs(order) do if k == cur then return order[i % #order + 1] end end
+    return order[1]
+end
+
 function R.SetRoute(key)
     if not ROUTES[key] then return end
     DB().route = key
@@ -764,8 +771,10 @@ function R.Refresh()
     if R.View() == "step" and here and here.step ~= drawnStep then R.DrawMap() end
     for i = 1, #flat do
         local d, s = dots[i], flat[i]
-        d.done, d.current = i < st.at, i == st.at
-        if i == st.at then
+        d.done, d.current, d.boss = i < st.at, i == st.at, s.boss
+        if s.boss and i > st.at then
+            d:SetSize(11, 11); d:SetVertexColor(1, 0.3, 0.25); d:SetAlpha(1)
+        elseif i == st.at then
             d:SetSize(12, 12); d:SetVertexColor(GOLD[1], GOLD[2], GOLD[3]); d:SetAlpha(1)
         elseif i < st.at then
             d:SetSize(6, 6); d:SetVertexColor(0.45, 0.45, 0.5); d:SetAlpha(0.5)
@@ -812,14 +821,19 @@ function R.Refresh()
     f.viewBtn:SetText(R.View() == "step" and "Whole route" or "This step")
     local route = ROUTES[R.Route()]
     f.route:SetText(route and route.name or "")
-    f.switch:SetText(R.Route() == "loop" and "Full lap" or "12-min loop")
+    local nxt = ROUTES[R.NextRoute()]
+    f.switch:SetText(nxt and nxt.name or "")
     if here then
         local step = Steps()[here.step]
         f.step:SetText(("Step %d of %d: |cffffd100%s|r"):format(here.step, #Steps(), step.title))
         f.tip:SetText(step.tip)
         local got = st.got[st.at] and st.got[st.at].total or 0
-        f.next:SetText(("Next: |cffffd100Pack %d of %d|r: %s%s"):format(here.index, inStep, here.say,
-            got > 0 and ("  |cff88ff88(%d/%d picked)|r"):format(got, #here.ids) or ""))
+        if here.boss then
+            f.next:SetText(("Next: |cffff5050Boss|r (%d of %d): %s"):format(here.index, inStep, here.say))
+        else
+            f.next:SetText(("Next: |cffffd100Pack %d of %d|r: %s%s"):format(here.index, inStep, here.say,
+                got > 0 and ("  |cff88ff88(%d/%d picked)|r"):format(got, #here.ids) or ""))
+        end
     else
         f.step:SetText("|cff88ff88Route done.|r")
         f.tip:SetText("Leave, reset the instance, and come back in for the next run.")
@@ -855,6 +869,18 @@ end
 
 -- A pocket picked: count it on the stop it belongs to (this one, or a few ahead if you've moved
 -- on), and once a stop's group is all picked, head for the next.
+-- Past every stop that's done: a pack all picked, a boss dead.
+function R.Advance()
+    local st = State()
+    while flat[st.at] do
+        local g, s = st.got[st.at], flat[st.at]
+        if not g then break end
+        if s.boss then if not g.killed then break end
+        elseif g.total < #s.ids then break end
+        st.at = st.at + 1
+    end
+end
+
 local function Picked(id)
     local st = State()
     st.picks = st.picks + 1
@@ -862,17 +888,19 @@ local function Picked(id)
     if not id then R.Refresh() return end
     for i = st.at, math.min(#flat, st.at + 6) do
         local s = flat[i]
-        local want = 0
-        for _, sid in ipairs(s.ids) do if sid == id then want = want + 1 end end
-        local got = st.got[i] or { total = 0 }
-        if want > (got[id] or 0) then
-            got[id] = (got[id] or 0) + 1
-            got.total = got.total + 1
-            st.got[i] = got
-            st.at = i
-            R.SetLastPick(i)
-            while flat[st.at] and st.got[st.at] and st.got[st.at].total >= #flat[st.at].ids do st.at = st.at + 1 end
-            break
+        if not s.boss then -- (bosses are done by killing them, not picking)
+            local want = 0
+            for _, sid in ipairs(s.ids) do if sid == id then want = want + 1 end end
+            local got = st.got[i] or { total = 0 }
+            if want > (got[id] or 0) then
+                got[id] = (got[id] or 0) + 1
+                got.total = got.total + 1
+                st.got[i] = got
+                st.at = i
+                R.SetLastPick(i)
+                R.Advance()
+                break
+            end
         end
     end
     R.Refresh()
@@ -954,6 +982,28 @@ function R.MarkPlates()
         end
     end
 end
+
+-- A boss dies (the first of its stop's IDs: Verek is only along with Stilgiss): its stop is done.
+ns.On("COMBAT_LOG_EVENT_UNFILTERED", function()
+    if not (f and f:IsShown() and CombatLogGetCurrentEventInfo) then return end
+    local ok, _, sub, _, _, _, _, _, destGUID = pcall(CombatLogGetCurrentEventInfo)
+    if not ok or sub ~= "UNIT_DIED" then return end
+    destGUID = Known(destGUID)
+    local id = destGUID and tonumber(destGUID:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)"))
+    if not id then return end
+    local st = State()
+    for i = st.at, math.min(#flat, st.at + 4) do
+        local s = flat[i]
+        if s.boss and s.ids[1] == id then
+            local g = st.got[i] or { total = 0 }
+            g.killed = true
+            st.got[i] = g
+            R.Advance()
+            R.Refresh()
+            return
+        end
+    end
+end)
 
 ns.On("NAME_PLATE_UNIT_ADDED", function() if f and f:IsShown() then pcall(R.MarkPlates) end end)
 

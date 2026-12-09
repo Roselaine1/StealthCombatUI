@@ -2,7 +2,7 @@
 -- The Blackrock Depths pickpocket routes: steps, and each stop's x, y, z (world), the mobs' NPC IDs
 -- (one per mob), and what to say.
 local _, ns = ...
-ns.BRD_ROUTES = { map = 230, entrance = { 458.3, 26.5 }, order = { "loop", "full" },
+ns.BRD_ROUTES = { map = 230, entrance = { 458.3, 26.5 }, order = { "loop", "boss", "full" },
   loop = { name = "12-minute loop", steps = {
     { title = "Dark Iron Highway", tip = "Loop the road and pick every dwarf on it.", stops = {
         { 613.8, 89.1, -73.8, { 8893, 8893, 8893, 8894, 8895 }, "3 Anvilrage Soldiers, Anvilrage Medic, Anvilrage Officer" },
@@ -73,6 +73,47 @@ ns.BRD_ROUTES = { map = 230, entrance = { 458.3, 26.5 }, order = { "loop", "full
         { 568.6, -239.7, -35.5, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
         { 541.5, -175.1, -35.6, { 8894, 8894, 8896, 8896, 8902, 8902, 8916, 8916, 8916 }, "3 Arena Spectators, 2 Anvilrage Medics, 2 Shadowforge Peasants, 2 Shadowforge Citizens" },
         { 572.4, -137.6, -35.7, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
+    } },
+  } },
+  boss = { name = "Boss run", steps = {
+    { title = "Ring of Law, middle floor", tip = "Stay on the middle floor and go all the way round. Don't touch the arena gate. Hug the wall past the Blazing Fireguards.", stops = {
+        { 572.4, -137.6, -35.7, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
+        { 636.0, -147.6, -35.7, { 8894, 8894, 8896, 8896, 8902, 8902, 8916, 8916, 8916 }, "3 Arena Spectators, 2 Anvilrage Medics, 2 Shadowforge Peasants, 2 Shadowforge Citizens" },
+        { 652.3, -179.3, -35.8, { 8893, 8895, 8896, 8896, 8902, 8902, 8904, 8916, 8916 }, "2 Shadowforge Peasants, 2 Shadowforge Citizens, 2 Arena Spectators, Anvilrage Soldier, Anvilrage Officer, Shadowforge Senator" },
+        { 632.4, -233.8, -35.6, { 8893, 8895, 8896, 8896, 8902, 8902, 8904, 8916, 8916 }, "2 Shadowforge Peasants, 2 Shadowforge Citizens, 2 Arena Spectators, Anvilrage Soldier, Anvilrage Officer, Shadowforge Senator" },
+        { 541.5, -175.1, -35.6, { 8894, 8894, 8896, 8896, 8902, 8902, 8916, 8916, 8916 }, "3 Arena Spectators, 2 Anvilrage Medics, 2 Shadowforge Peasants, 2 Shadowforge Citizens" },
+        { 568.6, -239.7, -35.5, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
+    } },
+    { title = "Loregrain's room", tip = "Sap both Twilight Emissaries, then Pyromancer Loregrain: Garrote, Kick every cast, click his totem to break it, Evasion for his big hits. Vanish to the side after so the adds don't follow.", stops = {
+        { 554.0, -266.7, -43.0, { 8896, 8897 }, "Shadowforge Peasant, Doomforge Craftsman" },
+        { 532.6, -246.0, -43.0, { 8913, 8913 }, "2 Twilight Emissarys" },
+        { 530.2, -243.9, -43.0, { 9024 }, "Pyromancer Loregrain. Your gear: go for it.", true },
+    } },
+    { title = "Manufactory", tip = "Take the hallway skip to the golem rooms: pick the Weapon Technicians and Doomforge Craftsmen on the way to the Bar.", stops = {
+        { 758.1, 54.4, -53.6, { 8920, 8920, 8920, 8920, 8920, 8920, 8920, 8920 }, "8 Weapon Technicians" },
+        { 781.4, 45.2, -53.7, { 8920, 8920, 8920, 8920, 8920 }, "5 Weapon Technicians" },
+        { 806.9, 51.6, -53.6, { 8920, 8920, 8920 }, "3 Weapon Technicians" },
+        { 803.9, 13.0, -53.7, { 8920 }, "Weapon Technician" },
+        { 773.9, 3.1, -53.7, { 8920 }, "Weapon Technician" },
+        { 811.9, -25.2, -53.7, { 8920 }, "Weapon Technician" },
+        { 789.3, -39.9, -53.7, { 8920, 8920, 8920, 8920, 8920, 8920 }, "6 Weapon Technicians" },
+        { 855.3, -254.6, -49.9, { 8897 }, "Doomforge Craftsman" },
+        { 934.8, -242.9, -50.2, { 8920 }, "Weapon Technician" },
+    } },
+    { title = "Grim Guzzler", tip = "Sell your food and grays to Plugger Spazzring first (you can't once he's dead), then pick him for the Grim Guzzler Key.", stops = {
+        { 888.5, -177.9, -43.0, { 9499 }, "Plugger Spazzring. Your gear: risky. Only with Evasion ready: Garrote, and when he casts, run round a corner to break line of sight.", true },
+    } },
+    { title = "Black Vault", tip = "On to the Black Vault.", stops = {
+        { 960.0, -340.9, -71.5, { 9056 }, "Fineous Darkvire. Your gear: skip for now (he hits like Plugger with more health). Press Skip.", true },
+        { 822.5, -341.3, -50.1, { 9041, 9042 }, "Warder Stilgiss, with his dog Verek. Your gear: should be fine.", true },
+    } },
+    { title = "Ring of Law, again", tip = "Back past the Ring: one more circle of the middle floor (pockets refilled), then leave and reset.", stops = {
+        { 632.4, -233.8, -35.6, { 8893, 8895, 8896, 8896, 8902, 8902, 8904, 8916, 8916 }, "2 Shadowforge Peasants, 2 Shadowforge Citizens, 2 Arena Spectators, Anvilrage Soldier, Anvilrage Officer, Shadowforge Senator" },
+        { 652.3, -179.3, -35.8, { 8893, 8895, 8896, 8896, 8902, 8902, 8904, 8916, 8916 }, "2 Shadowforge Peasants, 2 Shadowforge Citizens, 2 Arena Spectators, Anvilrage Soldier, Anvilrage Officer, Shadowforge Senator" },
+        { 636.0, -147.6, -35.7, { 8894, 8894, 8896, 8896, 8902, 8902, 8916, 8916, 8916 }, "3 Arena Spectators, 2 Anvilrage Medics, 2 Shadowforge Peasants, 2 Shadowforge Citizens" },
+        { 572.4, -137.6, -35.7, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
+        { 541.5, -175.1, -35.6, { 8894, 8894, 8896, 8896, 8902, 8902, 8916, 8916, 8916 }, "3 Arena Spectators, 2 Anvilrage Medics, 2 Shadowforge Peasants, 2 Shadowforge Citizens" },
+        { 568.6, -239.7, -35.5, { 8893, 8894, 8916, 8916, 8916, 8916, 8916, 8916, 8916 }, "7 Arena Spectators, Anvilrage Soldier, Anvilrage Medic" },
     } },
   } },
   full = { name = "Full lap", steps = {

@@ -2862,10 +2862,26 @@ do
   scripts[f.restart].OnClick(f.restart)
   ok(R.At() == 1, "brd route: start the run again")
   ok(f.clock.text:find("0:0", 1, true), "brd route: restarting restarts the clock")
-  -- switch to the full lap and back
+  -- the routes in turn: the loop, the boss run, the full lap, and back
   scripts[f.switch].OnClick(f.switch)
-  ok(R.Route() == "full" and f.route.text:find("Full lap", 1, true), "brd route: switch to the full lap")
-  local dots2 = 0 for _ in pairs(R.dots) do dots2 = dots2 + 1 end
+  ok(R.Route() == "boss" and f.route.text:find("Boss run", 1, true), "brd route: switch to the boss run")
+  -- a boss stop: says so, with how it went against your gear
+  local bossAt
+  for i = 1, R.Count() do if R.Stop(i).boss then bossAt = i break end end
+  ok(bossAt and R.Stop(bossAt).ids[1] == 9024, "brd route: the boss run's first boss is Loregrain")
+  R.Jump(bossAt)
+  ok(f.next.text:find("Boss", 1, true) and f.next.text:find("Your gear: go for it", 1, true), "brd route: a boss stop: Boss, and your gear's verdict")
+  ok(R.dots[bossAt].boss, "brd route: boss stops are marked on the map")
+  -- picking his pocket doesn't count as done: killing him does
+  targetNpc = 9024
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "pp", 921)
+  ok(R.At() == bossAt, "brd route: picking a boss's pocket isn't the boss done")
+  CombatLogGetCurrentEventInfo = function() return 0, "UNIT_DIED", false, nil, nil, 0, 0, "Creature-0-1-0-5-9024-0000ABCDEF", "Pyromancer Loregrain" end
+  fire("COMBAT_LOG_EVENT_UNFILTERED")
+  ok(R.At() == bossAt + 1, "brd route: the boss dies: on to the next stop")
+  CombatLogGetCurrentEventInfo = nil
+  scripts[f.switch].OnClick(f.switch)
+  ok(R.Route() == "full" and f.route.text:find("Full lap", 1, true), "brd route: then the full lap")
   local stops2 = 0 for _, st in ipairs(ns.BRD_ROUTES.full.steps) do stops2 = stops2 + #st.stops end
   ok(R.Count() == stops2, "brd route: the map redraws for the full lap")
   scripts[f.switch].OnClick(f.switch)

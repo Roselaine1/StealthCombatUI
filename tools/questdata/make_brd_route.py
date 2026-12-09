@@ -23,8 +23,13 @@ def rows(t):
         yield {c: r[i] for c, i in ix.items()}
 
 tmpl = {r["Entry"]: r for r in rows("creature_template")}
+BOSSES = {9024, 9499, 9041, 9042, 9056}   # Loregrain, Plugger, Warder Stilgiss, Verek, Fineous Darkvire
+boss_spawns = {}
 spawns = []
 for r in rows("creature"):
+    if r["map"] == 230 and r["id"] in BOSSES:
+        t = tmpl.get(r["id"])
+        boss_spawns[r["id"]] = {"id": r["id"], "name": t["Name"], "x": r["position_x"], "y": r["position_y"], "z": r["position_z"]}
     if r["map"] != 230:
         continue
     t = tmpl.get(r["id"])
@@ -79,8 +84,15 @@ def clusters(mobs, radius=12):
 def build(steps):
   route = []
   here = ENTRANCE
-  for n, (title, tip, mobs) in enumerate(steps, 1):
+  for n, step in enumerate(steps, 1):
+    title, tip, mobs = step[0], step[1], step[2]
+    bosses = step[3] if len(step) > 3 else []
     stops = clusters(mobs)
+    note = {}
+    for ids, say in bosses:   # a boss (and whoever fights beside it) is a stop of its own
+        g = [dict(boss_spawns[i]) for i in ids]
+        g[0]["boss"] = say
+        stops.append(g)
     centre = lambda g: (sum(s["x"] for s in g) / len(g), sum(s["y"] for s in g) / len(g), sum(s["z"] for s in g) / len(g))
     ordered = []
     start = here
@@ -91,7 +103,7 @@ def build(steps):
         here = centre(g)[:2]
     # then shorten it (2-opt): the walk from where you came in, through every stop, to where the
     # next step begins, so a step doesn't wander off and come back across itself
-    nxt = steps[n][2] if n < len(steps) else None
+    nxt = (steps[n][2] or [boss_spawns[i] for ids, _ in steps[n][3] for i in ids]) if n < len(steps) else None
     end = (sum(s["x"] for s in nxt) / len(nxt), sum(s["y"] for s in nxt) / len(nxt)) if nxt else None
     pts = [centre(g)[:2] for g in ordered]
     def cost(order):
@@ -123,7 +135,22 @@ LOOP = [
     ("Dark Iron Highway, again", "Pick the Highway again on your way round.", H[2]),
     ("Ring of Law, again", "One more circle of the middle floor, then leave at about 12 minutes and reset. Leaving earlier wastes one of your 5 entries an hour.", RING[2]),
 ]
-ROUTES = [("loop", "12-minute loop", LOOP), ("full", "Full lap", STEPS)]
+# The boss run (after a video of a 4-boss BRD route for Forever): the Ring of Law, Loregrain, the
+# Manufactory, Plugger, then the Black Vault's Warder Stilgiss and Fineous Darkvire, and out past the
+# Ring. Each boss says how it went against Rose's gear check (December 2026).
+BOSS = [
+    RING,
+    ("Loregrain's room", "Sap both Twilight Emissaries, then Pyromancer Loregrain: Garrote, Kick every cast, click his totem to break it, Evasion for his big hits. Vanish to the side after so the adds don't follow.",
+     LORE[2], [([9024], "Pyromancer Loregrain. Your gear: go for it.")]),
+    ("Manufactory", "Take the hallway skip to the golem rooms: pick the Weapon Technicians and Doomforge Craftsmen on the way to the Bar.", MANU[2]),
+    ("Grim Guzzler", "Sell your food and grays to Plugger Spazzring first (you can't once he's dead), then pick him for the Grim Guzzler Key.", [],
+     [([9499], "Plugger Spazzring. Your gear: risky. Only with Evasion ready: Garrote, and when he casts, run round a corner to break line of sight.")]),
+    ("Black Vault", "On to the Black Vault.", [],
+     [([9041, 9042], "Warder Stilgiss, with his dog Verek. Your gear: should be fine."),
+      ([9056], "Fineous Darkvire. Your gear: skip for now (he hits like Plugger with more health). Press Skip.")]),
+    ("Ring of Law, again", "Back past the Ring: one more circle of the middle floor (pockets refilled), then leave and reset.", RING[2]),
+]
+ROUTES = [("loop", "12-minute loop", LOOP), ("boss", "Boss run", BOSS), ("full", "Full lap", STEPS)]
 
 def lua_str(v): return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
 def plural(name, n):
@@ -146,7 +173,11 @@ with open(out, "w", encoding="utf-8") as f:
             for (x, y, z), g in stops:
                 names = Counter(s["name"] for s in g)
                 say = ", ".join(("%d %s" % (c, plural(nm, c))) if c > 1 else nm for nm, c in names.most_common())
-                f.write("        { %.1f, %.1f, %.1f, { %s }, %s },\n" % (x, y, z, ", ".join(str(s["id"]) for s in g), lua_str(say)))
+                boss = next((s["boss"] for s in g if s.get("boss")), None)
+                if boss:
+                    f.write("        { %.1f, %.1f, %.1f, { %s }, %s, true },\n" % (x, y, z, ", ".join(str(s["id"]) for s in g), lua_str(boss)))
+                else:
+                    f.write("        { %.1f, %.1f, %.1f, { %s }, %s },\n" % (x, y, z, ", ".join(str(s["id"]) for s in g), lua_str(say)))
                 total += len(g)
             f.write("    } },\n")
         f.write("  } },\n")
