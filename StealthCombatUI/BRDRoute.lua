@@ -265,6 +265,33 @@ local function Build()
     mbg:SetAllPoints()
     mbg:SetColorTexture(0.06, 0.08, 0.13, 1)
     f.map = map
+    -- where you start (the instance entrance) and where you end (the last group, then back out)
+    local function Mark(r, g, b, text)
+        local ring = map:CreateTexture(nil, "ARTWORK", nil, -2) -- under the route's dots, so a dot still shows inside
+        ring:SetTexture(DOT)
+        ring:SetSize(18, 18)
+        ring:SetVertexColor(r, g, b)
+        local hole = map:CreateTexture(nil, "ARTWORK", nil, -1)
+        hole:SetTexture(DOT)
+        hole:SetSize(9, 9)
+        hole:SetVertexColor(0.05, 0.06, 0.1)
+        hole:SetPoint("CENTER", ring, "CENTER")
+        local label = map:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        label:SetTextColor(r, g, b)
+        label:SetShadowOffset(1, -1)
+        label:SetText(text)
+        label:SetPoint("LEFT", ring, "RIGHT", 2, 0)
+        return ring, label
+    end
+    R.startMark, R.startLabel = Mark(0.45, 0.92, 0.5, "Start")
+    R.endMark, R.endLabel = Mark(0.98, 0.42, 0.4, "End")
+    R.startLine = map:CreateLine(nil, "ARTWORK")
+    R.startLine:SetThickness(2.5)
+    R.startLine:SetColorTexture(0.45, 0.92, 0.5, 0.9)
+    R.exitLine = map:CreateLine(nil, "BORDER")
+    R.exitLine:SetThickness(1.5)
+    R.exitLine:SetColorTexture(0.98, 0.42, 0.4, 0.45)
+
     R.arrow = map:CreateTexture(nil, "OVERLAY")
     R.arrow:SetTexture(ARROW)
     R.arrow:SetSize(20, 20)
@@ -576,7 +603,27 @@ function R.DrawMap()
         end
     end
     for i = #flat + 1, #dots do dots[i].done, dots[i].current = nil, nil end
+    -- Start at the entrance, End at the last group, and the walk out again
+    local ent = ROUTES.entrance
+    if R.startMark and ent and flat[1] then
+        local ex, ey = MapXY(ent[1], ent[2])
+        local fx, fy = MapXY(flat[1].x, flat[1].y)
+        local lx, ly = MapXY(flat[#flat].x, flat[#flat].y)
+        R.startMark:ClearAllPoints()
+        R.startMark:SetPoint("CENTER", map, "TOPLEFT", ex, ey)
+        R.startMark:Show()
+        R.startLine:SetStartPoint("TOPLEFT", map, ex, ey)
+        R.startLine:SetEndPoint("TOPLEFT", map, fx, fy)
+        R.startLine:Show()
+        R.endMark:ClearAllPoints()
+        R.endMark:SetPoint("CENTER", map, "TOPLEFT", lx, ly)
+        R.endMark:Show()
+        R.exitLine:SetStartPoint("TOPLEFT", map, lx, ly)
+        R.exitLine:SetEndPoint("TOPLEFT", map, ex, ey)
+        R.exitLine:Show()
+    end
 end
+function R.Count() return #flat end
 
 local function Clock(sec)
     sec = math.max(0, math.floor(sec))

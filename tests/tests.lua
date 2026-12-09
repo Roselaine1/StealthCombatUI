@@ -2937,6 +2937,21 @@ do
   local v = (stop1.x - ns.BRD_DRAWN_MAP.tl.x) / (ns.BRD_DRAWN_MAP.br.x - ns.BRD_DRAWN_MAP.tl.x)
   local a1 = R.dots[1].anchors[#R.dots[1].anchors]
   ok(u > 0 and u < 1 and v > 0 and v < 1 and math.abs(a1[4] - u * 300) < 0.5 and math.abs(a1[5] + v * 300) < 0.5, "brd route: the route's stops sit where they are on the drawn map")
+  -- where you start (the instance entrance) and where you end (the last group, then out)
+  local function at(t) local a = t.anchors[#t.anchors] return a[4], a[5] end
+  local D = ns.BRD_DRAWN_MAP
+  local ent = ns.BRD_ROUTES.entrance
+  local sx, sy = at(R.startMark)
+  local eu = (ent[2] - D.tl.y) / (D.br.y - D.tl.y) * 300
+  local ev = -(ent[1] - D.tl.x) / (D.br.x - D.tl.x) * 300
+  ok(R.startMark:IsShown() and math.abs(sx - eu) < 0.5 and math.abs(sy - ev) < 0.5, "brd route: Start marked at the instance entrance")
+  ok(R.startLabel.text:find("Start", 1, true), "brd route: labelled Start")
+  local last = R.Stop(#R.dots > 0 and R.Count() or 1)
+  local lx, ly = at(R.endMark)
+  local lu = (last.y - D.tl.y) / (D.br.y - D.tl.y) * 300
+  ok(R.endMark:IsShown() and math.abs(lx - lu) < 0.5, "brd route: End marked at the last group")
+  ok(R.endLabel.text:find("End", 1, true), "brd route: labelled End")
+  ok(R.startLine:IsShown() and R.exitLine:IsShown(), "brd route: a line from the entrance to the first group, and from the last one back out")
   local realDrawn = ns.BRD_DRAWN_MAP
   ns.BRD_DRAWN_MAP = nil
   R.DrawMap()
