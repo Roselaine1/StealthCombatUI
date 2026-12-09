@@ -78,7 +78,8 @@ local function Mine()
     return ok and willPlay and true or false
 end
 
-local f, scene, actor, slash, stamp, flash, caption, housing, glass, back, topBar, bottomBar
+local f, scene, slash, stamp, flash, caption, housing, glass, back, topBar, bottomBar
+local loadedFor -- the GUID whose model is loaded (loaded at the finisher, while it's still alive)
 local look
 local show -- { start, hold, fell, slashed, stamped, quiet }
 
@@ -99,17 +100,10 @@ local function Build()
     back = f:CreateTexture(nil, "BACKGROUND")
     back:SetColorTexture(0.07, 0.07, 0.075, 1)
 
-    scene = CreateFrame("ModelScene", nil, f)
+    -- the target's face: the same kind of portrait model as the intel panel's, which shows mobs on
+    -- Forever (a 3D scene didn't)
+    scene = CreateFrame("PlayerModel", nil, f)
     scene:SetFrameLevel(f:GetFrameLevel() + 1)
-    actor = scene.CreateActor and scene:CreateActor() or nil
-    Try(scene, "SetCameraFieldOfView", 0.6)
-    Try(scene, "SetCameraNearClip", 0.05)
-    Try(scene, "SetCameraFarClip", 100)
-    Try(scene, "SetLightVisible", true)
-    Try(scene, "SetLightType", 0) -- directional (1 is a point light: a black silhouette)
-    Try(scene, "SetLightDirection", 0.6, -0.5, -0.4)
-    Try(scene, "SetLightAmbientColor", 0.45, 0.45, 0.45)
-    Try(scene, "SetLightDiffuseColor", 0.95, 0.95, 0.95)
 
     local over = CreateFrame("Frame", nil, f)
     over:SetAllPoints()
@@ -142,7 +136,7 @@ local function Build()
     end)
     ns.Scalable(f, "killcam", function(point, x, y) DB().point = { point, x, y } end)
 
-    K.frame, K.actor, K.slash, K.stamp, K.caption, K.housing, K.glass = f, actor, slash, stamp, caption, housing, glass
+    K.frame, K.actor, K.slash, K.stamp, K.caption, K.housing, K.glass = f, scene, slash, stamp, caption, housing, glass
 end
 
 -- Lay the window out in a look.
@@ -189,22 +183,21 @@ local function Dress(L)
     if stamp.SetRotation then stamp:SetRotation(L.tilt) end
 end
 
--- The camera on the face: in front of the model, at head height, near enough to fill the screen.
+-- The face, close: the portrait zoom, pushing in a little as it plays.
 local function FrameFace(push)
-    local tall = 2
-    if actor and actor.GetActiveBoundingBox then
-        local ok, b, t, c, _, _, top = pcall(actor.GetActiveBoundingBox, actor)
-        if ok then
-            if type(b) == "number" and type(top) == "number" then tall = top - c
-            elseif type(b) == "table" and type(t) == "table" and b.z and t.z then tall = t.z - b.z end
-        end
-    end
-    if not (tall and tall > 0.2) then tall = 2 end
-    local head = tall * 0.86
-    local dist = tall * 0.7 * (push or 1)
-    Try(scene, "SetCameraPosition", -dist, 0, head)
-    Try(scene, "SetCameraOrientationByYawPitchRoll", 0, 0, 0)
+    Try(scene, "SetPortraitZoom", math.min(1, 0.82 + 0.1 * (1 - (push or 1)) * 12))
 end
+
+-- Load the target's model now, while it's alive and the finisher is on its way: loading it as it
+-- dies can come too late (or not at all) for a creature.
+local function Ready(unit)
+    if not f then Build() end
+    local guid = Known(UnitGUID(unit))
+    if guid and guid == loadedFor then return end
+    Try(scene, "SetUnit", unit)
+    loadedFor = guid
+end
+K.Ready = Ready
 
 local function Sound(file)
     if file and not show.quiet then ns.PlayEffect(file, DB().volume, "SFX") end
@@ -224,14 +217,9 @@ local function Start(unit, hold, what)
     if name == "" then name = nil end
     if look.nameOnly and name then what = nil end -- on the viewer's small screen: just the name
     caption:SetText(what and name and (what .. "  ·  " .. name) or what or name or "")
-    if actor then
-        Try(actor, "SetModelByUnit", unit, false, true, true)
-        Try(actor, "SetDesaturation", 1)
-        Try(actor, "SetPosition", 0, 0, 0)
-        Try(actor, "SetYaw", math.pi)
-        Try(actor, "SetAnimation", 0)
-        Try(actor, "Show")
-    end
+    Ready(unit)
+    Try(scene, "SetDesaturation", 1)
+    Try(scene, "SetAnimation", 0)
     show = { start = GetTime(), hold = hold or HOLD, quiet = UnderKillSound(unit) }
     FrameFace(1.08)
     flash:SetAlpha(0)
@@ -248,7 +236,8 @@ local function Finish()
     show = nil
     f:Hide()
     f:EnableMouse(false)
-    if actor then Try(actor, "ClearModel") end
+    Try(scene, "ClearModel")
+    loadedFor = nil
 end
 
 local function Animate()
@@ -273,7 +262,7 @@ local function Animate()
     -- it falls
     if t >= FALL_AT and not show.fell then
         show.fell = true
-        if actor then Try(actor, "SetAnimation", 1) end
+        Try(scene, "SetAnimation", 1)
     end
     caption:SetAlpha(math.min(1, math.max(0, (t - 0.35) / 0.2)))
     -- the stamp slams down
@@ -294,7 +283,10 @@ local finisherAt, finisherName, secretCastAt, lastCombo, lastShownGUID
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if unit ~= "player" then return end
     if ns.IsSecret(spellID) then secretCastAt = GetTime() return end
-    if EVISCERATE[spellID] then finisherAt, finisherName = GetTime(), "Eviscerate" end
+    if EVISCERATE[spellID] then
+        finisherAt, finisherName = GetTime(), "Eviscerate"
+        if DB().enabled and UnitExists("target") then pcall(Ready, "target") end
+    end
 end)
 
 ns.On("UNIT_POWER_UPDATE", function(_, unit, kind)
@@ -306,6 +298,7 @@ ns.On("UNIT_POWER_UPDATE", function(_, unit, kind)
     if lastCombo and lastCombo > 0 and cp == 0 and secretCastAt and now - secretCastAt < 0.3
         and Known(UnitIsDead("target")) == false and not (finisherAt and now - finisherAt < 0.3) then
         finisherAt, finisherName = now, nil
+        if DB().enabled and UnitExists("target") then pcall(Ready, "target") end
     end
     lastCombo = cp
 end)

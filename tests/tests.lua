@@ -2631,19 +2631,12 @@ do
   local actors = {}
   CreateFrame = function(kind, name, parent, template)
     local f = realCreate(kind, name, parent, template)
-    if kind == "ModelScene" then
-      f.SetCameraPosition = function(self, x, y, z) self.cam = { x, y, z } end
-      f.CreateActor = function()
-        local a = setmetatable({ shown = true }, { __index = function(t, k) if type(k) == "string" and k:match("^%u") then return function() end end end })
-        a.SetModelByUnit = function(self, u) self.unit = u end
-        a.SetDesaturation = function(self, v) self.desat = v end
-        a.SetAnimation = function(self, id) self.anim = id end
-        a.Show = function(self) self.shown = true end
-        a.Hide = function(self) self.shown = false end
-        a.GetActiveBoundingBox = function() return { x = 0, y = 0, z = 0 }, { x = 1, y = 1, z = 2 } end
-        table.insert(actors, a)
-        return a
-      end
+    if kind == "PlayerModel" and parent and parent == rawget(_G, "SCUI_KillCam") then
+      f.SetUnit = function(self, u) self.unit = u; self.loads = (self.loads or 0) + 1 end
+      f.SetDesaturation = function(self, v) self.desat = v end
+      f.SetAnimation = function(self, id) self.anim = id end
+      f.SetPortraitZoom = function(self, z) self.zoom = z end
+      table.insert(actors, f)
     end
     return f
   end
@@ -2672,6 +2665,7 @@ do
   ok(K.frame and K.frame:IsShown(), "killcam: Eviscerate the killing blow: the window")
   local a = K.actor
   ok(a and a.unit == "target" and a.desat == 1, "killcam: the target's own model, drained gray")
+  ok(a.loads == 1, "killcam: its model loaded once, when you cast the finisher (still alive), not again as it dies")
   ok(K.caption.text == "Defias Pillager", "killcam: the name, in the bottom bar of the viewer's small screen")
   ok(not heard("killcam_slash"), "killcam: the slash's sound waits for the slash")
   ok(K.housing.texture:find("killcam_viewer", 1, true) and K.slash.texture:find("killcam_slash_ink", 1, true)
