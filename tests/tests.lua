@@ -2823,10 +2823,16 @@ do
     return b
   end
   local foo, bar = Fake("LibDBIcon10_Questie"), Fake("LibDBIcon10_Details")
+  local fooSetPoint, fooClear = foo.SetPoint, foo.ClearAllPoints
   local custom = Fake("AtlasButton")
   local tracking, mail = Fake("MiniMapTracking"), Fake("MiniMapMailFrame")
+  -- a button its addon keeps hidden (you turned it off in that addon), and a frame the game made
+  local hidden = Fake("LibDBIcon10_Hidden"); hidden:Hide()
+  local blizz = Fake("ForeverLayerButton")
+  local realSecure = issecurevariable
+  issecurevariable = function(t, name) if (name or t) == "ForeverLayerButton" then return true end return false, "SomeAddon" end
   local ours = StealthCombatUI_MinimapBtn
-  local kids = { foo, bar, custom, tracking, mail }
+  local kids = { foo, bar, custom, tracking, mail, hidden, blizz }
   local realKids = Minimap.GetChildren
   Minimap.GetChildren = function() return unpack(kids) end
   fire("PLAYER_ENTERING_WORLD"); runTimers()
@@ -2834,6 +2840,8 @@ do
   ok(G.button and panel, "minimap gatherer: its button and panel")
   ok(foo.parent == panel and bar.parent == panel and custom.parent == panel, "minimap gatherer: addon buttons gathered into its panel")
   ok(tracking.parent == Minimap and mail.parent == Minimap, "minimap gatherer: the game's own minimap buttons left alone")
+  ok(blizz.parent == Minimap, "minimap gatherer: anything the game made is left alone, whatever it's called")
+  ok(not hidden:IsShown(), "minimap gatherer: a button its addon hides stays hidden")
   ok(not ours or ours.parent ~= panel, "minimap gatherer: StealthCombatUI's own button stays on the minimap")
   ok(not panel:IsShown(), "minimap gatherer: closed to start")
   for _, fr in ipairs({ G.button, panel }) do
@@ -2847,20 +2855,29 @@ do
   scripts[G.button].OnDragStop(G.button)
   scripts[G.button].OnClick(G.button, "LeftButton")
   ok(panel:IsShown(), "minimap gatherer: click: they show")
-  -- their addon tries to put it back on the minimap edge: it stays in the panel
-  local at = #foo.anchors
+  -- their addon tries to put it back on the minimap edge: it goes back into the panel (a secure hook,
+  -- not a replaced function: replacing a frame's functions can get the addon blamed by the game)
+  ok(foo.SetPoint == fooSetPoint and foo.ClearAllPoints == fooClear, "minimap gatherer: the button's own functions aren't replaced")
   foo:SetPoint("CENTER", Minimap, "CENTER", 80, 0)
-  ok(#foo.anchors == at, "minimap gatherer: a gathered button stays put when its addon moves it")
+  if hooks.SetPoint then hooks.SetPoint(foo, "CENTER", Minimap, "CENTER", 80, 0) end -- (the game runs the hook after it)
+  local last = foo.anchors[#foo.anchors]
+  ok(last and last[2] == panel, "minimap gatherer: a gathered button goes back into the panel when its addon moves it")
   -- a button an addon makes later
   local late = Fake("LibDBIcon10_ArtisanLedger")
   table.insert(kids, late)
   clock = clock + 10; runTimers()
   G.Scan()
   ok(late.parent == panel, "minimap gatherer: a button made later is gathered too")
-  ok(G.Count() == 4, "minimap gatherer: counts them")
+  ok(G.Count() == 4, "minimap gatherer: counts the ones you can see (not the hidden one)")
+  hidden:Show()
+  if scripts[hidden] and scripts[hidden].OnShow then scripts[hidden].OnShow(hidden) end
+  ok(G.Count() == 5, "minimap gatherer: its addon shows it again: it's counted and laid out")
+  hidden:Hide()
+  if scripts[hidden] and scripts[hidden].OnHide then scripts[hidden].OnHide(hidden) end
   scripts[G.button].OnClick(G.button, "LeftButton")
   ok(not panel:IsShown(), "minimap gatherer: click again: they go")
   Minimap.GetChildren = realKids
+  issecurevariable = realSecure
 end
 
 -- BRD pickpocket route: the steps in a small window with a map of the path, moving on as you pick

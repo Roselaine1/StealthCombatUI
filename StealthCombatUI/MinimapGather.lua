@@ -44,11 +44,20 @@ local button, panel
 
 -- === WHICH BUTTONS ============================================================
 
+-- Whether an addon made this frame: the game marks the names its own code set as secure. Anything the
+-- game made is never touched, whatever it's called (Forever adds minimap buttons of its own).
+local function MadeByAddon(name)
+    if not issecurevariable then return true end
+    local ok, secure = pcall(issecurevariable, name)
+    return ok and not secure
+end
+
 local function Gatherable(f)
     if gathered[f] or f == button or f == panel then return false end
     local name = Call(f, "GetName")
     if type(name) ~= "string" or ns.IsSecret(name) then return false end
     if BLIZZARD[name] or name:match("^SCUI_") or name:match("^StealthCombatUI") then return false end
+    if not MadeByAddon(name) then return false end
     if Call(f, "IsForbidden") or Call(f, "IsProtected") then return false end
     local kind = Call(f, "GetObjectType")
     if kind ~= "Button" and kind ~= "Frame" and kind ~= "CheckButton" then return false end
@@ -62,17 +71,30 @@ end
 
 -- === THE PANEL ================================================================
 
+local placing = false -- while the panel itself is placing buttons (so its own moves don't re-trigger)
+
+-- The buttons you can see: one its addon hides (you turned it off there) stays hidden and isn't counted.
+local function Shown()
+    local list = {}
+    for _, f in ipairs(order) do if Call(f, "IsShown") then list[#list + 1] = f end end
+    return list
+end
+
 local function Layout()
-    local n = #order
+    local shown = Shown()
+    local n = #shown
     local cols = math.max(1, math.min(n, DB().columns or 6))
     local rows = math.max(1, math.ceil(n / cols))
     panel:SetSize(cols * (SIZE + GAP) + GAP, rows * (SIZE + GAP) + GAP)
-    for i, f in ipairs(order) do
+    placing = true
+    for i, f in ipairs(shown) do
         local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
-        local g = gathered[f]
-        g.clear(f)
-        g.place(f, "TOPLEFT", panel, "TOPLEFT", GAP + col * (SIZE + GAP), -(GAP + row * (SIZE + GAP)))
+        pcall(function()
+            f:ClearAllPoints()
+            f:SetPoint("TOPLEFT", panel, "TOPLEFT", GAP + col * (SIZE + GAP), -(GAP + row * (SIZE + GAP)))
+        end)
     end
+    placing = false
     -- open toward the middle of the screen
     local bx = Call(button, "GetCenter") or 0
     local half = (Call(UIParent, "GetWidth") or 0) / 2
@@ -82,17 +104,25 @@ local function Layout()
     if button.count then button.count:SetText(n > 0 and tostring(n) or "") end
 end
 
--- Take a button off the minimap and into the panel. Its addon may try to put it back on the
--- minimap's edge (on drag, on reload of its settings): those moves are ignored while it's here.
+-- Its addon moved it (back to the minimap's edge, on drag or when it reloads its settings): put it
+-- back in the panel. A secure hook runs after their move; the button's own functions are never
+-- replaced (replacing them can get this addon blamed for actions the game blocks).
+local function KeepInPanel(self)
+    if placing or not gathered[self] then return end
+    Layout()
+end
+
+-- Take a button off the minimap and into the panel. Shown or hidden is left to its addon.
 local function Gather(f)
-    local g = { place = f.SetPoint, clear = f.ClearAllPoints, parent = Call(f, "GetParent") }
-    gathered[f] = g
+    gathered[f] = { parent = Call(f, "GetParent") }
     order[#order + 1] = f
     Call(f, "SetParent", panel)
-    f.SetPoint = function() end
-    f.ClearAllPoints = function() end
     Call(f, "SetFrameStrata", "DIALOG")
-    Call(f, "Show")
+    pcall(hooksecurefunc, f, "SetPoint", KeepInPanel)
+    if f.HookScript then
+        pcall(f.HookScript, f, "OnShow", function() if not placing then Layout() end end)
+        pcall(f.HookScript, f, "OnHide", function() if not placing then Layout() end end)
+    end
 end
 
 function G.Scan()
@@ -114,7 +144,7 @@ function G.Scan()
     end
 end
 
-function G.Count() return #order end
+function G.Count() return #Shown() end
 
 -- === THE BUTTON ===============================================================
 
@@ -165,7 +195,7 @@ local function Build()
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("Addon buttons", 0.4, 0.8, 1.0)
-        GameTooltip:AddLine(("Click: show or hide them (%d)"):format(#order), 0.9, 0.9, 0.9)
+        GameTooltip:AddLine(("Click: show or hide them (%d)"):format(G.Count()), 0.9, 0.9, 0.9)
         GameTooltip:AddLine("Drag: move this around the minimap", 0.7, 0.85, 1.0)
         GameTooltip:Show()
     end)
