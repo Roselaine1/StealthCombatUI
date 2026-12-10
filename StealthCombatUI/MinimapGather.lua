@@ -1,6 +1,7 @@
 -- StealthCombatUI — Minimap button gatherer
 -- One button on the minimap's edge holds every other addon's minimap button (Questie, Details,
--- Atlas, anything made with LibDBIcon or parked on the minimap): click it and they open in a small
+-- Atlas, anything made with LibDBIcon, parked on the minimap or hung on the screen against its edge,
+-- and addons that only sit in the game's addon list menu): click it and they open in a small
 -- panel beside it, click again and they tuck away. The game's own minimap buttons (tracking, mail,
 -- the clock, zoom...) and StealthCombatUI's own button stay where they are. Buttons an addon makes
 -- later are gathered too. Drag the gatherer around the minimap's edge to move it.
@@ -74,17 +75,26 @@ end
 local placing = false -- while the panel itself is placing buttons (so its own moves don't re-trigger)
 
 -- The buttons you can see: one its addon hides (you turned it off there) stays hidden and isn't counted.
+-- The buttons you can see: one its addon hides (you turned it off there) stays hidden and isn't
+-- counted, and nor is one that's shown but see-through (it would leave an empty spot).
+local function Visible(f)
+    if not Call(f, "IsShown") then return false end
+    local a = Call(f, "GetAlpha")
+    return a == nil or a > 0.05
+end
+
 local function Shown()
     local list = {}
-    for _, f in ipairs(order) do if Call(f, "IsShown") then list[#list + 1] = f end end
+    for _, f in ipairs(order) do if Visible(f) then list[#list + 1] = f end end
     return list
 end
 
 local function Layout()
     local shown = Shown()
     local n = #shown
-    local cols = math.max(1, math.min(n, DB().columns or 6))
-    local rows = math.max(1, math.ceil(n / cols))
+    -- even rows: as few rows as the width allows, then as narrow as that number of rows needs
+    local rows = math.max(1, math.ceil(n / math.max(1, DB().columns or 6)))
+    local cols = math.max(1, math.ceil(n / rows))
     panel:SetSize(cols * (SIZE + GAP) + GAP, rows * (SIZE + GAP) + GAP)
     placing = true
     for i, f in ipairs(shown) do
@@ -95,12 +105,12 @@ local function Layout()
         end)
     end
     placing = false
-    -- open toward the middle of the screen
+    -- beside the button, toward the middle of the screen (so it doesn't sit over the minimap)
     local bx = Call(button, "GetCenter") or 0
     local half = (Call(UIParent, "GetWidth") or 0) / 2
     panel:ClearAllPoints()
-    if bx > half then panel:SetPoint("TOPRIGHT", button, "BOTTOMLEFT", 0, 0)
-    else panel:SetPoint("TOPLEFT", button, "BOTTOMRIGHT", 0, 0) end
+    if bx > half then panel:SetPoint("TOPRIGHT", button, "TOPLEFT", -4, 4)
+    else panel:SetPoint("TOPLEFT", button, "TOPRIGHT", 4, 4) end
     if button.count then button.count:SetText(n > 0 and tostring(n) or "") end
 end
 
@@ -125,19 +135,86 @@ local function Gather(f)
     end
 end
 
+-- Placed against the minimap (an older addon's button hung on the screen, anchored to it).
+local MINIMAP = {}
+local function OnMinimap(f)
+    local ok, _, rel = pcall(f.GetPoint, f, 1)
+    return ok and rel ~= nil and MINIMAP[rel] or false
+end
+
+-- Addons with no minimap button that sit in the game's addon list menu (AddonCompartmentFrame) get
+-- a button of their own in the panel, doing what their menu entry does. Skipped when the addon
+-- already has a minimap button here (its name shows in the button's).
+G.compartment = {}
+local function Squash(t) return (tostring(t or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("[^%w]", ""):lower()) end
+local function Compartment()
+    local acf = AddonCompartmentFrame
+    local list = acf and acf.registeredAddons
+    if type(list) ~= "table" then return false end
+    local have = {}
+    for _, f in ipairs(order) do have[#have + 1] = Squash(Call(f, "GetName")) end
+    local added = false
+    for _, info in ipairs(list) do
+        local key = Squash(info.text)
+        local dupe = key == "" or key:find("stealthcombatui", 1, true)
+        for _, n in ipairs(have) do if key ~= "" and n:find(key, 1, true) then dupe = true end end
+        if not dupe and not G.compartment[key] then
+            local b = CreateFrame("Button", nil, panel)
+            b:SetSize(31, 31)
+            local icon = b:CreateTexture(nil, "BACKGROUND")
+            icon:SetSize(20, 20)
+            icon:SetPoint("CENTER")
+            icon:SetTexture(info.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+            local border = b:CreateTexture(nil, "OVERLAY")
+            border:SetSize(53, 53)
+            border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+            border:SetPoint("TOPLEFT")
+            b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            b:SetScript("OnClick", function(self, mouse) if info.func then pcall(info.func, info.text, mouse) end end)
+            b:SetScript("OnEnter", function(self)
+                if info.funcOnEnter then pcall(info.funcOnEnter, self) return end
+                GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+                GameTooltip:AddLine(tostring(info.text or ""))
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function(self)
+                if info.funcOnLeave then pcall(info.funcOnLeave, self) end
+                GameTooltip:Hide()
+            end)
+            b.parent = panel
+            b:Show()
+            G.compartment[key] = b
+            G.compartment[#G.compartment + 1] = b
+            gathered[b] = { own = true }
+            order[#order + 1] = b
+            added = true
+        end
+    end
+    return added
+end
+
 function G.Scan()
     if not panel then return end
     local found = false
-    for _, parent in ipairs({ Minimap, MinimapBackdrop, MinimapCluster }) do
-        if parent and parent.GetChildren then
+    MINIMAP[Minimap] = true
+    if MinimapBackdrop then MINIMAP[MinimapBackdrop] = true end
+    if MinimapCluster then MINIMAP[MinimapCluster] = true end
+    -- (built without gaps: ipairs stops at the first missing one, and not every client has them all)
+    local parents = {}
+    for _, p in pairs({ Minimap, MinimapBackdrop or false, MinimapCluster or false, UIParent }) do
+        if p then parents[#parents + 1] = p end
+    end
+    for _, parent in ipairs(parents) do
+        if parent.GetChildren then
             local kids = { pcall(parent.GetChildren, parent) }
             if table.remove(kids, 1) then
                 for _, f in ipairs(kids) do
-                    if type(f) == "table" and Gatherable(f) then Gather(f) found = true end
+                    if type(f) == "table" and (parent ~= UIParent or OnMinimap(f)) and Gatherable(f) then Gather(f) found = true end
                 end
             end
         end
     end
+    if Compartment() then found = true end
     if found then
         table.sort(order, function(a, b) return (Call(a, "GetName") or "") < (Call(b, "GetName") or "") end)
         Layout()
@@ -159,7 +236,7 @@ end
 
 local function Toggle()
     if panel:IsShown() then panel:Hide() DB().open = false
-    else Layout() panel:Show() DB().open = true end
+    else G.Scan() Layout() panel:Show() DB().open = true end
 end
 G.Toggle = Toggle
 
@@ -207,7 +284,13 @@ local function Build()
     panel:SetClampedToScreen(true)
     local bg = panel:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetColorTexture(0.03, 0.04, 0.07, 0.92)
+    bg:SetColorTexture(0.03, 0.04, 0.07, 0.88)
+    for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
+        local t = panel:CreateTexture(nil, "BORDER")
+        t:SetColorTexture(0.62, 0.5, 0.26, 0.85)
+        t:SetPoint(e[1]); t:SetPoint(e[2])
+        if e[3] == 1 then t:SetWidth(1) else t:SetHeight(1) end
+    end
     panel:Hide()
     G.panel = panel
     Place()

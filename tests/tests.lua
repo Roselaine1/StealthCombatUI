@@ -2849,10 +2849,28 @@ do
   -- a button its addon keeps hidden (you turned it off in that addon), and a frame the game made
   local hidden = Fake("LibDBIcon10_Hidden"); hidden:Hide()
   local blizz = Fake("ForeverLayerButton")
+  -- a frame that counts as shown but draws nothing (see-through): no empty spot for it
+  local ghost = Fake("LibDBIcon10_Ghost"); ghost.alpha = 0; ghost.GetAlpha = function(self) return self.alpha end
+  -- an older addon's button hung on the screen, not the minimap, but placed against its edge
+  local onScreen = CreateFrame("Button", "OldAddonMinimapButton", UIParent)
+  onScreen.GetName = function() return "OldAddonMinimapButton" end
+  onScreen.GetObjectType = function() return "Button" end
+  onScreen.SetParent = function(self, p) self.parent = p end
+  onScreen.GetParent = function(self) return self.parent end
+  onScreen.IsProtected = function() return false end
+  onScreen.GetWidth = function() return 31 end
+  onScreen:SetPoint("CENTER", Minimap, "CENTER", -70, 20)
+  onScreen.GetPoint = function(self, i) local a = self.anchors[1] return a[1], a[2], a[3], a[4], a[5] end
+  onScreen:Show()
+  local realUIKids = UIParent.GetChildren
+  UIParent.GetChildren = function() return onScreen end
+  -- an addon with no minimap button, only in the game's addon list menu (Stars Aloft is one)
+  local clicked
+  AddonCompartmentFrame = { registeredAddons = { { text = "Stars Aloft", icon = "Interface\\Icons\\INV_Misc_Spyglass_02", func = function() clicked = true end } } }
   local realSecure = issecurevariable
   issecurevariable = function(t, name) if (name or t) == "ForeverLayerButton" then return true end return false, "SomeAddon" end
   local ours = StealthCombatUI_MinimapBtn
-  local kids = { foo, bar, custom, tracking, mail, hidden, blizz }
+  local kids = { foo, bar, custom, tracking, mail, hidden, blizz, ghost }
   local realKids = Minimap.GetChildren
   Minimap.GetChildren = function() return unpack(kids) end
   fire("PLAYER_ENTERING_WORLD"); runTimers()
@@ -2862,6 +2880,11 @@ do
   ok(tracking.parent == Minimap and mail.parent == Minimap, "minimap gatherer: the game's own minimap buttons left alone")
   ok(blizz.parent == Minimap, "minimap gatherer: anything the game made is left alone, whatever it's called")
   ok(not hidden:IsShown(), "minimap gatherer: a button its addon hides stays hidden")
+  ok(onScreen.parent == panel, "minimap gatherer: a button hung on the screen against the minimap's edge is gathered too")
+  local entry = G.compartment and G.compartment[1]
+  ok(entry and entry:IsShown() and entry.parent == panel, "minimap gatherer: an addon only in the addon list menu gets a button in the panel")
+  scripts[entry].OnClick(entry, "LeftButton")
+  ok(clicked, "minimap gatherer: and clicking it does what that addon's menu entry does")
   ok(not ours or ours.parent ~= panel, "minimap gatherer: StealthCombatUI's own button stays on the minimap")
   ok(not panel:IsShown(), "minimap gatherer: closed to start")
   for _, fr in ipairs({ G.button, panel }) do
@@ -2888,15 +2911,20 @@ do
   clock = clock + 10; runTimers()
   G.Scan()
   ok(late.parent == panel, "minimap gatherer: a button made later is gathered too")
-  ok(G.Count() == 4, "minimap gatherer: counts the ones you can see (not the hidden one)")
+  ok(G.Count() == 6, "minimap gatherer: counts the ones you can see (not the hidden one, not the see-through one)")
+  -- even rows, no gaps: every placed button sits on the grid in order
+  local placedGhost = ghost.anchors and ghost.anchors[#ghost.anchors]
+  ok(not placedGhost or placedGhost[2] ~= panel, "minimap gatherer: the see-through one doesn't take a spot")
   hidden:Show()
   if scripts[hidden] and scripts[hidden].OnShow then scripts[hidden].OnShow(hidden) end
-  ok(G.Count() == 5, "minimap gatherer: its addon shows it again: it's counted and laid out")
+  ok(G.Count() == 7, "minimap gatherer: its addon shows it again: it's counted and laid out")
   hidden:Hide()
   if scripts[hidden] and scripts[hidden].OnHide then scripts[hidden].OnHide(hidden) end
   scripts[G.button].OnClick(G.button, "LeftButton")
   ok(not panel:IsShown(), "minimap gatherer: click again: they go")
   Minimap.GetChildren = realKids
+  UIParent.GetChildren = realUIKids
+  AddonCompartmentFrame = nil
   issecurevariable = realSecure
 end
 
