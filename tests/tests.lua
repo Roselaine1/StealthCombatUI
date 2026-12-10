@@ -2970,10 +2970,12 @@ do
   targetNpc = 9024
   fire("UNIT_SPELLCAST_SUCCEEDED", "player", "pp", 921)
   ok(R.At() == bossAt, "brd route: picking a boss's pocket isn't the boss done")
-  CombatLogGetCurrentEventInfo = function() return 0, "UNIT_DIED", false, nil, nil, 0, 0, "Creature-0-1-0-5-9024-0000ABCDEF", "Pyromancer Loregrain" end
-  fire("COMBAT_LOG_EVENT_UNFILTERED")
-  ok(R.At() == bossAt + 1, "brd route: the boss dies: on to the next stop")
-  CombatLogGetCurrentEventInfo = nil
+  -- the boss dies: seen on your target (the combat log is off limits to addons on this client)
+  local realDead = UnitIsDead
+  UnitIsDead = function(u) return u == "target" end
+  fire("UNIT_HEALTH", "target")
+  ok(R.At() == bossAt + 1, "brd route: the boss dies (your target, dead): on to the next stop")
+  UnitIsDead = realDead
   scripts[f.switch].OnClick(f.switch)
   ok(R.Route() == "full" and f.route.text:find("Full lap", 1, true), "brd route: then the full lap")
   local stops2 = 0 for _, st in ipairs(ns.BRD_ROUTES.full.steps) do stops2 = stops2 + #st.stops end

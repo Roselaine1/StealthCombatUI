@@ -1049,14 +1049,10 @@ function R.MarkPlates()
     end
 end
 
--- A boss dies (the first of its stop's IDs: Verek is only along with Stilgiss): its stop is done.
-ns.On("COMBAT_LOG_EVENT_UNFILTERED", function()
-    if not (f and f:IsShown() and CombatLogGetCurrentEventInfo) then return end
-    local ok, _, sub, _, _, _, _, _, destGUID = pcall(CombatLogGetCurrentEventInfo)
-    if not ok or sub ~= "UNIT_DIED" then return end
-    destGUID = Known(destGUID)
-    local id = destGUID and tonumber(destGUID:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)"))
-    if not id then return end
+-- A boss dies: its stop is done. Seen on the unit itself (your target, or its nameplate) being dead:
+-- this game client doesn't let addons read the combat log (registering COMBAT_LOG_EVENT_UNFILTERED
+-- is blocked, and the game blames the addon for it).
+local function BossDied(id)
     local st = State()
     for i = st.at, math.min(#flat, st.at + 4) do
         local s = flat[i]
@@ -1064,6 +1060,7 @@ ns.On("COMBAT_LOG_EVENT_UNFILTERED", function()
         for _, sid in ipairs(s.boss and s.ids or {}) do if sid == id then mine = true end end
         if mine then
             local g = st.got[i] or { total = 0 }
+            if g.killed then return end
             g.killed = true
             st.got[i] = g
             R.Advance()
@@ -1071,12 +1068,25 @@ ns.On("COMBAT_LOG_EVENT_UNFILTERED", function()
             return
         end
     end
+end
+
+local function CheckDead(unit)
+    if not (f and f:IsShown() and unit) then return end
+    local id = NPCID(unit)
+    if not id then return end
+    local ok, dead = pcall(UnitIsDead, unit)
+    if ok and Known(dead) then BossDied(id) end
+end
+
+ns.On("UNIT_HEALTH", function(_, unit)
+    if unit == "target" or (type(unit) == "string" and unit:match("^nameplate%d")) then CheckDead(unit) end
 end)
+ns.On("LOOT_OPENED", function() CheckDead("target") end)
 
 ns.On("NAME_PLATE_UNIT_ADDED", function() if f and f:IsShown() then pcall(R.MarkPlates) end end)
 
 ns.On("PLAYER_TARGET_CHANGED", function()
-    if f and f:IsShown() then NoteInstance(Known(UnitGUID("target"))) R.Refresh() end
+    if f and f:IsShown() then NoteInstance(Known(UnitGUID("target"))) CheckDead("target") R.Refresh() end
 end)
 
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
