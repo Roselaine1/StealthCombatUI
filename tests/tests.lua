@@ -2849,8 +2849,10 @@ do
   -- a button its addon keeps hidden (you turned it off in that addon), and a frame the game made
   local hidden = Fake("LibDBIcon10_Hidden"); hidden:Hide()
   local blizz = Fake("ForeverLayerButton")
-  -- a frame that counts as shown but draws nothing (see-through): no empty spot for it
-  local ghost = Fake("LibDBIcon10_Ghost"); ghost.alpha = 0; ghost.GetAlpha = function(self) return self.alpha end
+  -- a button its addon faded out (LibDBIcon's "show on mouse-over", or a fading addon): in the panel it's shown in full
+  local ghost = Fake("LibDBIcon10_Ghost"); ghost.alpha = 0.1; ghost.GetAlpha = function(self) return self.alpha end
+  local fadePlays = 0
+  ghost.fadeOut = { Play = function() fadePlays = fadePlays + 1 end, Stop = function() end }
   -- an older addon's button hung on the screen, not the minimap, but placed against its edge
   local onScreen = CreateFrame("Button", "OldAddonMinimapButton", UIParent)
   onScreen.GetName = function() return "OldAddonMinimapButton" end
@@ -2911,7 +2913,10 @@ do
   clock = clock + 10; runTimers()
   G.Scan()
   ok(late.parent == panel, "minimap gatherer: a button made later is gathered too")
-  ok(G.Count() == 6, "minimap gatherer: counts the ones you can see (not the hidden one, not the see-through one)")
+  ok(G.Count() == 7, "minimap gatherer: counts the ones shown (not the hidden one)")
+  ok(ghost.alpha == 1, "minimap gatherer: a faded-out button is shown in full in the panel")
+  ghost:SetAlpha(0.2); if hooks.SetAlpha then hooks.SetAlpha(ghost, 0.2) end
+  ok(ghost.alpha == 1, "minimap gatherer: and if its addon fades it again, it comes straight back")
   -- drawn on top of the panel, never under its background (some addons keep a low frame level)
   local pl = panel:GetFrameLevel()
   ok((foo.frameLevel or 0) > pl and (custom.frameLevel or 0) > pl, "minimap gatherer: gathered buttons sit above the panel's background")
@@ -2921,10 +2926,10 @@ do
   ok(entry1 and entry1:GetFrameLevel() > pl, "minimap gatherer: addon-list buttons sit above the background too")
   -- even rows, no gaps: every placed button sits on the grid in order
   local placedGhost = ghost.anchors and ghost.anchors[#ghost.anchors]
-  ok(not placedGhost or placedGhost[2] ~= panel, "minimap gatherer: the see-through one doesn't take a spot")
+  ok(placedGhost and placedGhost[2] == panel, "minimap gatherer: the faded one has its spot in the panel")
   hidden:Show()
   if scripts[hidden] and scripts[hidden].OnShow then scripts[hidden].OnShow(hidden) end
-  ok(G.Count() == 7, "minimap gatherer: its addon shows it again: it's counted and laid out")
+  ok(G.Count() == 8, "minimap gatherer: its addon shows it again: it's counted and laid out")
   hidden:Hide()
   if scripts[hidden] and scripts[hidden].OnHide then scripts[hidden].OnHide(hidden) end
   scripts[G.button].OnClick(G.button, "LeftButton")

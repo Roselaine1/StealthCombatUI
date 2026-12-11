@@ -74,13 +74,11 @@ end
 
 local placing = false -- while the panel itself is placing buttons (so its own moves don't re-trigger)
 
--- The buttons you can see: one its addon hides (you turned it off there) stays hidden and isn't counted.
--- The buttons you can see: one its addon hides (you turned it off there) stays hidden and isn't
--- counted, and nor is one that's shown but see-through (it would leave an empty spot).
+-- The buttons shown: one its addon hides (you turned it off there) stays hidden and isn't counted.
+-- One its addon only faded out (LibDBIcon's "show on mouse-over", minimap-fading addons) is a real
+-- button: in the panel it's shown in full (see Lift).
 local function Visible(f)
-    if not Call(f, "IsShown") then return false end
-    local a = Call(f, "GetAlpha")
-    return a == nil or a > 0.05
+    return Call(f, "IsShown") and true or false
 end
 
 local function Shown()
@@ -98,6 +96,10 @@ local function Lift(f)
     lifting = true
     Call(f, "SetFrameStrata", "DIALOG")
     Call(f, "SetFrameLevel", (Call(panel, "GetFrameLevel") or 1) + 3)
+    -- shown in full: stop a fade its addon started, and undo one it already applied
+    if type(f.fadeOut) == "table" and f.fadeOut.Stop then pcall(f.fadeOut.Stop, f.fadeOut) end
+    local a = Call(f, "GetAlpha")
+    if a and a < 1 then Call(f, "SetAlpha", 1) end
     lifting = false
 end
 G.Lift = Lift
@@ -151,6 +153,8 @@ local function Gather(f)
     pcall(hooksecurefunc, f, "SetPoint", KeepInPanel)
     pcall(hooksecurefunc, f, "SetFrameLevel", Lift)
     pcall(hooksecurefunc, f, "SetFrameStrata", Lift)
+    pcall(hooksecurefunc, f, "SetAlpha", Lift)
+    if type(f.fadeOut) == "table" then pcall(hooksecurefunc, f.fadeOut, "Play", function() Lift(f) end) end
     if f.HookScript then
         pcall(f.HookScript, f, "OnShow", function() if not placing then Layout() end end)
         pcall(f.HookScript, f, "OnHide", function() if not placing then Layout() end end)
