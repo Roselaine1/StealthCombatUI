@@ -15,7 +15,7 @@ local G = {}
 local Atan2 = math.atan2 or math.atan
 ns.MinimapGather = G
 
-local SIZE, GAP = 32, 4
+local SIZE, GAP, PAD, HEAD = 32, 3, 7, 16
 local ICON = "Interface\\Icons\\INV_Misc_Bag_10_Black"
 
 -- The game's own minimap parts: never gathered.
@@ -89,19 +89,39 @@ local function Shown()
     return list
 end
 
+-- Every gathered button draws above the panel's background. Some addons keep their button at a
+-- low frame level (or set it again later), which put it under the dark background: still
+-- clickable, but dimmed. Lift it, and lift it again whenever its addon lowers it.
+local lifting = false
+local function Lift(f)
+    if lifting or not panel then return end
+    lifting = true
+    Call(f, "SetFrameStrata", "DIALOG")
+    Call(f, "SetFrameLevel", (Call(panel, "GetFrameLevel") or 1) + 3)
+    lifting = false
+end
+G.Lift = Lift
+
 local function Layout()
     local shown = Shown()
     local n = #shown
     -- even rows: as few rows as the width allows, then as narrow as that number of rows needs
     local rows = math.max(1, math.ceil(n / math.max(1, DB().columns or 6)))
     local cols = math.max(1, math.ceil(n / rows))
-    panel:SetSize(cols * (SIZE + GAP) + GAP, rows * (SIZE + GAP) + GAP)
+    panel:SetSize(PAD * 2 + cols * SIZE + (cols - 1) * GAP, PAD * 2 + HEAD + rows * SIZE + (rows - 1) * GAP)
+    if panel.count then panel.count:SetText(n) end
     placing = true
     for i, f in ipairs(shown) do
         local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+        Lift(f)
+        -- centre each button in its slot, whatever size its addon made it
+        local w = Call(f, "GetWidth") or SIZE
+        local h = Call(f, "GetHeight") or w
+        local x = PAD + col * (SIZE + GAP) + (SIZE - w) / 2
+        local y = PAD + HEAD + row * (SIZE + GAP) + (SIZE - h) / 2
         pcall(function()
             f:ClearAllPoints()
-            f:SetPoint("TOPLEFT", panel, "TOPLEFT", GAP + col * (SIZE + GAP), -(GAP + row * (SIZE + GAP)))
+            f:SetPoint("TOPLEFT", panel, "TOPLEFT", x, -y)
         end)
     end
     placing = false
@@ -129,6 +149,8 @@ local function Gather(f)
     Call(f, "SetParent", panel)
     Call(f, "SetFrameStrata", "DIALOG")
     pcall(hooksecurefunc, f, "SetPoint", KeepInPanel)
+    pcall(hooksecurefunc, f, "SetFrameLevel", Lift)
+    pcall(hooksecurefunc, f, "SetFrameStrata", Lift)
     if f.HookScript then
         pcall(f.HookScript, f, "OnShow", function() if not placing then Layout() end end)
         pcall(f.HookScript, f, "OnHide", function() if not placing then Layout() end end)
@@ -281,10 +303,26 @@ local function Build()
 
     panel = CreateFrame("Frame", "SCUI_MinimapGatherPanel", UIParent, "BackdropTemplate")
     panel:SetFrameStrata("DIALOG")
+    panel:SetFrameLevel(5)
     panel:SetClampedToScreen(true)
-    local bg = panel:CreateTexture(nil, "BACKGROUND")
+    -- a soft shadow, the dark body, a faint lighter band along the top, and a thin brass edge
+    local shadow = panel:CreateTexture(nil, "BACKGROUND", nil, -8)
+    shadow:SetPoint("TOPLEFT", -3, 3); shadow:SetPoint("BOTTOMRIGHT", 3, -3)
+    shadow:SetColorTexture(0, 0, 0, 0.45)
+    local bg = panel:CreateTexture(nil, "BACKGROUND", nil, -7)
     bg:SetAllPoints()
-    bg:SetColorTexture(0.03, 0.04, 0.07, 0.88)
+    bg:SetColorTexture(0.04, 0.05, 0.08, 0.94)
+    local band = panel:CreateTexture(nil, "BACKGROUND", nil, -6)
+    band:SetPoint("TOPLEFT", 1, -1); band:SetPoint("TOPRIGHT", -1, -1); band:SetHeight(PAD + HEAD - 2)
+    band:SetColorTexture(1, 1, 1, 0.04)
+    local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    title:SetPoint("TOPLEFT", PAD + 1, -PAD + 1)
+    title:SetText("Addons")
+    title:SetTextColor(0.85, 0.72, 0.42)
+    local count = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    count:SetPoint("TOPRIGHT", -PAD - 1, -PAD + 1)
+    count:SetTextColor(0.6, 0.6, 0.65)
+    panel.count = count
     for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
         local t = panel:CreateTexture(nil, "BORDER")
         t:SetColorTexture(0.62, 0.5, 0.26, 0.85)

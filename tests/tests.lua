@@ -2912,6 +2912,13 @@ do
   G.Scan()
   ok(late.parent == panel, "minimap gatherer: a button made later is gathered too")
   ok(G.Count() == 6, "minimap gatherer: counts the ones you can see (not the hidden one, not the see-through one)")
+  -- drawn on top of the panel, never under its background (some addons keep a low frame level)
+  local pl = panel:GetFrameLevel()
+  ok((foo.frameLevel or 0) > pl and (custom.frameLevel or 0) > pl, "minimap gatherer: gathered buttons sit above the panel's background")
+  foo:SetFrameLevel(1); if hooks.SetFrameLevel then hooks.SetFrameLevel(foo, 1) end
+  ok(foo.frameLevel > pl, "minimap gatherer: an addon that lowers its button again gets lifted back above the panel")
+  local entry1 = G.compartment and G.compartment[1]
+  ok(entry1 and entry1:GetFrameLevel() > pl, "minimap gatherer: addon-list buttons sit above the background too")
   -- even rows, no gaps: every placed button sits on the grid in order
   local placedGhost = ghost.anchors and ghost.anchors[#ghost.anchors]
   ok(not placedGhost or placedGhost[2] ~= panel, "minimap gatherer: the see-through one doesn't take a spot")
