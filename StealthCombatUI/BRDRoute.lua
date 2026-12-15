@@ -362,7 +362,7 @@ local function Dock()
     end
 end
 
-function R.Live() return DB().live ~= false and not DB().mapOff end
+function R.Live() return DB().live == true and not DB().mapOff end
 
 -- Map on or off, live or route: set the window to match.
 local function ApplyMap()
@@ -375,6 +375,8 @@ local function ApplyMap()
     if f:IsShown() and R.Live() then Dock() else Undock() end
 end
 R.ApplyMap = ApplyMap
+
+R.MapXY = function(x, y) return MapXY(x, y) end
 
 local function Build()
     f = CreateFrame("Frame", "SCUI_BRDRoute", UIParent)
@@ -685,11 +687,45 @@ function R.SetLastPick(i)
 end
 function R.Estimate() if est then return est.x, est.y end end
 
+-- === WHERE YOU ARE: DUNGEONNAV ================================================
+-- The game hides your position and facing in BRD. DungeonNav (Dungeon Maps Navigation, by smitrovic,
+-- a separate addon) works them out from where the game's navigation marker shows on screen. When it's
+-- installed, the route map asks it where you are; nothing of DungeonNav is included here. Its own
+-- "find my position" option is respected: if you turned that off there, it isn't started from here.
+local dnFix, dnTried = nil, 0
+local function FromDungeonNav()
+    local L = DungeonNavLocator
+    if type(L) ~= "table" or type(L.Shown) ~= "function" then return nil end
+    local running = false
+    if type(L.IsRunning) == "function" then
+        local ok, r = pcall(L.IsRunning)
+        running = ok and r == true
+    end
+    if not running and type(L.Start) == "function" and not (DungeonNavDB and DungeonNavDB.locate == false) then
+        local now = GetTime()
+        if now - dnTried >= 1 or dnTried == 0 then
+            dnTried = now
+            pcall(L.Start, BRD)
+        end
+    end
+    local ok, x, y, z, face, age = pcall(L.Shown)
+    if not ok then return nil end
+    x, y, face, age = Known(x), Known(y), Known(face), Known(age)
+    if type(x) ~= "number" or type(y) ~= "number" then return nil end
+    if type(age) == "number" and age > 3 then return nil end
+    return x, y, type(face) == "number" and face or nil
+end
+
+local posSource
+function R.PositionSource() return posSource end
+
 local function Facing()
-    if not GetPlayerFacing then return nil end
-    local ok, a = pcall(GetPlayerFacing)
-    a = ok and Known(a)
-    return type(a) == "number" and a or nil
+    if GetPlayerFacing then
+        local ok, a = pcall(GetPlayerFacing)
+        a = ok and Known(a)
+        if type(a) == "number" then return a end
+    end
+    return dnFix and dnFix.face or nil
 end
 
 function R.Walk(dt)
@@ -720,6 +756,7 @@ local function Where()
         local ok, x, y = pcall(UnitPosition, "player")
         if ok and Known(x) and Known(y) then return x, y end
     end
+    if dnFix then return dnFix.x, dnFix.y end
 end
 
 local COMPASS = { "north", "northwest", "west", "southwest", "south", "southeast", "east", "northeast" }
@@ -728,8 +765,15 @@ function R.Heading()
     if not f then return end
     local st = State()
     local target = flat[st.at]
+    local dx, dy, dface = FromDungeonNav()
+    dnFix = dx and { x = dx, y = dy, face = dface } or nil
     local facing = Facing()
     local x, y = Where()
+    posSource = dnFix and x == dnFix.x and y == dnFix.y and "DungeonNav" or (x and "game") or nil
+    if dnFix and posSource == "DungeonNav" then
+        est = est or {}
+        est.x, est.y = dnFix.x, dnFix.y -- so walking on from here starts from the real spot
+    end
     if not x and est then x, y = est.x, est.y end
     local fromStop = not x
     if fromStop then
@@ -742,18 +786,25 @@ function R.Heading()
         return
     end
     local mx, my = MapXY(x, y)
+    -- zoomed in on this step and you're farther off: the arrow waits on the map's edge
+    mx = math.max(6, math.min(MAP_W - 6, mx))
+    my = math.min(-6, math.max(-MAP_H + 6, my))
     R.arrow:ClearAllPoints()
     R.arrow:SetPoint("CENTER", f.map, "TOPLEFT", mx, my)
     R.arrow:SetRotation(facing)
     R.arrow:Show()
     local bearing = Atan2(target.y - y, target.x - x)
     local diff = (facing - bearing + math.pi) % (2 * math.pi) - math.pi
+    local far = ""
+    if not fromStop then
+        far = (" %d yd away."):format(math.floor(math.sqrt((target.x - x) ^ 2 + (target.y - y) ^ 2) + 0.5))
+    end
     if math.abs(diff) <= math.pi / 4 then
-        f.heading:SetText("|cff88ff88On course|r for the next group.")
+        f.heading:SetText("|cff88ff88On course|r for the next group." .. far)
     else
         local i = math.floor((bearing % (2 * math.pi)) / (math.pi / 4) + 0.5) % 8 + 1
-        f.heading:SetText(("|cffffb050Off course:|r the next group is %s%s (turn %s)."):format(COMPASS[i],
-            fromStop and " of your last pick" or "", diff > 0 and "right" or "left"))
+        f.heading:SetText(("|cffffb050Off course:|r the next group is %s%s (turn %s).%s"):format(COMPASS[i],
+            fromStop and " of your last pick" or "", diff > 0 and "right" or "left", far))
     end
 end
 

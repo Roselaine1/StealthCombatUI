@@ -3255,12 +3255,13 @@ do
   ns.db.brdRoute.live = nil; ns.db.brdRoute.mapOff = nil
   inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
   local w = _G.SCUI_BRDRoute
-  ok(R.Live() and mmParent == w.map, "brd map: in BRD the game's minimap is shown big in the window (BRD's own floors and your arrow)")
+  ok(not R.Live() and mmParent == "home", "brd map: it opens on the route map (packs, route and your arrow)")
   ok(w.liveBtn and w.liveBtn:IsShown(), "brd map: a button switches between the live map and the route map")
   scripts[w.liveBtn].OnClick(w.liveBtn)
-  ok(not R.Live() and mmParent == "home", "brd map: route map: the minimap goes back where it was")
+  ok(R.Live() and mmParent == w.map, "brd map: live map: the game's minimap shown big in the window (BRD's own floors and your arrow)")
   scripts[w.liveBtn].OnClick(w.liveBtn)
-  ok(R.Live() and mmParent == w.map, "brd map: and live again")
+  ok(not R.Live() and mmParent == "home", "brd map: route map again: the minimap goes back where it was")
+  scripts[w.liveBtn].OnClick(w.liveBtn)
   -- turn the map off for a normal BRD run
   ok(w.mapBtn and w.mapBtn:IsShown(), "brd map: a button turns the map off")
   scripts[w.mapBtn].OnClick(w.mapBtn)
@@ -3273,6 +3274,40 @@ do
   ok(w.map:IsShown() and mmParent == w.map, "brd map: and on again")
   inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
   ok(mmParent == "home", "brd map: leaving BRD puts the minimap back")
+  -- your arrow from DungeonNav, when it's installed: it finds where you are in BRD and which way you face
+  ns.db.brdRoute.live = false
+  inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  local realFacing2, realUP = GetPlayerFacing, UnitPosition
+  GetPlayerFacing, UnitPosition = nil, nil
+  R.Jump(1)
+  local s1 = R.Stop(1)
+  local started, running = nil, false
+  DungeonNavLocator = {
+    IsRunning = function() return running end,
+    Start = function(id) started = id running = true return true end,
+    Shown = function() if running then return s1.x - 30, s1.y, -60, 0.25, 0.2 end end,
+  }
+  R.Heading()
+  ok(started == 230, "brd map: DungeonNav installed: its position finder is started for BRD")
+  R.Heading()
+  local ax, ay = R.MapXY(s1.x - 30, s1.y)
+  local an = R.arrow.anchors[#R.arrow.anchors]
+  ok(R.arrow:IsShown() and math.abs(an[4] - ax) < 0.5 and math.abs(an[5] - ay) < 0.5, "brd map: your arrow is where DungeonNav finds you")
+  ok(R.arrow.rotation == 0.25, "brd map: pointing the way you face")
+  ok(w.heading.text:find("30 yd", 1, true), "brd map: and says how far the next pack is")
+  ok(R.PositionSource() == "DungeonNav", "brd map: (it knows where that came from)")
+  -- a stale or unsure fix isn't used
+  DungeonNavLocator.Shown = function() return nil end
+  R.Heading()
+  ok(R.PositionSource() ~= "DungeonNav", "brd map: DungeonNav not sure yet: no arrow from it")
+  -- DungeonNav switched off its own position finding: we don't start it
+  running, started = false, nil
+  DungeonNavDB = { locate = false }
+  R.Heading()
+  ok(started == nil, "brd map: DungeonNav's own 'find my position' is off: left off")
+  DungeonNavLocator, DungeonNavDB = nil, nil
+  GetPlayerFacing, UnitPosition = realFacing2, realUP
+  inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
   Minimap.SetParent, Minimap.GetParent = realSP, realGP
   ns.db.brdRoute.live = false
   GetInstanceInfo, UnitGUID = realInst, realGUID
