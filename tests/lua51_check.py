@@ -24,5 +24,28 @@ for path in sorted(glob.glob(os.path.join(root, "*.lua"))):
             if rx.search(code):
                 print("%s:%d: %s: %s" % (path, n, what, line.strip()[:100]))
                 bad += 1
+# A local function called before the line that declares it: in Lua that call looks up a global of the
+# same name, which is nil, so it errors in the game (this broke the BRD route three times). Fine when
+# a "local Name" line forward-declares it first, or the call sits inside a function only run later
+# after the declaration... which this simple check can't tell, so it only looks at calls above the
+# declaration that aren't preceded by a forward declaration.
+for path in sorted(glob.glob(os.path.join(root, "*.lua"))):
+    lines = [re.sub(r'"(\\.|[^"\\])*"|\'(\\.|[^\'\\])*\'', '""', l.split("--", 1)[0])
+             for l in open(path, encoding="utf-8", errors="replace")]
+    for n, line in enumerate(lines):
+        m = re.match(r"\s*local\s+function\s+(\w+)", line)
+        if not m:
+            continue
+        name = m.group(1)
+        # already a name in scope by then: a local of that name, an earlier local function, or a parameter
+        known = re.compile(r"^\s*local\s+[\w\s,]*\b%s\b|\bfunction\b[^(]*\([^)]*\b%s\b" % (name, name))
+        use = re.compile(r"(?<![\w.:])%s\s*\(" % name)
+        for k in range(n):
+            if known.search(lines[k]):
+                break
+            if use.search(lines[k]) and not re.search(r"function\s+%s\b" % name, lines[k]):
+                print("%s:%d: %s() is used before line %d declares it (it'll be nil in the game)" % (path, k + 1, name, n + 1))
+                bad += 1
+                break
 print("lua 5.1 check:", "ok" if not bad else "%d problem(s)" % bad)
 sys.exit(1 if bad else 0)

@@ -208,10 +208,11 @@ def plural(name, n):
     return name + "s"
 
 out = os.path.join(os.path.dirname(__file__), "..", "..", "StealthCombatUI", "BRDRouteData.lua")
+NAMES = {}
 with open(out, "w", encoding="utf-8") as f:
     f.write("-- Made by tools/questdata/make_brd_route.py from the cMaNGOS classic-db (GPLv3). Don't edit by hand.\n")
     f.write("-- The Blackrock Depths pickpocket routes: steps, and each stop's x, y, z (world), the mobs' NPC IDs\n")
-    f.write("-- (one per mob), and what to say.\nlocal _, ns = ...\n")
+    f.write("-- (one per mob), what to say, whether it's a boss, and each mob's own x, y (same order as the IDs).\nlocal _, ns = ...\n")
     f.write("ns.BRD_ROUTES = { map = 230, entrance = { %.1f, %.1f }, order = { %s },\n" % (ENTRANCE + (", ".join(lua_str(k) for k, _, _ in ROUTES),)))
     for key, name, steps in ROUTES:
         route = build(steps)
@@ -224,14 +225,22 @@ with open(out, "w", encoding="utf-8") as f:
                 names = Counter(s["name"] for s in g)
                 say = ", ".join(("%d %s" % (c, plural(nm, c))) if c > 1 else nm for nm, c in names.most_common())
                 boss = next((s["boss"] for s in g if s.get("boss")), None)
+                # each mob's own spot, in the same order as its NPC ID
+                spots = ", ".join("{ %.1f, %.1f }" % (s["x"], s["y"]) for s in g)
+                for s in g:
+                    if s.get("name"): NAMES[s["id"]] = s["name"]
                 if boss:
-                    f.write("        { %.1f, %.1f, %.1f, { %s }, %s, true },\n" % (x, y, z, ", ".join(str(s["id"]) for s in g), lua_str(boss)))
+                    f.write("        { %.1f, %.1f, %.1f, { %s }, %s, true, { %s } },\n" % (x, y, z, ", ".join(str(s["id"]) for s in g), lua_str(boss), spots))
                 else:
-                    f.write("        { %.1f, %.1f, %.1f, { %s }, %s },\n" % (x, y, z, ", ".join(str(s["id"]) for s in g), lua_str(say)))
+                    f.write("        { %.1f, %.1f, %.1f, { %s }, %s, false, { %s } },\n" % (x, y, z, ", ".join(str(s["id"]) for s in g), lua_str(say), spots))
                 total += len(g)
             f.write("    } },\n")
         f.write("  } },\n")
         print("%-16s %d steps, %d stops, %d picks" % (name, len(route), sum(len(st) for _, _, st in route), total))
+    f.write("  names = {\n")
+    for i in sorted(NAMES):
+        f.write("    [%d] = %s,\n" % (i, lua_str(NAMES[i])))
+    f.write("  },\n")
     f.write("  doors = {\n")
     for x, y, z, label, tip, kind, keys in DOORS:
         f.write("    { %.1f, %.1f, %.1f, %s, %s, %s, { %s } },\n" % (x, y, z, lua_str(label), lua_str(tip), lua_str(kind), ", ".join("%s = true" % k for k in keys)))

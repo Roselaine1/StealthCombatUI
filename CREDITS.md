@@ -23,5 +23,5 @@ Atlas's readme asks that anyone including its graphics in their own product emai
 
 ## Ideas
 
-- Your position on the BRD route map comes from DungeonNav at run time, when you have it installed (its public `DungeonNavLocator`); it isn't bundled.
+- Finding your position in BRD from where the game's navigation marker shows flight points on screen (`BRDLocate.lua`) follows an idea from DungeonNav (Dungeon Maps Navigation) by smitrovic. It's our own implementation; none of DungeonNav's code or data is in it.
 - The BRD live map (the game's own minimap shown big inside the window) follows an idea from DungeonNav (Dungeon Maps Navigation) by smitrovic. None of DungeonNav's code, data or art is included: its licence doesn't allow that, and the live map is written here from scratch.

@@ -228,29 +228,68 @@ local function PinKind()
     return E and E.TaxiNode or 2
 end
 
+-- What you were tracking is kept in your saved variables while it reads, so a /reload in the middle
+-- of a read still gives it back (at the next login screen-in).
 local function Remember()
     local S, r = C_SuperTrack, {}
-    if S.GetSuperTrackedQuestID then r.quest = S.GetSuperTrackedQuestID() end
-    if S.GetSuperTrackedMapPin then r.kind, r.id = S.GetSuperTrackedMapPin() end
+    if S.GetSuperTrackedQuestID then r.quest = Known(S.GetSuperTrackedQuestID()) end
+    if S.GetSuperTrackedMapPin then
+        local k, i = S.GetSuperTrackedMapPin()
+        r.kind, r.id = Known(k), Known(i)
+    end
+    if ns.charDB then ns.charDB.brdLocateSaved = r end
     return r
 end
 
 local function Restore(r)
     local S = C_SuperTrack
+    if not S then return end
     if r.kind and r.id then pcall(S.SetSuperTrackedMapPin, r.kind, r.id)
     elseif S.ClearSuperTrackedMapPin then pcall(S.ClearSuperTrackedMapPin) end
     if r.quest and r.quest ~= 0 and S.SetSuperTrackedQuestID then pcall(S.SetSuperTrackedQuestID, r.quest) end
+    if ns.charDB then ns.charDB.brdLocateSaved = nil end
+end
+
+if ns.On then
+    ns.On("PLAYER_ENTERING_WORLD", function()
+        local r = ns.charDB and ns.charDB.brdLocateSaved
+        if r then Restore(r) end
+    end)
+end
+
+-- The marker is hidden while it reads, so it doesn't flick between flight points on your screen.
+local function HideMarker(round)
+    local nf = C_Navigation and C_Navigation.GetFrame and C_Navigation.GetFrame()
+    if nf and nf.SetAlpha and not round.marker then
+        local a = nf.GetAlpha and nf:GetAlpha()
+        round.marker, round.markerAlpha = nf, (type(a) == "number" and a > 0) and a or 1
+        pcall(nf.SetAlpha, nf, 0)
+    end
+end
+local function ShowMarker(round)
+    if round and round.marker then pcall(round.marker.SetAlpha, round.marker, round.markerAlpha or 1) round.marker = nil end
 end
 
 -- === THE ROUND =================================================================
-local fix, status, round, nextAt = nil, "idle", nil, 0
+local fix, status, round, nextAt, pending = nil, "idle", nil, 0, nil
+L.rounds = 0
+local JUMP = 25    -- yards a fix may move from the last without a second read agreeing (plus walking)
 
 function L.Fix()
     if not fix then return nil end
     return fix.x, fix.y, fix.face, GetTime() - fix.t, fix.z
 end
 function L.Status() return status end
-function L.Reset() fix, status, nextAt = nil, "idle", 0 if round then Restore(round.saved) round = nil end end
+function L.Busy() return round ~= nil end
+local function EndRound()
+    if not round then return end
+    ShowMarker(round)
+    Restore(round.saved)
+    round = nil
+end
+function L.Reset() fix, status, nextAt, pending = nil, "idle", 0, nil EndRound() end
+-- (a /reload: the read just stops, nothing restored; the saved copy brings it back at login)
+function L.Abandon() round = nil end
 
 local function CanRun()
     if InCombatLockdown and InCombatLockdown() then return false, "fight" end
@@ -285,8 +324,8 @@ end
 
 local function Finish()
     local rd = round
-    round = nil
-    Restore(rd.saved)
+    EndRound()
+    L.rounds = L.rounds + 1
     nextAt = GetTime() + 1
     if not rd.sawMarker then status = "nomarker" return end
     local first, again = rd.readings[1], rd.again
@@ -298,28 +337,48 @@ local function Finish()
     if #rd.readings < 3 then status = "look" return end
     local F = Focal()
     local p, rms = L.Solve(rd.readings, L.guess, F)
-    if not p or rms > GOOD then status = "unsure" return end
+    if not p or rms > GOOD then
+        local z = GetCameraZoom and Known(GetCameraZoom()) or 0
+        status = (z > 12) and "zoom" or "unsure"
+        return
+    end
     -- you stand where the camera looks at, its zoom away
     local zoom = (GetCameraZoom and Known(GetCameraZoom())) or 0
     local px = p.x + zoom * cos(p.pitch) * cos(p.yaw)
     local py = p.y + zoom * cos(p.pitch) * sin(p.yaw)
     if px < BOX[1] or px > BOX[2] or py < BOX[3] or py > BOX[4] then status = "unsure" return end
-    fix = { x = px, y = py, z = p.z + zoom * sin(p.pitch), face = p.yaw, pitch = p.pitch,
+    local new = { x = px, y = py, z = p.z + zoom * sin(p.pitch), face = p.yaw, pitch = p.pitch,
         cx = p.x, cy = p.y, cz = p.z, t = GetTime(), rms = rms }
+    -- far from the last fix, sooner than you could walk there: wait for the next read to agree
+    if fix then
+        local moved = sqrt((new.x - fix.x) ^ 2 + (new.y - fix.y) ^ 2)
+        local could = JUMP + 8 * (GetTime() - fix.t)
+        if moved > could then
+            if pending and sqrt((new.x - pending.x) ^ 2 + (new.y - pending.y) ^ 2) < 8 then
+                pending = nil
+            else
+                pending = new
+                status = "unsure"
+                nextAt = GetTime() + 0.3
+                return
+            end
+        end
+    end
+    pending = nil
+    fix = new
     status = "found"
     nextAt = GetTime() + 1.5
 end
 
 function L.Tick()
     if not L.active then
-        if round then Restore(round.saved) round = nil end
+        EndRound()
         return
     end
     if round then
         local okRun, why = CanRun()
         if not okRun then
-            Restore(round.saved)
-            round = nil
+            EndRound()
             status = why
             nextAt = GetTime() + 0.5
             return
@@ -341,6 +400,7 @@ function L.Tick()
         round.i = round.i + 1
         if round.i > #round.list then Finish() return end
         pcall(C_SuperTrack.SetSuperTrackedMapPin, PinKind(), round.list[round.i].id)
+        HideMarker(round)
         round.wait = WAIT_FRAMES
         return
     end
@@ -355,6 +415,7 @@ function L.Tick()
     seq[#seq + 1] = list[1]
     round = { list = seq, i = 1, wait = WAIT_FRAMES, readings = {}, saved = Remember(), checking = true }
     pcall(C_SuperTrack.SetSuperTrackedMapPin, PinKind(), seq[1].id)
+    HideMarker(round)
 end
 
 -- What to tell you while there's no fix.
@@ -363,6 +424,7 @@ L.SAY = {
     still = "Hold the camera still a moment to find your spot.",
     look = "Turn the camera around slowly to find your spot.",
     unsure = "Finding your spot: turn the camera a little.",
+    zoom = "Finding your spot: zoom the camera in closer (walls push it in and throw the reading off).",
     nomarker = "The game shows no flight-point marker in here, so your spot can't be found.",
     fight = "",
     map = "",

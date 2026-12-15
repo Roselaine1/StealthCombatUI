@@ -63,7 +63,8 @@ local function Flatten()
     wipe(flat)
     for s, step in ipairs(Steps()) do
         for i, stop in ipairs(step.stops) do
-            flat[#flat + 1] = { step = s, index = i, x = stop[1], y = stop[2], z = stop[3], ids = stop[4], say = stop[5], boss = stop[6] and true or nil }
+            flat[#flat + 1] = { step = s, index = i, x = stop[1], y = stop[2], z = stop[3], ids = stop[4], say = stop[5],
+                boss = stop[6] == true or nil, spots = stop[7] }
         end
     end
 end
@@ -247,6 +248,39 @@ end
 -- === THE WINDOW ===============================================================
 
 local f, dots, lines, labels, pulse, tick = nil, {}, {}, {}, 0, 0
+local mobDots = {}
+R.mobDots = mobDots
+
+-- The mobs of stop i still to pick: { id, name, x, y }. Picks count by kind of mob, so with three
+-- Soldiers and one picked, the first Soldier's spot is the one ticked off.
+function R.Left(i)
+    local s = flat[i]
+    if not s or s.boss then return {} end
+    local got = (State().got[i]) or {}
+    local names = ROUTES.names or {}
+    local seen, out = {}, {}
+    for k, id in ipairs(s.ids) do
+        seen[id] = (seen[id] or 0) + 1
+        if seen[id] > (got[id] or 0) then
+            local sp = s.spots and s.spots[k]
+            out[#out + 1] = { id = id, name = names[id] or "a mob", x = sp and sp[1] or s.x, y = sp and sp[2] or s.y, k = k }
+        end
+    end
+    return out
+end
+
+-- "2 Anvilrage Soldiers, Anvilrage Medic"
+local function NameList(list)
+    local count, order = {}, {}
+    for _, m in ipairs(list) do
+        if not count[m.name] then order[#order + 1] = m.name end
+        count[m.name] = (count[m.name] or 0) + 1
+    end
+    local parts = {}
+    for _, n in ipairs(order) do parts[#parts + 1] = count[n] > 1 and (count[n] .. " " .. n .. "s") or n end
+    return table.concat(parts, ", ")
+end
+R.NameList = NameList
 R.dots = dots
 
 local function Place()
@@ -554,6 +588,8 @@ end
 -- dungeon maps, but its files may still have them.
 -- The step you're on, with where you come in from: the area the map zooms to.
 local drawnStep
+R.DrawMap = function() R.DrawMapOnly() if R.DrawMobs then R.DrawMobs() end end
+
 local function StepPoints()
     local at = math.min(State().at, #flat)
     local here = flat[at]
@@ -779,6 +815,7 @@ function R.Heading()
     end
     if not (facing and x and target) then
         R.arrow:Hide()
+        if R.guide then R.guide:Hide() end
         local Loc = ns.BRDLocate
         f.heading:SetText(Loc and Loc.active and Loc.SAY[Loc.Status()] or "")
         return
@@ -797,13 +834,72 @@ function R.Heading()
     if not fromStop then
         far = (" %d yd away."):format(math.floor(math.sqrt((target.x - x) ^ 2 + (target.y - y) ^ 2) + 0.5))
     end
-    if math.abs(diff) <= math.pi / 4 then
+    local missed = (not fromStop) and R.MissedText(R.Missed(x, y)) or nil
+    if missed then
+        f.heading:SetText(missed)
+    elseif math.abs(diff) <= math.pi / 4 then
         f.heading:SetText("|cff88ff88On course|r for the next group." .. far)
     else
         local i = math.floor((bearing % (2 * math.pi)) / (math.pi / 4) + 0.5) % 8 + 1
         f.heading:SetText(("|cffffb050Off course:|r the next group is %s%s (turn %s).%s"):format(COMPASS[i],
             fromStop and " of your last pick" or "", diff > 0 and "right" or "left", far))
     end
+    R.Guide(x, y, facing, not fromStop, missed)
+end
+
+-- === THE GUIDE ARROW ===========================================================
+-- A big arrow on screen that turns to show the way to go from where you face: to the pack you're
+-- heading for, and once you're at it, to the nearest mob in it still to pick. When the pack's all
+-- picked the route moves on, and so does the arrow. Only while your spot is known.
+local function BuildGuide()
+    local g = CreateFrame("Frame", "SCUI_BRDGuide", UIParent)
+    g:SetSize(220, 96)
+    g:SetFrameStrata("MEDIUM")
+    g:SetClampedToScreen(true)
+    g:SetMovable(true)
+    g:EnableMouse(true)
+    g:RegisterForDrag("LeftButton")
+    g:SetScript("OnDragStart", g.StartMoving)
+    g:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, _, gx, gy = self:GetPoint()
+        DB().guidePoint = { point, gx, gy }
+    end)
+    ns.Scalable(g, "brdguide", function(point, gx, gy) DB().guidePoint = { point, gx, gy } end)
+    local p = DB().guidePoint
+    if p then g:SetPoint(p[1], UIParent, p[1], p[2], p[3]) else g:SetPoint("TOP", UIParent, "TOP", 0, -140) end
+    g.arrow = g:CreateTexture(nil, "ARTWORK")
+    g.arrow:SetTexture(ARROW)
+    g.arrow:SetSize(56, 56)
+    g.arrow:SetPoint("TOP", 0, -2)
+    g.text = g:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    g.text:SetPoint("TOP", g.arrow, "BOTTOM", 0, -2)
+    g.text:SetWidth(220)
+    g:Hide()
+    R.guide = g
+    return g
+end
+
+function R.Guide(x, y, facing, known, missed)
+    local g = R.guide or BuildGuide()
+    local st = State()
+    local here = flat[st.at]
+    if not (known and here and f and f:IsShown() and not DB().mapOff) then g:Hide() return end
+    local tx, ty, label = here.x, here.y, nil
+    local packDist = math.sqrt((here.x - x) ^ 2 + (here.y - y) ^ 2)
+    if not here.boss and packDist <= 30 then
+        local best, bd
+        for _, m in ipairs(R.Left(st.at)) do
+            local d = (m.x - x) ^ 2 + (m.y - y) ^ 2
+            if not bd or d < bd then best, bd = m, d end
+        end
+        if best then tx, ty, label = best.x, best.y, ("Pack %d: %s"):format(here.index, best.name) end
+    end
+    label = label or (here.boss and ("|cffff5050Boss|r: " .. here.say:match("^[^:.]*")) or ("Pack %d"):format(here.index))
+    local dist = math.floor(math.sqrt((tx - x) ^ 2 + (ty - y) ^ 2) + 0.5)
+    g.arrow:SetRotation(Atan2(ty - y, tx - x) - facing)
+    g.text:SetText(("%s  |cffffd100%d yd|r%s"):format(label, dist, missed and ("\n" .. missed) or ""))
+    g:Show()
 end
 
 -- Once a session, on coming in: what the game lets the addon see in here.
@@ -828,7 +924,7 @@ local DOOR_LOOK = {
 }
 
 -- Draw the chosen route on the map: a dot per stop, a line between each, the step numbers.
-function R.DrawMap()
+function R.DrawMapOnly()
     if not f then return end
     local map = f.map
     bounds = nil
@@ -970,11 +1066,76 @@ end
 
 R.nums = {}
 
+-- Every mob of this step on the map, each where it stands: picked ones greyed.
+function R.DrawMobs()
+    if not f or not f.map then return end
+    for _, d in pairs(mobDots) do d:Hide() end
+    local st = State()
+    local here = flat[st.at]
+    if not here then return end
+    local n = 0
+    for i, s in ipairs(flat) do
+        if s.step == here.step and not s.boss and s.spots then
+            local left = {}
+            for _, m in ipairs(R.Left(i)) do left[m.k] = true end
+            for k, sp in ipairs(s.spots) do
+                n = n + 1
+                local d = mobDots[n]
+                if not d then
+                    d = f.map:CreateTexture(nil, "ARTWORK", nil, -3)
+                    d:SetTexture(DOT)
+                    d:SetSize(5, 5)
+                    mobDots[n] = d
+                end
+                local mx, my = MapXY(sp[1], sp[2])
+                d:ClearAllPoints()
+                d:SetPoint("CENTER", f.map, "TOPLEFT", mx, my)
+                d.picked = not left[k]
+                if d.picked then d:SetVertexColor(0.45, 0.45, 0.5) d:SetAlpha(0.6)
+                elseif i == st.at then d:SetVertexColor(1, 0.35, 0.3) d:SetAlpha(1)
+                else d:SetVertexColor(0.95, 0.6, 0.4) d:SetAlpha(0.85) end
+                d:Show()
+            end
+        end
+    end
+end
+
+-- Stops of this step you walked past with mobs left (not ones you skipped), and, when you're
+-- standing at the next pack with this one unfinished, this one.
+function R.Missed(x, y)
+    local st = State()
+    local here = flat[st.at]
+    local out = {}
+    if not here then return out end
+    for j = 1, st.at - 1 do
+        local s = flat[j]
+        if s.step == here.step and not s.boss and not (st.skipped and st.skipped[j]) and #R.Left(j) > 0 and st.got[j] then
+            out[#out + 1] = j
+        end
+    end
+    local nxt = flat[st.at + 1]
+    if x and nxt and not here.boss and #R.Left(st.at) > 0
+        and (nxt.x - x) ^ 2 + (nxt.y - y) ^ 2 < 15 * 15 and (here.x - x) ^ 2 + (here.y - y) ^ 2 > 15 * 15 then
+        out[#out + 1] = st.at
+    end
+    return out
+end
+
+function R.MissedText(list)
+    if #list == 0 then return nil end
+    local parts = {}
+    for _, j in ipairs(list) do
+        parts[#parts + 1] = ("Pack %d (%s)"):format(flat[j].index, NameList(R.Left(j)))
+    end
+    return "|cffff5050Missed:|r " .. table.concat(parts, "; ")
+end
+
 function R.Refresh()
     if not f then return end
     local st = State()
     local here = flat[st.at]
     if R.View() == "step" and here and here.step ~= drawnStep then R.DrawMap() end
+    R.DrawMobs()
     for i = 1, #flat do
         local d, s = dots[i], flat[i]
         d.done, d.current, d.boss = i < st.at, i == st.at, s.boss
@@ -1037,8 +1198,9 @@ function R.Refresh()
         if here.boss then
             f.next:SetText(("Next: |cffff5050Boss|r (%d of %d): %s"):format(here.index, inStep, here.say))
         else
+            local left = R.Left(st.at)
             f.next:SetText(("Next: |cffffd100Pack %d of %d|r: %s%s"):format(here.index, inStep, here.say,
-                got > 0 and ("  |cff88ff88(%d/%d picked)|r"):format(got, #here.ids) or ""))
+                got > 0 and ("  |cff88ff88(%d/%d picked)|r  Left: %s"):format(got, #here.ids, NameList(left)) or ""))
         end
     else
         f.step:SetText("|cff88ff88Route done.|r")
@@ -1061,7 +1223,11 @@ end
 
 function R.At() return State().at end
 function R.Jump(i)
-    State().at = math.max(1, math.min(#flat + 1, i))
+    local st = State()
+    local to = math.max(1, math.min(#flat + 1, i))
+    st.skipped = st.skipped or {}
+    for k = st.at, to - 1 do st.skipped[k] = true end -- skipped on purpose: not "missed"
+    st.at = to
     R.Refresh()
 end
 function R.Restart()

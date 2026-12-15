@@ -3007,6 +3007,39 @@ do
   ok(face and math.abs((face - true_.yaw + math.pi) % (2 * math.pi) - math.pi) < 0.05, "brd locate: and the way you face")
   ok(questBefore == 777, "brd locate: your tracked quest is given back")
   ok(Loc.Status() == "found", "brd locate: says it found you")
+  -- the marker is hidden while it reads (no flicker between flight points), then shown again
+  local sawHidden = false
+  navFrame.alpha = 1
+  local r0 = Loc.rounds
+  for _ = 1, 200 do
+    clock = clock + 0.02; Loc.Tick(0.02)
+    if Loc.Busy() and navFrame.alpha == 0 then sawHidden = true end
+    if Loc.rounds > r0 then break end
+  end
+  ok(sawHidden and navFrame.alpha == 1, "brd locate: the marker is hidden while it reads, then shown again")
+  -- one fit far from the last isn't believed until the next agrees (a wrong fit doesn't throw your arrow)
+  local ox = Loc.Fix()
+  true_.x = true_.x + 80
+  r0 = Loc.rounds
+  while Loc.rounds == r0 do clock = clock + 0.02; Loc.Tick(0.02) end
+  local nx = Loc.Fix()
+  ok(math.abs(nx - ox) < 1, "brd locate: a sudden jump isn't believed on its own")
+  r0 = Loc.rounds
+  while Loc.rounds == r0 do clock = clock + 0.02; Loc.Tick(0.02) end
+  nx = Loc.Fix()
+  ok(math.abs(nx - true_.x) < 3, "brd locate: once the next read agrees, it moves")
+  true_.x = true_.x - 80
+  -- a /reload mid-read: the tracked quest is given back at login
+  Loc.Reset()
+  questBefore = 777
+  r0 = Loc.rounds
+  for _ = 1, 4 do clock = clock + 0.02; Loc.Tick(0.02) end
+  ok(Loc.Busy() and ns.charDB.brdLocateSaved and ns.charDB.brdLocateSaved.quest == 777, "brd locate: mid-read, what you were tracking is saved")
+  questBefore = 0
+  Loc.Abandon() -- (as a /reload would: the read just stops)
+  fire("PLAYER_ENTERING_WORLD")
+  ok(questBefore == 777 and not ns.charDB.brdLocateSaved, "brd locate: after a /reload, your tracked quest comes back")
+  navFrame.alpha = 1
   -- moving: it waits (the camera moves while it reads)
   Loc.Reset()
   IsPlayerMoving = function() return true end
@@ -3400,6 +3433,58 @@ do
   GetPlayerFacing, UnitPosition = realFacing2, realUP
   inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
   ok(not Loc.active, "brd map: out of BRD it's off")
+  -- each mob on the map, a check that you picked them all, and an arrow that leads on
+  inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  R.Restart(); R.Jump(1)
+  local p1, p2 = R.Stop(1), R.Stop(2)
+  ok(p1.spots and #p1.spots == #p1.ids, "brd mobs: every mob in a pack has its own spot")
+  local left = R.Left(1)
+  ok(#left == #p1.ids and left[1].name and left[1].name ~= "", "brd mobs: before picking, the whole pack is left, by name")
+  R.DrawMap()
+  local shown = 0 for _, d in pairs(R.mobDots) do if d:IsShown() then shown = shown + 1 end end
+  ok(shown >= #p1.ids, "brd mobs: each mob of this step is on the map")
+  targetNpc = p1.ids[1]; fire("UNIT_SPELLCAST_SUCCEEDED", "player", "pp", 921)
+  ok(#R.Left(1) == #p1.ids - 1, "brd mobs: a pick ticks one off")
+  ok(w.next.text:find("Left:", 1, true), "brd mobs: the Next line says what's still to pick in the pack")
+  local greyed = 0 for _, d in pairs(R.mobDots) do if d:IsShown() and d.picked then greyed = greyed + 1 end end
+  ok(greyed == 1, "brd mobs: the picked one is greyed on the map")
+  -- the guide arrow: from where you are, the way to go, turned against the way you face
+  local realFix3 = Loc.Fix
+  local fx, fy, ff = p1.x - 60, p1.y, 0
+  Loc.Fix = function() return fx, fy, ff, 0.5 end
+  GetPlayerFacing, UnitPosition = nil, nil
+  R.Heading()
+  local G = R.guide
+  ok(G and G:IsShown(), "brd guide: an arrow shows the way")
+  local want = math.atan(p1.y - fy, p1.x - fx) - ff
+  ok(math.abs(((G.arrow.rotation - want) + math.pi) % (2 * math.pi) - math.pi) < 0.01, "brd guide: far off: it points at the pack")
+  ok(G.text.text:find("yd", 1, true) and G.text.text:find("Pack 1", 1, true), "brd guide: and says which pack and how far")
+  -- close to the pack: it points at the nearest mob still to pick
+  fx, fy = p1.x - 4, p1.y
+  R.Heading()
+  local L1 = R.Left(1)
+  local best, bd = nil, 1e9
+  for _, m in ipairs(L1) do local d = (m.x - fx) ^ 2 + (m.y - fy) ^ 2 if d < bd then best, bd = m, d end end
+  want = math.atan(best.y - fy, best.x - fx) - ff
+  ok(math.abs(((G.arrow.rotation - want) + math.pi) % (2 * math.pi) - math.pi) < 0.01 and G.text.text:find(best.name, 1, true), "brd guide: at the pack: it points at the nearest mob still to pick, by name")
+  -- walked on to the next pack with some left behind: it says so
+  fx, fy = p2.x, p2.y
+  R.Heading()
+  ok(w.heading.text:find("Missed", 1, true) or G.text.text:find("Missed", 1, true), "brd guide: walked off with mobs left: it says what you missed")
+  -- pick the rest: the pack's done, and the arrow moves on to the next one
+  fx, fy = p1.x - 4, p1.y
+  for _, m in ipairs(R.Left(1)) do targetNpc = m.id fire("UNIT_SPELLCAST_SUCCEEDED", "player", "pp", 921) end
+  ok(#R.Left(1) == 0 and R.At() >= 2, "brd guide: everything picked: the pack is done")
+  R.Heading()
+  ok(G.text.text:find("Pack 2", 1, true), "brd guide: and the arrow carries on to the next pack")
+  -- map off: no arrow
+  scripts[w.mapBtn].OnClick(w.mapBtn)
+  R.Heading()
+  ok(not G:IsShown(), "brd guide: map off: no arrow")
+  scripts[w.mapBtn].OnClick(w.mapBtn)
+  Loc.Fix = realFix3
+  GetPlayerFacing, UnitPosition = realFacing2, realUP
+  inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
   Minimap.SetParent, Minimap.GetParent = realSP, realGP
   ns.db.brdRoute.live = false
   GetInstanceInfo, UnitGUID = realInst, realGUID
