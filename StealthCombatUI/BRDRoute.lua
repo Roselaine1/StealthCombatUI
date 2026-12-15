@@ -301,6 +301,81 @@ local function MapXY(x, y)
     return b.offU + (-y - b.minU) * b.scale, -(b.offV + (-x - b.minV) * b.scale)
 end
 
+-- === THE LIVE MAP ==============================================================
+-- The game won't tell an addon where you are in BRD, but its own minimap knows: it draws BRD's floors
+-- (the dungeon's minimap art, in the game's files) and your arrow. So the live map moves the game's
+-- minimap into this window, big and square, and puts it back exactly as it was when you switch to
+-- the route map, turn the map off, or leave BRD. (Idea from DungeonNav by smitrovic; written here.)
+local docked -- the minimap's own place, saved while it's in the window
+local function Undock()
+    if not docked then return end
+    local d = docked
+    docked = nil
+    pcall(Minimap.SetParent, Minimap, d.parent)
+    pcall(Minimap.ClearAllPoints, Minimap)
+    for _, pt in ipairs(d.points) do pcall(Minimap.SetPoint, Minimap, unpack(pt)) end
+    if d.w and d.h then pcall(Minimap.SetSize, Minimap, d.w, d.h) end
+    if d.strata then pcall(Minimap.SetFrameStrata, Minimap, d.strata) end
+    if d.level then pcall(Minimap.SetFrameLevel, Minimap, d.level) end
+    pcall(Minimap.SetMaskTexture, Minimap, d.mask or "Interface\\Masks\\CircleMaskScalable")
+    if MinimapCluster and d.alpha then pcall(MinimapCluster.SetAlpha, MinimapCluster, d.alpha) end
+    if d.zoom then pcall(Minimap.SetZoom, Minimap, d.zoom) end
+end
+R.Undock = Undock
+
+local function Get(obj, m, ...)
+    local fn = obj and obj[m]
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b = pcall(fn, obj, ...)
+    if ok then return a, b end
+end
+
+local function Dock()
+    if docked or not f or not f.map or not Minimap then return end
+    local d = { parent = Get(Minimap, "GetParent"), points = {} }
+    for i = 1, Get(Minimap, "GetNumPoints") or 0 do
+        local pt = { pcall(Minimap.GetPoint, Minimap, i) }
+        if table.remove(pt, 1) and pt[1] then d.points[#d.points + 1] = pt end
+    end
+    d.w, d.h = Get(Minimap, "GetSize")
+    d.strata, d.level = Get(Minimap, "GetFrameStrata"), Get(Minimap, "GetFrameLevel")
+    d.mask, d.zoom = Get(Minimap, "GetMaskTexture"), Get(Minimap, "GetZoom")
+    if type(d.mask) ~= "string" then d.mask = nil end
+    d.alpha = MinimapCluster and Get(MinimapCluster, "GetAlpha")
+    docked = d
+    local side = math.min(MAP_W, MAP_H)
+    pcall(Minimap.SetParent, Minimap, f.map)
+    pcall(Minimap.ClearAllPoints, Minimap)
+    pcall(Minimap.SetPoint, Minimap, "CENTER", f.map, "CENTER", 0, 0)
+    pcall(Minimap.SetSize, Minimap, side, side)
+    pcall(Minimap.SetFrameStrata, Minimap, f:GetFrameStrata() or "MEDIUM")
+    pcall(Minimap.SetFrameLevel, Minimap, (f.map:GetFrameLevel() or 1) + 5)
+    pcall(Minimap.SetMaskTexture, Minimap, "Interface\\Buttons\\WHITE8x8")
+    -- the empty frame, zone text and buttons the minimap leaves behind
+    if MinimapCluster then pcall(MinimapCluster.SetAlpha, MinimapCluster, 0) end
+    -- nudge the zoom so the minimap redraws at its new size
+    local z = d.zoom
+    if z and Minimap.SetZoom then
+        local most = (Get(Minimap, "GetZoomLevels") or 1) - 1
+        pcall(Minimap.SetZoom, Minimap, z > 0 and z - 1 or math.min(most, z + 1))
+        pcall(Minimap.SetZoom, Minimap, z)
+    end
+end
+
+function R.Live() return DB().live ~= false and not DB().mapOff end
+
+-- Map on or off, live or route: set the window to match.
+local function ApplyMap()
+    if not f then return end
+    local off = DB().mapOff and true or false
+    for _, part in ipairs(f.foldable or {}) do part:SetShown(not off) end
+    f:SetHeight(off and 34 or H)
+    if f.mapBtn then f.mapBtn:SetText(off and "Map on" or "Map off") end
+    if f.liveBtn then f.liveBtn:SetText(R.Live() and "Route map" or "Live map") end
+    if f:IsShown() and R.Live() then Dock() else Undock() end
+end
+R.ApplyMap = ApplyMap
+
 local function Build()
     f = CreateFrame("Frame", "SCUI_BRDRoute", UIParent)
     f:SetSize(W, H)
@@ -400,6 +475,7 @@ local function Build()
     f.clock = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     f.clock:SetPoint("BOTTOMLEFT", 12, 56)
     local ml = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.ml = ml
     ml:SetPoint("BOTTOMLEFT", 12, 96)
     ml:SetTextColor(0.65, 0.7, 0.8)
     ml:SetText("Pick bar: in BRD only. Keys: Key Bindings, StealthCombatUI.")
@@ -410,6 +486,21 @@ local function Build()
     f.skip = Button("Skip", function() R.Jump(State().at + 1) end)
     f.skip:SetPoint("BOTTOM", 0, 10)
     f.restart = Button("Restart", function() R.Restart() end)
+    -- live map or route map, and the whole map off (a normal BRD run): a small bar stays to turn it on
+    f.liveBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    f.liveBtn:SetSize(84, 20)
+    f.liveBtn:SetPoint("RIGHT", f.viewBtn, "LEFT", -4, 0)
+    f.liveBtn:SetScript("OnClick", function() DB().live = not R.Live() ApplyMap() end)
+    f.mapBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    f.mapBtn:SetSize(70, 18)
+    f.mapBtn:SetPoint("TOPRIGHT", -8, -7)
+    f.mapBtn:SetScript("OnClick", function()
+        DB().mapOff = not DB().mapOff
+        ApplyMap()
+        pcall(R.MarkPlates)
+    end)
+    f.foldable = { f.map, f.switch, f.viewBtn, f.liveBtn, f.step, f.tip, f.next, f.heading, f.entries,
+        f.clock, f.ml, f.tally, f.back, f.skip, f.restart }
     f.restart:SetPoint("BOTTOMRIGHT", -10, 10)
 
     -- the stop you're heading for glows
@@ -990,10 +1081,12 @@ local function Show()
         f:Show()
         R.DrawMap()
         R.Refresh()
-        Report()
+        ApplyMap()
+        if not DB().mapOff then Report() end
     else
         if not InBRD() then ns.charDB.brdInside = nil end
         SetBar(false)
+        Undock()
         if f then
             if f:IsShown() then State().seen = GetTime() end
             f:Hide()
@@ -1031,7 +1124,7 @@ function R.MarkPlates()
     for _, b in pairs(R.badges) do b:Hide() end
     local st = State()
     local here = flat[st.at]
-    if not (here and f and f:IsShown()) then return end
+    if not (here and f and f:IsShown()) or DB().mapOff then return end
     local want = {}
     for _, id in ipairs(here.ids) do want[id] = true end
     if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end

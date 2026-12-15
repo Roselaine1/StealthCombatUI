@@ -20,3 +20,7 @@ Atlas's readme asks that anyone including its graphics in their own product emai
 
 - Mob, object and route positions: [cMaNGOS classic-db](https://github.com/cmangos/classic-db), GPLv3.
 - Quest items and mob intel: [QuestieDB](https://github.com/Questie/QuestieDB) / [Questie](https://github.com/Questie/Questie), GPLv3.
+
+## Ideas
+
+- The BRD live map (the game's own minimap shown big inside the window) follows an idea from DungeonNav (Dungeon Maps Navigation) by smitrovic. None of DungeonNav's code, data or art is included: its licence doesn't allow that, and the live map is written here from scratch.

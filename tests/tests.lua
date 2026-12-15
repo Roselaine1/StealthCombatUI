@@ -3244,8 +3244,37 @@ do
   fire("PLAYER_REGEN_ENABLED")
   ok(not bar:IsShown(), "brd route: the fight's over: it goes")
   InCombatLockdown = realCombat
+  -- the live map: the game's own minimap, moved into the window, draws BRD's floors and your arrow
+  local mmParent, mmPoints, cluster = "home", 0, MinimapCluster or Frame()
+  MinimapCluster = cluster
+  local realSP, realGP = Minimap.SetParent, Minimap.GetParent
+  Minimap.SetParent = function(self, p) mmParent = p end
+  Minimap.GetParent = function() return mmParent end
+  Minimap.GetNumPoints = function() return 1 end
+  Minimap.GetPoint = function() return "CENTER", "home", "CENTER", 0, 0 end
+  ns.db.brdRoute.live = nil; ns.db.brdRoute.mapOff = nil
   inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  local w = _G.SCUI_BRDRoute
+  ok(R.Live() and mmParent == w.map, "brd map: in BRD the game's minimap is shown big in the window (BRD's own floors and your arrow)")
+  ok(w.liveBtn and w.liveBtn:IsShown(), "brd map: a button switches between the live map and the route map")
+  scripts[w.liveBtn].OnClick(w.liveBtn)
+  ok(not R.Live() and mmParent == "home", "brd map: route map: the minimap goes back where it was")
+  scripts[w.liveBtn].OnClick(w.liveBtn)
+  ok(R.Live() and mmParent == w.map, "brd map: and live again")
+  -- turn the map off for a normal BRD run
+  ok(w.mapBtn and w.mapBtn:IsShown(), "brd map: a button turns the map off")
+  scripts[w.mapBtn].OnClick(w.mapBtn)
+  ok(ns.db.brdRoute.mapOff and not w.map:IsShown() and mmParent == "home", "brd map: off: no map, and the minimap is back home")
+  ok(w:IsShown() and w.mapBtn:IsShown(), "brd map: off still leaves a small bar to turn it back on")
   inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ok(not w.map:IsShown(), "brd map: it stays off next time in")
+  scripts[w.mapBtn].OnClick(w.mapBtn)
+  ok(w.map:IsShown() and mmParent == w.map, "brd map: and on again")
+  inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ok(mmParent == "home", "brd map: leaving BRD puts the minimap back")
+  Minimap.SetParent, Minimap.GetParent = realSP, realGP
+  ns.db.brdRoute.live = false
   GetInstanceInfo, UnitGUID = realInst, realGUID
 end
 -- glints over NPCs (on their nameplates) don't show through the AFK screen
