@@ -364,6 +364,19 @@ end
 
 function R.Live() return DB().live == true and not DB().mapOff end
 
+-- The position finder runs while the route map is up (it borrows the quest arrow while it reads, so
+-- not on the live map, with the map off, or out of BRD), starting from the pack you're heading for.
+function R.UpdateLocator()
+    local Loc = ns.BRDLocate
+    if not Loc then return end
+    local on = (f and f:IsShown() and InBRD() and not DB().mapOff and not R.Live()) and true or false
+    local was = Loc.active
+    Loc.active = on
+    if was and not on then Loc.Tick() end -- gives the quest arrow back mid-read
+    local s = flat[State().at]
+    if s then Loc.guess = { x = s.x, y = s.y, z = s.z } end
+end
+
 -- Map on or off, live or route: set the window to match.
 local function ApplyMap()
     if not f then return end
@@ -373,6 +386,7 @@ local function ApplyMap()
     if f.mapBtn then f.mapBtn:SetText(off and "Map on" or "Map off") end
     if f.liveBtn then f.liveBtn:SetText(R.Live() and "Route map" or "Live map") end
     if f:IsShown() and R.Live() then Dock() else Undock() end
+    R.UpdateLocator()
 end
 R.ApplyMap = ApplyMap
 
@@ -507,6 +521,7 @@ local function Build()
 
     -- the stop you're heading for glows
     f:SetScript("OnUpdate", function(_, elapsed)
+        if ns.BRDLocate and ns.BRDLocate.active then ns.BRDLocate.Tick() end
         pulse = pulse + elapsed
         R.Walk(elapsed)
         local d = dots[State().at]
@@ -687,33 +702,14 @@ function R.SetLastPick(i)
 end
 function R.Estimate() if est then return est.x, est.y end end
 
--- === WHERE YOU ARE: DUNGEONNAV ================================================
--- The game hides your position and facing in BRD. DungeonNav (Dungeon Maps Navigation, by smitrovic,
--- a separate addon) works them out from where the game's navigation marker shows on screen. When it's
--- installed, the route map asks it where you are; nothing of DungeonNav is included here. Its own
--- "find my position" option is respected: if you turned that off there, it isn't started from here.
-local dnFix, dnTried = nil, 0
-local function FromDungeonNav()
-    local L = DungeonNavLocator
-    if type(L) ~= "table" or type(L.Shown) ~= "function" then return nil end
-    local running = false
-    if type(L.IsRunning) == "function" then
-        local ok, r = pcall(L.IsRunning)
-        running = ok and r == true
-    end
-    if not running and type(L.Start) == "function" and not (DungeonNavDB and DungeonNavDB.locate == false) then
-        local now = GetTime()
-        if now - dnTried >= 1 or dnTried == 0 then
-            dnTried = now
-            pcall(L.Start, BRD)
-        end
-    end
-    local ok, x, y, z, face, age = pcall(L.Shown)
-    if not ok then return nil end
-    x, y, face, age = Known(x), Known(y), Known(face), Known(age)
-    if type(x) ~= "number" or type(y) ~= "number" then return nil end
-    if type(age) == "number" and age > 3 then return nil end
-    return x, y, type(face) == "number" and face or nil
+-- === WHERE YOU ARE ============================================================
+-- The game hides your position and facing in BRD; the built-in position finder (BRDLocate.lua) works
+-- them out from where the game's navigation marker shows flight points on screen.
+local function FromLocator()
+    local Loc = ns.BRDLocate
+    if not Loc then return nil end
+    local x, y, face, age = Loc.Fix()
+    if x and age and age <= 10 then return x, y, face end
 end
 
 local posSource
@@ -765,12 +761,13 @@ function R.Heading()
     if not f then return end
     local st = State()
     local target = flat[st.at]
-    local dx, dy, dface = FromDungeonNav()
+    R.UpdateLocator()
+    local dx, dy, dface = FromLocator()
     dnFix = dx and { x = dx, y = dy, face = dface } or nil
     local facing = Facing()
     local x, y = Where()
-    posSource = dnFix and x == dnFix.x and y == dnFix.y and "DungeonNav" or (x and "game") or nil
-    if dnFix and posSource == "DungeonNav" then
+    posSource = dnFix and x == dnFix.x and y == dnFix.y and "found" or (x and "game") or nil
+    if dnFix and posSource == "found" then
         est = est or {}
         est.x, est.y = dnFix.x, dnFix.y -- so walking on from here starts from the real spot
     end
@@ -782,7 +779,8 @@ function R.Heading()
     end
     if not (facing and x and target) then
         R.arrow:Hide()
-        f.heading:SetText(facing == nil and "" or "")
+        local Loc = ns.BRDLocate
+        f.heading:SetText(Loc and Loc.active and Loc.SAY[Loc.Status()] or "")
         return
     end
     local mx, my = MapXY(x, y)
@@ -1141,6 +1139,7 @@ local function Show()
         if f then
             if f:IsShown() then State().seen = GetTime() end
             f:Hide()
+            R.UpdateLocator()
             pcall(R.MarkPlates)
         end
     end

@@ -2941,6 +2941,99 @@ do
 end
 
 -- BRD pickpocket route: the steps in a small window with a map of the path, moving on as you pick
+-- === BRD: FINDING WHERE YOU ARE ===============================================
+-- A simulated camera: the game's navigation marker lands on screen where a flight point would be seen.
+do
+  local Loc = ns.BRDLocate
+  ok(Loc ~= nil, "brd locate: the position finder is built in")
+  local W, H, FOVD = 1920, 1080, 90
+  local true_ = { x = 650, y = -120, z = -40, yaw = 0.7, pitch = -0.25 }
+  local anchors = {
+    { id = 1, x = 1650, y = 900, z = 60 }, { id = 2, x = 1200, y = 700, z = 40 }, { id = 3, x = 1400, y = -1500, z = 90 },
+    { id = 4, x = -900, y = 400, z = 30 },  { id = 5, x = 2400, y = 600, z = 70 },  { id = 6, x = 900, y = 1800, z = 50 },
+  }
+  Loc.SetAnchors(anchors)
+  local F = (H / 2) / math.tan(math.rad(0.3 * FOVD))
+  local tracked
+  local navFrame = Frame()
+  navFrame.GetCenter = function()
+    local a = tracked and anchors[tracked]
+    if not a then return nil end
+    local sx, sy = Loc.Project(true_, a, F)
+    if not sx then return nil end
+    return sx + W / 2, sy + H / 2
+  end
+  navFrame.GetEffectiveScale = function() return 1 end
+  local onScreen = function()
+    local a = tracked and anchors[tracked]
+    if not a then return false end
+    local sx, sy = Loc.Project(true_, a, F)
+    return sx ~= nil and math.abs(sx) < W / 2 and math.abs(sy) < H / 2
+  end
+  local realNav, realST, realWF, realCV, realZoom, realMoving, realEnum = C_Navigation, C_SuperTrack, WorldFrame, C_CVar, GetCameraZoom, IsPlayerMoving, Enum.SuperTrackingMapPinType
+  C_Navigation = { GetFrame = function() return tracked and navFrame or nil end,
+    HasValidScreenPosition = function() return tracked ~= nil end,
+    WasClampedToScreen = function() return not onScreen() end }
+  local questBefore = 777
+  C_SuperTrack = { GetSuperTrackedQuestID = function() return questBefore end, SetSuperTrackedQuestID = function(q) questBefore = q tracked = nil end,
+    GetSuperTrackedMapPin = function() return nil end,
+    SetSuperTrackedMapPin = function(kind, id) tracked = id end, ClearSuperTrackedMapPin = function() tracked = nil end }
+  Enum.SuperTrackingMapPinType = { TaxiNode = 1 }
+  WorldFrame = Frame(); WorldFrame.GetWidth = function() return W end; WorldFrame.GetHeight = function() return H end
+  WorldFrame.GetEffectiveScale = function() return 1 end
+  C_CVar = { GetCVar = function(n) if n == "cameraFov" then return tostring(FOVD) end end }
+  GetCameraZoom = function() return 0 end
+  IsPlayerMoving = function() return false end
+  -- the projection itself: something straight ahead sits in the middle of the screen
+  local ahead = { x = true_.x + 100 * math.cos(true_.yaw), y = true_.y + 100 * math.sin(true_.yaw), z = true_.z }
+  local px = Loc.Project({ x = true_.x, y = true_.y, z = true_.z, yaw = true_.yaw, pitch = 0 }, ahead, F)
+  ok(px and math.abs(px) < 1e-6, "brd locate: straight ahead is the middle of the screen")
+  -- solving from sightings alone
+  local readings = {}
+  for _, a in ipairs(anchors) do
+    tracked = a.id
+    if onScreen() then local sx, sy = Loc.Project(true_, a, F) readings[#readings + 1] = { a = a, sx = sx, sy = sy } end
+  end
+  ok(#readings >= 3, "brd locate: (test setup: at least 3 flight points in view)")
+  local pose, rms = Loc.Solve(readings, { x = 700, y = -50, z = -50 }, F)
+  ok(pose and math.abs(pose.x - true_.x) < 2 and math.abs(pose.y - true_.y) < 2, "brd locate: works out where the camera is from 3+ sightings")
+  ok(pose and math.abs((pose.yaw - true_.yaw + math.pi) % (2 * math.pi) - math.pi) < 0.02, "brd locate: and which way it looks")
+  -- the whole loop: it borrows the quest arrow a moment, reads each flight point, gives the arrow back
+  tracked = nil
+  Loc.active, Loc.guess = true, { x = 700, y = -50, z = -50 }
+  for _ = 1, 200 do clock = clock + 0.02; Loc.Tick(0.02) end
+  local x, y, face, age = Loc.Fix()
+  ok(x and math.abs(x - true_.x) < 3 and math.abs(y - true_.y) < 3, "brd locate: standing still, it finds you")
+  ok(face and math.abs((face - true_.yaw + math.pi) % (2 * math.pi) - math.pi) < 0.05, "brd locate: and the way you face")
+  ok(questBefore == 777, "brd locate: your tracked quest is given back")
+  ok(Loc.Status() == "found", "brd locate: says it found you")
+  -- moving: it waits (the camera moves while it reads)
+  Loc.Reset()
+  IsPlayerMoving = function() return true end
+  for _ = 1, 100 do clock = clock + 0.02; Loc.Tick(0.02) end
+  ok(not Loc.Fix() and Loc.Status() == "moving", "brd locate: while you move it waits for you to stop")
+  IsPlayerMoving = function() return false end
+  -- no markers at all in here: says so
+  Loc.Reset()
+  C_Navigation.GetFrame = function() return nil end
+  for _ = 1, 200 do clock = clock + 0.02; Loc.Tick(0.02) end
+  ok(not Loc.Fix() and Loc.Status() == "nomarker", "brd locate: the game shows no marker: says so")
+  -- fewer than 3 in view: asks you to look around
+  Loc.Reset()
+  C_Navigation.GetFrame = function() return tracked and navFrame or nil end
+  local realProj = true_.yaw
+  true_.yaw = true_.yaw + math.pi -- looking the other way: most are behind
+  for _ = 1, 200 do clock = clock + 0.02; Loc.Tick(0.02) end
+  ok(Loc.Status() == "look" or Loc.Status() == "found", "brd locate: too few in view: asks you to turn the camera")
+  true_.yaw = realProj
+  Loc.active = false
+  Loc.Reset()
+  Loc.SetAnchors(nil)
+  C_Navigation, C_SuperTrack, WorldFrame, C_CVar, GetCameraZoom, IsPlayerMoving = realNav, realST, realWF, realCV, realZoom, realMoving
+  Enum.SuperTrackingMapPinType = realEnum
+end
+
+
 do
   local R = ns.BRDRoute
   ok(R and ns.BRD_ROUTES and ns.BRD_ROUTES.loop and ns.BRD_ROUTES.full, "brd route: loaded, with the 12-minute loop and the full lap")
@@ -3274,40 +3367,39 @@ do
   ok(w.map:IsShown() and mmParent == w.map, "brd map: and on again")
   inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
   ok(mmParent == "home", "brd map: leaving BRD puts the minimap back")
-  -- your arrow from DungeonNav, when it's installed: it finds where you are in BRD and which way you face
+  -- your arrow from the built-in position finder (BRDLocate): where you are in BRD and which way you face
   ns.db.brdRoute.live = false
   inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
   local realFacing2, realUP = GetPlayerFacing, UnitPosition
   GetPlayerFacing, UnitPosition = nil, nil
   R.Jump(1)
   local s1 = R.Stop(1)
-  local started, running = nil, false
-  DungeonNavLocator = {
-    IsRunning = function() return running end,
-    Start = function(id) started = id running = true return true end,
-    Shown = function() if running then return s1.x - 30, s1.y, -60, 0.25, 0.2 end end,
-  }
+  local Loc = ns.BRDLocate
+  local realFix, realStatus = Loc.Fix, Loc.Status
+  Loc.Fix = function() return s1.x - 30, s1.y, 0.25, 0.5 end
   R.Heading()
-  ok(started == 230, "brd map: DungeonNav installed: its position finder is started for BRD")
-  R.Heading()
+  ok(Loc.active, "brd map: the route map turns the position finder on")
+  ok(Loc.guess and Loc.guess.x == s1.x, "brd map: and tells it roughly where you'll be (the pack you're heading for)")
   local ax, ay = R.MapXY(s1.x - 30, s1.y)
   local an = R.arrow.anchors[#R.arrow.anchors]
-  ok(R.arrow:IsShown() and math.abs(an[4] - ax) < 0.5 and math.abs(an[5] - ay) < 0.5, "brd map: your arrow is where DungeonNav finds you")
+  ok(R.arrow:IsShown() and math.abs(an[4] - ax) < 0.5 and math.abs(an[5] - ay) < 0.5, "brd map: your arrow is where it finds you")
   ok(R.arrow.rotation == 0.25, "brd map: pointing the way you face")
   ok(w.heading.text:find("30 yd", 1, true), "brd map: and says how far the next pack is")
-  ok(R.PositionSource() == "DungeonNav", "brd map: (it knows where that came from)")
-  -- a stale or unsure fix isn't used
-  DungeonNavLocator.Shown = function() return nil end
+  ok(R.PositionSource() == "found", "brd map: (it knows where that came from)")
+  -- an old fix isn't used; it says what to do instead
+  Loc.Fix = function() return s1.x - 30, s1.y, 0.25, 60 end
+  Loc.Status = function() return "moving" end
   R.Heading()
-  ok(R.PositionSource() ~= "DungeonNav", "brd map: DungeonNav not sure yet: no arrow from it")
-  -- DungeonNav switched off its own position finding: we don't start it
-  running, started = false, nil
-  DungeonNavDB = { locate = false }
-  R.Heading()
-  ok(started == nil, "brd map: DungeonNav's own 'find my position' is off: left off")
-  DungeonNavLocator, DungeonNavDB = nil, nil
+  ok(R.PositionSource() ~= "found", "brd map: a fix from a minute ago isn't used")
+  ok(w.heading.text:find("Stand still", 1, true), "brd map: and it says to stand still a moment")
+  -- live map or map off: the finder stops (it borrows the quest arrow while it reads)
+  scripts[w.liveBtn].OnClick(w.liveBtn)
+  ok(not Loc.active, "brd map: live map: the position finder stops")
+  scripts[w.liveBtn].OnClick(w.liveBtn)
+  Loc.Fix, Loc.Status = realFix, realStatus
   GetPlayerFacing, UnitPosition = realFacing2, realUP
   inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ok(not Loc.active, "brd map: out of BRD it's off")
   Minimap.SetParent, Minimap.GetParent = realSP, realGP
   ns.db.brdRoute.live = false
   GetInstanceInfo, UnitGUID = realInst, realGUID
