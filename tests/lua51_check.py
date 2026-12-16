@@ -15,6 +15,9 @@ CHECKS = [
     # not Lua but the game client: Forever's client blocks addons from the combat log, and blames the
     # addon ("blocked from an action only available to the Blizzard UI") just for registering it
     (re.compile(r"COMBAT_LOG_EVENT|CombatLogGetCurrentEventInfo"), "the combat log (this client blocks addons from it)"),
+    # gsub returns the text and a count; as the last argument of a UI call the count goes along too
+    # (SetText took it as a colour: "bad argument #2 to 'SetText'"). Wrap it in brackets.
+    (re.compile(r"[:.](SetText|AddLine|AddDoubleLine|SetFormattedText|Print)\([^()]*:gsub\([^()]*\)\)"), "gsub's count passed into a UI call (wrap the gsub in brackets)"),
 ]
 bad = 0
 for path in sorted(glob.glob(os.path.join(root, "*.lua"))):

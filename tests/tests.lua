@@ -3432,6 +3432,18 @@ do
   Loc.Fix, Loc.Status = realFix, realStatus
   GetPlayerFacing, UnitPosition = realFacing2, realUP
   inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  -- hovering the Pick and Pick+Sap buttons: the tooltip gets its text and nothing else
+  inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  local realSetText = GameTooltip.SetText
+  for _, bn in ipairs({ "SCUI_BRDPick", "SCUI_BRDPickSap" }) do
+    local btn = _G[bn]
+    local n2, a2
+    GameTooltip.SetText = function(self, ...) n2, a2 = select("#", ...), select(2, ...) end
+    if btn and scripts[btn] and scripts[btn].OnEnter then scripts[btn].OnEnter(btn) end
+    ok(btn and n2 == 1, "brd bar: hovering " .. bn .. " gives the tooltip just its title (got " .. tostring(n2) .. " args, 2nd " .. tostring(a2) .. ")")
+  end
+  GameTooltip.SetText = realSetText
+  inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
   ok(not Loc.active, "brd map: out of BRD it's off")
   -- each mob on the map, a check that you picked them all, and an arrow that leads on
   inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
