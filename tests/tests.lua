@@ -2458,6 +2458,22 @@ do
   local realResting = IsResting
   IsResting = function() return true end
   ns.charDB.noirPainted, ns.charDB.noirMotion = nil, nil
+  -- off unless chosen: changing render scale makes the game rebuild its buffers, a visible flash
+  -- (a quick minimize and maximize) when you come back. Saved as on from before: turned off once.
+  ns.db.afkScreen.cheapWorld, ns.db.afkScreen.cheapWorldOffOnce = true, nil
+  fire("PLAYER_LOGIN")
+  ok(ns.db.afkScreen.cheapWorld == false, "cheap world: off by default (it flashed the screen on coming back), once for saved settings too")
+  local setRS = 0
+  local realSet = SetCVar
+  SetCVar = function(k, v) if k == "renderScale" then setRS = setRS + 1 end return realSet(k, v) end
+  cvars.renderScale = "0.8"
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  ok(setRS == 0 and cvars.renderScale == "0.8", "cheap world off: away and back never touches render scale (no flash)")
+  SetCVar = realSet
+  ns.db.afkScreen.cheapWorld = true
+  fire("PLAYER_LOGIN")
+  ok(ns.db.afkScreen.cheapWorld == true, "cheap world: turned back on by you, it stays on")
   cvars.renderScale = "0.8"
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
   ok(tonumber(cvars.renderScale) <= 0.34 and ns.db.afkScreen.savedRenderScale == "0.8",

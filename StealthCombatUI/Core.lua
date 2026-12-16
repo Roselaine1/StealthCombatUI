@@ -86,7 +86,8 @@ ns.DEFAULTS = {
         noirOutfit = true,        -- dressed in a tuxedo for those scenes (off: her own gear)
         noirRain  = true,         -- the rain's patter in those scenes (on the Ambience channel)
         rainVolume = 1,           -- how loud
-        cheapWorld = true,        -- the world behind a painted scene drawn at the lowest render scale
+        cheapWorld = false,       -- the world behind a painted scene drawn at the lowest render scale (off: changing
+                                  -- render scale flashes the screen, a quick minimize and maximize, on coming back)
     },
     stealthMusic = {
         enabled   = true,         -- music while stealthed (Sounds\\stealth.ogg, or your own my_ file)

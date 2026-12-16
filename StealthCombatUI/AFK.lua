@@ -565,7 +565,7 @@ local function CheapWorld(on)
     local db = ns.db and ns.db.afkScreen
     if not (db and GetCVar and SetCVar) then return end
     if on then
-        if db.cheapWorld == false then return end
+        if db.cheapWorld ~= true then return end
         if db.savedRenderScale == nil then db.savedRenderScale = GetCVar("renderScale") end
         pcall(SetCVar, "renderScale", CHEAP)
     elseif db.savedRenderScale ~= nil then
@@ -573,7 +573,17 @@ local function CheapWorld(on)
         db.savedRenderScale = nil
     end
 end
-ns.On("PLAYER_LOGIN", function() CheapWorld(false) end)
+ns.On("PLAYER_LOGIN", function()
+    -- Changing render scale makes the game rebuild what it draws into: on coming back that showed as
+    -- a flash, the game window seeming to minimize and maximize. So it's off unless you choose it;
+    -- settings saved with it on (it used to be on by default) are turned off once.
+    local db = ns.db and ns.db.afkScreen
+    if db and not db.cheapWorldOffOnce then
+        db.cheapWorld = false
+        db.cheapWorldOffOnce = true
+    end
+    CheapWorld(false)
+end)
 
 local function Enter()
     local db = ns.db.afkScreen
