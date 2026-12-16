@@ -79,7 +79,9 @@ local function CombinedButtons()
     local f = ContainerFrameCombinedBags
     if not (f and f:IsShown() and f.EnumerateValidItems) then return nil end
     local list = {}
-    for _, b in f:EnumerateValidItems() do list[#list + 1] = b end
+    local iter, state, start = f:EnumerateValidItems()
+    if type(iter) ~= "function" then return nil end
+    for _, b in iter, state, start do list[#list + 1] = b end
     return #list > 0 and list or nil
 end
 
@@ -119,8 +121,44 @@ local job
 local worker = CreateFrame("Frame")
 worker:Hide()
 
-local function Plan()
-    local slots = SlotsInScreenOrder()
+-- The bank's slots in order: as they sit on screen when the game's bank window lists them, else
+-- the bank, then each bank bag, slot by slot.
+local function BankSlotsInOrder()
+    local slots = {}
+    local isBank = {}
+    for _, bag in ipairs(ns.BankBags and ns.BankBags() or {}) do isBank[bag] = true end
+    for _, name in ipairs({ "BankPanel", "BankFrame" }) do
+        local f = _G[name]
+        local iter, state, start
+        if #slots == 0 and type(f) == "table" and f.EnumerateValidItems and f.IsShown and f:IsShown() then
+            iter, state, start = f:EnumerateValidItems()
+        end
+        if type(iter) == "function" then
+            for _, b in iter, state, start do
+                local bag, slot = b.GetBagID and b:GetBagID(), b.GetID and b:GetID()
+                local top, left = b:GetTop(), b:GetLeft()
+                if bag and slot and top and left and isBank[bag] and IsNormalBag(bag) then
+                    slots[#slots + 1] = { bag = bag, slot = slot, top = math.floor(top + 0.5), left = left }
+                end
+            end
+            table.sort(slots, function(a, b)
+                if a.top ~= b.top then return a.top > b.top end
+                return a.left < b.left
+            end)
+        end
+    end
+    if #slots == 0 then
+        for _, bag in ipairs(ns.BankBags and ns.BankBags() or {}) do
+            if IsNormalBag(bag) then
+                for slot = 1, C_Container.GetContainerNumSlots(bag) do slots[#slots + 1] = { bag = bag, slot = slot } end
+            end
+        end
+    end
+    return slots
+end
+
+local function Plan(slots)
+    slots = slots or SlotsInScreenOrder()
     local items, empties = {}, 0
     for _, s in ipairs(slots) do
         local d = Describe(s.bag, s.slot)
@@ -159,12 +197,15 @@ end
 -- them (the auction house's Post button errors, for example).
 local INTERACTION_FRAMES = { "AuctionHouseFrame", "MerchantFrame", "BankFrame", "MailFrame",
     "TradeFrame", "GuildBankFrame", "AccountBankPanel", "ItemUpgradeFrame" }
-local function InteractionOpen()
+local function InteractionOpen(butBank)
     for _, name in ipairs(INTERACTION_FRAMES) do
         local f = _G[name]
-        if type(f) == "table" and f.IsShown and f:IsShown() then return true end
+        if not (butBank and name == "BankFrame") and type(f) == "table" and f.IsShown and f:IsShown() then return true end
     end
     return false
+end
+local function BankOpen()
+    return type(BankFrame) == "table" and BankFrame.IsShown and BankFrame:IsShown() and true or false
 end
 
 -- Dead or a ghost, the game refuses to move items: each move would bounce back onto the cursor.
@@ -179,7 +220,9 @@ end
 
 local function Step()
     if not job then return end
-    if InCombatLockdown() or UnitAffectingCombat("player") or InteractionOpen() or Dead() then Finish() return end
+    -- (sorting the bank: only while it's open, and nothing else is)
+    local blocked = job.bank and (InteractionOpen(true) or not BankOpen()) or (not job.bank and InteractionOpen())
+    if InCombatLockdown() or UnitAffectingCombat("player") or blocked or Dead() then Finish() return end
     if CursorHasItem and CursorHasItem() then return end -- you're holding something: wait
     job.rounds = job.rounds + 1
     if job.rounds > 400 then Finish() return end
@@ -241,7 +284,26 @@ worker:SetScript("OnUpdate", function(_, elapsed)
     if not ok then Finish(); geterrorhandler()(err) end
 end)
 
-function ns.IsSortingBags() return job ~= nil end
+function ns.IsSortingBags() return job ~= nil and not job.bank end
+function ns.IsSortingBank() return job ~= nil and job.bank == true end
+
+-- The bank, in the same order as your bags. Only at the bank (the game only lets you move bank
+-- items while it's open).
+function ns.SortBank(manual)
+    if InCombatLockdown() or UnitAffectingCombat("player") then
+        if manual then ns.Print("The bank can't be sorted in combat.") end
+        return
+    end
+    if not BankOpen() or InteractionOpen(true) then
+        if manual then ns.Print("The bank can only be sorted at the bank.") end
+        return
+    end
+    if Dead() or job then return end
+    local slots, target = Plan(BankSlotsInOrder())
+    if #slots == 0 then return end
+    job = { slots = slots, target = target, rounds = 0, stuck = 0, best = math.huge, flat = 0, bank = true }
+    worker:Show()
+end
 
 function ns.SortBags(manual)
     if InCombatLockdown() or UnitAffectingCombat("player") then
@@ -376,8 +438,9 @@ ns.On("PLAYER_DEAD", function() if job then Finish() end end)
 -- Stop any sort the moment one of those windows opens.
 for _, ev in ipairs({ "AUCTION_HOUSE_SHOW", "MERCHANT_SHOW", "BANKFRAME_OPENED", "MAIL_SHOW", "TRADE_SHOW",
     "GUILDBANKFRAME_OPENED" }) do
-    ns.On(ev, function() if job then Finish() end end)
+    ns.On(ev, function() if job and not job.bank then Finish() end end)
 end
+ns.On("BANKFRAME_CLOSED", function() if job and job.bank then Finish() end end)
 ns.OnLoad(function() Hook() end)
 
 ns.Command("sort", function(rest)

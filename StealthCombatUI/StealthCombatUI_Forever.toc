@@ -36,6 +36,7 @@ MinimapGather.lua
 KillCam.lua
 Wardrobe.lua
 Bags.lua
+Bank.lua
 HUD.lua
 Cooldowns.lua
 SpellFX.lua

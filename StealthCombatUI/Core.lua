@@ -113,6 +113,9 @@ ns.DEFAULTS = {
         autoSort = true,          -- keep bags in order: consumables, gear, other, space, quest, junk
         openReagentBag = true,    -- B also opens the reagent bag
     },
+    bank = {
+        autoSort = true,          -- at the bank, put it in the same order as your bags
+    },
     lure = {
         enabled = true,           -- one-click lure button while a fishing pole is equipped
     },
@@ -513,6 +516,7 @@ ns.MODULE_INFO = {
     { key = "Wardrobe",    cat = "gear",      label = "Wardrobe",            desc = "Automatic gear swapping for each situation: gathering, fishing, swimming, running, stealth." },
     { key = "QuestClean",  cat = "gear",      label = "Quest items",         desc = "Quest item tooltips say which quest each is for, who takes it and where (learned as you play). Clears out items whose quests are finished, in one click after you check the list; repeatable turn-ins and unknown items are never offered.", setting = "questClean.enabled" },
     { key = "Bags",        cat = "gear",      label = "Bags",                desc = "Keeps your bags in a fixed order, and B opens the reagent bag too." },
+    { key = "Bank",        cat = "gear",      label = "Bank",                desc = "Sorts your bank like your bags, banks your locked gear in one click, and shows your bank from anywhere (the Bank button on your bags)." },
     { key = "Merchant",    cat = "gear",      label = "Merchant",            desc = "Sells gray items and repairs your gear at vendors." },
     { key = "Lure",        cat = "gear",      label = "Lure button",         desc = "One click puts your best lure on your fishing pole.", setting = "lure.enabled" },
     { key = "Narrator",    cat = "social",    label = "Narrator captions",   desc = "A detective's voice-over as subtitles, now and then: a lockbox cracked, a fat pickpocket haul, slipping out of a fight, a rare dead, a capital at night, dying. Rarely, and never mid-fight. Salty unless you pick clean language.", setting = "narrator.enabled" },

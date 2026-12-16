@@ -1071,10 +1071,16 @@ local function BagButtons()
     local list = {}
     local function add(frame)
         if frame and frame:IsShown() and frame.EnumerateValidItems then
-            for _, b in frame:EnumerateValidItems() do table.insert(list, b) end
+            local iter, state, start = frame:EnumerateValidItems()
+            if type(iter) == "function" then
+                for _, b in iter, state, start do table.insert(list, b) end
+            end
         end
     end
     add(ContainerFrameCombinedBags)
+    -- the bank's own window too, so locked gear shows its lock in the bank
+    add(_G.BankPanel)
+    add(_G.BankFrame)
     for i = 1, (NUM_CONTAINER_FRAMES or 13) do add(_G["ContainerFrame" .. i]) end
     return list
 end

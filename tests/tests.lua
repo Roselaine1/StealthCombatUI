@@ -1125,6 +1125,112 @@ do
   ClearCursor, CursorHasItem = oldClear, oldHas
   ContainerFrameCombinedBags = nil
 end
+-- === The bank: sorted like your bags, locked gear deposited, and seen from anywhere ===
+do
+  -- the backpack (bag 0), the bank itself (-1) and one bank bag (6), 8 slots each
+  local model = { [0] = {}, [-1] = {}, [6] = {} }
+  local kinds = { -- id = { class, quality, name }
+    [100] = { 0, 1, "Healing Potion" }, [200] = { 4, 2, "Leather Gloves" }, [201] = { 2, 3, "Fine Dagger" },
+    [202] = { 4, 3, "Shadowcraft Cap" }, [300] = { 7, 1, "Light Leather" }, [500] = { 15, 0, "Broken Fang" },
+  }
+  local function put(bag, slot, id, n) model[bag][slot] = { id = id, n = n or 1 } end
+  put(-1, 1, 500); put(-1, 2, 300, 20); put(-1, 5, 100, 5); put(6, 1, 200); put(6, 4, 300, 7)
+  put(0, 1, 201); put(0, 2, 202); put(0, 3, 100, 2)
+  local bankReadable = true
+  local real = {}
+  for k, v in pairs(C_Container) do real[k] = v end
+  local realInstant, realInfo, realEnum = C_Item.GetItemInfoInstant, C_Item.GetItemInfo, Enum.BagIndex
+  local realProtected = ns.IsProtectedItem
+  C_Item.GetItemInfoInstant = function(id) local k = kinds[id]; if k then return id, "", "", "", 1, k[1], 0 end return realInstant(id) end
+  C_Item.GetItemInfo = function(id) local k = kinds[id]; if k then return k[3] end return realInfo(id) end
+  local function readable(bag) return model[bag] and (bag >= 0 or bankReadable) end
+  C_Container.GetContainerNumSlots = function(bag) return readable(bag) and 8 or 0 end
+  C_Container.GetContainerNumFreeSlots = function(bag) return 0, 0 end
+  C_Container.GetContainerItemLink = function(bag, slot) local it = readable(bag) and model[bag][slot]; return it and L(it.id) end
+  C_Container.GetContainerItemInfo = function(bag, slot) local it = readable(bag) and model[bag][slot]
+    if not it then return nil end
+    return { itemID = it.id, quality = kinds[it.id][2], stackCount = it.n, isLocked = false, hasNoValue = false,
+      hyperlink = L(it.id), iconFileID = 134400 } end
+  C_Container.GetContainerItemQuestInfo = function() return { isQuestItem = false } end
+  local held
+  C_Container.PickupContainerItem = function(bag, slot)
+    if held then local here = model[bag][slot]; model[bag][slot] = held.item
+      if here then model[held.bag][held.slot] = here end; held = nil
+    else if model[bag][slot] then held = { item = model[bag][slot], bag = bag, slot = slot }; model[bag][slot] = nil end end
+  end
+  local oldClear, oldHas = ClearCursor, CursorHasItem
+  ClearCursor = function() if held then model[held.bag][held.slot] = held.item; held = nil end end
+  CursorHasItem = function() return held ~= nil end
+  Enum.BagIndex = { Backpack = 0, Bank = -1, BankBag_1 = 6 }
+  -- the Fine Dagger and the Shadowcraft Cap are locked (Wardrobe set gear); the gloves aren't
+  ns.IsProtectedItem = function(link) return link ~= nil and (link:find("item:201:", 1, true) or link:find("item:202:", 1, true)) and true or false end
+
+  -- at the bank
+  BankFrame = Frame(); BankFrame:Show()
+  fire("BANKFRAME_OPENED"); runTimers()
+  ok(table.concat(ns.BankBags(), ",") == "-1,6", "bank: finds the bank and its bags")
+  for _ = 1, 60 do tick(0.11) end
+  -- sorted like your bags: consumables, gear, other, then space, then junk
+  local order = {}
+  for _, b in ipairs({ -1, 6 }) do for sl = 1, 8 do local it = model[b][sl]; order[#order + 1] = it and it.id or "-" end end
+  local seq = table.concat(order, " ")
+  ok(seq:match("^100 200 300 300 %- %- %- %- %- %- %- %- %- %- %- 500$"), "bank: sorted like your bags when you open it: " .. seq)
+  ok(not ns.IsSortingBank(), "bank: and the sort's done")
+  -- the bank's own buttons
+  local sortBtn, depositBtn = _G.SCUI_BankSort, _G.SCUI_BankDeposit
+  ok(sortBtn and depositBtn and sortBtn:IsShown() and depositBtn:IsShown(), "bank: Sort and Bank locked gear buttons on the bank")
+  -- deposit the locked gear
+  scripts[depositBtn].OnClick(depositBtn)
+  for _ = 1, 40 do tick(0.11) end
+  runTimers()
+  local inBags, inBank = {}, {}
+  for sl = 1, 8 do local it = model[0][sl]; if it then inBags[it.id] = true end end
+  for _, b in ipairs({ -1, 6 }) do for sl = 1, 8 do local it = model[b][sl]; if it then inBank[it.id] = true end end end
+  ok(inBank[201] and inBank[202] and not inBags[201] and not inBags[202], "bank: Bank locked gear puts your locked gear in the bank")
+  ok(inBags[100] and not CursorHasItem(), "bank: and leaves everything else in your bags, cursor empty")
+  -- what's in the bank is remembered
+  local snap = ns.charDB.bank
+  local n = 0 for _, b in ipairs({ -1, 6 }) do for sl = 1, 8 do if model[b][sl] then n = n + 1 end end end
+  ok(snap and snap.t and #snap.items == n, "bank: remembers what's in it (" .. tostring(snap and #snap.items) .. " of " .. n .. ")")
+
+  -- away from the bank: the bank can't be read, but you can still see it
+  BankFrame:Hide()
+  fire("BANKFRAME_CLOSED")
+  bankReadable = false
+  fire("BAG_UPDATE_DELAYED")
+  ok(#ns.charDB.bank.items == n, "bank: away from it, what it remembered stays")
+  ContainerFrameCombinedBags = Frame(); ContainerFrameCombinedBags:Show()
+  fire("PLAYER_ENTERING_WORLD"); runTimers()
+  scripts[ContainerFrameCombinedBags].OnShow(ContainerFrameCombinedBags); runTimers()
+  local open = _G.SCUI_BankViewButton
+  ok(open and open:IsShown(), "bank: a Bank button on your bags, anywhere")
+  scripts[open].OnClick(open)
+  local view = _G.SCUI_BankView
+  ok(view and view:IsShown(), "bank: it opens your bank, away from the bank")
+  local shown = {}
+  for _, b in ipairs(view.buttons) do if b:IsShown() then shown[#shown + 1] = b end end
+  ok(#shown == n, "bank: every stack in it shown (" .. #shown .. ")")
+  ok(view.title.text:find("Bank", 1, true) and view.age.text:find("ago", 1, true) or view.age.text:find("now", 1, true), "bank: says when it was last seen")
+  scripts[shown[1]].OnEnter(shown[1])
+  ok(GameTooltip:IsShown(), "bank: hover an item for its tooltip")
+  -- lock marks on the locked gear
+  local locks = 0 for _, b in ipairs(shown) do if b.lock and b.lock:IsShown() then locks = locks + 1 end end
+  ok(locks == 2, "bank: your locked gear shows its lock there too")
+  -- search
+  view.search:SetText("dagger"); scripts[view.search].OnTextChanged(view.search)
+  local hits = 0 for _, b in ipairs(view.buttons) do if b:IsShown() then hits = hits + 1 end end
+  ok(hits == 1, "bank: search by name")
+  view.search:SetText(""); scripts[view.search].OnTextChanged(view.search)
+  scripts[open].OnClick(open)
+  ok(not view:IsShown(), "bank: Bank again closes it")
+
+  -- restore
+  for k, v in pairs(real) do C_Container[k] = v end
+  C_Item.GetItemInfoInstant, C_Item.GetItemInfo, Enum.BagIndex = realInstant, realInfo, realEnum
+  ns.IsProtectedItem = realProtected
+  ClearCursor, CursorHasItem = oldClear, oldHas
+  ContainerFrameCombinedBags, BankFrame = nil, nil
+end
 -- UI scale below the game's limit
 do
   ok(ns.db.uiScale and ns.db.uiScale.enabled == false, "ui scale is off by default")
