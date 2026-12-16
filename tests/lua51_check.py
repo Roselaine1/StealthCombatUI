@@ -50,5 +50,16 @@ for path in sorted(glob.glob(os.path.join(root, "*.lua"))):
                 print("%s:%d: %s() is used before line %d declares it (it'll be nil in the game)" % (path, k + 1, name, n + 1))
                 bad += 1
                 break
+# Two top-level "local function Name" in one file: the second hides the first from there on, so
+# code below that meant the first quietly calls the second (BRDRoute's Flatten, 2026-12-16).
+for path in sorted(glob.glob(os.path.join(root, "*.lua"))):
+    seen = {}
+    for n, line in enumerate(open(path, encoding="utf-8", errors="replace"), 1):
+        m = re.match(r"local\s+function\s+(\w+)", line)
+        if m:
+            if m.group(1) in seen:
+                print("%s:%d: a second top-level local function %s() (the first is at line %d): rename one" % (path, n, m.group(1), seen[m.group(1)]))
+                bad += 1
+            seen.setdefault(m.group(1), n)
 print("lua 5.1 check:", "ok" if not bad else "%d problem(s)" % bad)
 sys.exit(1 if bad else 0)

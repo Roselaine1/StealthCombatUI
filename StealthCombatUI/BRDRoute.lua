@@ -301,7 +301,19 @@ end
 -- BRD, or the step you're on), or with no map pictures, the whole route fitted in.
 local bounds        -- (worked out again for each route)
 local view          -- the world rect shown: x0 north edge, x1 south, y0 west, y1 east (nil: fit it all)
-local function MapXY(x, y)
+-- The stacked 2.5D view (tilt3d, while it's drawn): BRD seen from above at a slant, turned by the
+-- turn buttons, each floor a tilted sheet raised to its own height, so the floors stack up.
+local TILT, LIFT = 0.55, 1.0 -- how flat the floors lie (1: straight down), and how far up a yard of height goes
+local tilt3d -- { cx, cy, cz: the spot in the middle; c, s: the turn; S: map pixels a yard }
+local function MapXY(x, y, z)
+    if tilt3d then
+        local P = tilt3d
+        local east, north = P.cy - y, x - P.cx
+        local u = east * P.c - north * P.s
+        local v = east * P.s + north * P.c
+        local up = v * TILT + ((z or P.cz) - P.cz) * LIFT
+        return MAP_W / 2 + u * P.S, -MAP_H / 2 + up * P.S
+    end
     if view then
         return (view.y0 - y) / (view.y0 - view.y1) * MAP_W, -(view.x0 - x) / (view.x0 - view.x1) * MAP_H
     end
@@ -408,7 +420,7 @@ local function ApplyMap()
 end
 R.ApplyMap = ApplyMap
 
-R.MapXY = function(x, y) return MapXY(x, y) end
+R.MapXY = function(x, y, z) return MapXY(x, y, z) end
 
 local function Build()
     f = CreateFrame("Frame", "SCUI_BRDRoute", UIParent)
@@ -497,6 +509,29 @@ local function Build()
     R.arrow:SetSize(20, 20)
     R.arrow:Hide()
     map:SetClipsChildren(true)
+    -- the stacked view's buttons, in the map's top corner: Flat (or 3D), and turn it either way
+    local function MapButton(text, w, onClick)
+        local b = CreateFrame("Button", nil, map, "UIPanelButtonTemplate")
+        b:SetSize(w, 18)
+        b:SetText(text)
+        b:SetScript("OnClick", onClick)
+        return b
+    end
+    f.flatBtn = MapButton("Flat", 40, function()
+        DB().flat = not DB().flat
+        R.DrawMap()
+        R.Refresh()
+    end)
+    f.flatBtn:SetPoint("TOPLEFT", map, "TOPLEFT", 4, -4)
+    f.turnL = MapButton("<", 22, function() DB().turn = ((DB().turn or 0) + 45) % 360 R.DrawMap() R.Refresh() end)
+    f.turnL:SetPoint("LEFT", f.flatBtn, "RIGHT", 2, 0)
+    f.turnR = MapButton(">", 22, function() DB().turn = ((DB().turn or 0) - 45) % 360 R.DrawMap() R.Refresh() end)
+    f.turnR:SetPoint("LEFT", f.turnL, "RIGHT", 2, 0)
+    function R.ShowTurn(on)
+        f.turnL:SetShown(on)
+        f.turnR:SetShown(on)
+        f.flatBtn:SetText(on and "Flat" or "3D")
+    end
     R.DrawMap()
 
     f.step = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -632,19 +667,104 @@ end
 -- picture's file number and where it lies; nothing of the pictures is in this addon). Whole route
 -- shows all of BRD; This step zooms to the step. The floor of the pack you're on is in full, the
 -- rooms above and below it dimmed. Returns whether it drew.
+-- The stacked view is drawn by moving each picture's four corners (the game's SetVertexOffset);
+-- without that, or with Flat chosen, the flat map.
+function R.ThreeD()
+    if DB().flat then return false end
+    local t = R.art[1] or (R.tileFrame and R.tileFrame:CreateTexture(nil, "BACKGROUND"))
+    if t and not R.art[1] then t:Hide() R.art[1] = t end
+    return t ~= nil and type(t.SetVertexOffset) == "function"
+end
+
+-- Where the stacked view looks: the step you're on (This step), or all of BRD (Whole route).
+local function Tilt3D(T)
+    local a = math.rad(DB().turn or 0)
+    local P = { c = math.cos(a), s = math.sin(a) }
+    local pts = R.View() == "step" and StepPoints() or nil
+    local zs = {}
+    if pts and #pts > 0 then
+        local sx, sy = 0, 0
+        for _, p in ipairs(pts) do
+            sx, sy = sx + p.x, sy + p.y
+            if p.z then zs[#zs + 1] = p.z end
+        end
+        P.cx, P.cy = sx / #pts, sy / #pts
+        local r = 40
+        for _, p in ipairs(pts) do r = math.max(r, math.sqrt((p.x - P.cx) ^ 2 + (p.y - P.cy) ^ 2) + 25) end
+        P.S = MAP_W / (2 * r)
+    else
+        P.cx, P.cy = (T.north + T.south) / 2, (T.west + T.east) / 2
+        for _, s in ipairs(flat) do zs[#zs + 1] = s.z end
+        P.S = MAP_W / (math.max(T.north - T.south, T.west - T.east) * 1.02)
+    end
+    table.sort(zs)
+    P.cz = zs[math.ceil(#zs / 2)] or -60
+    return P
+end
+
+local function LieFlat(tex)
+    if tex.SetVertexOffset and tex.tilted then
+        for i = 1, 4 do tex:SetVertexOffset(i, 0, 0) end
+        tex.tilted = nil
+    end
+end
+
 local function DrawArt()
     for _, t in ipairs(R.art) do t:Hide() end
-    mapSource, view = nil, nil
+    mapSource, view, tilt3d = nil, nil, nil
     floorDrawn = Floor()
     local T = ns.BRD_TILES
     if not (T and T.tiles and #T.tiles > 0 and R.tileFrame) then return false end
     MAP_H = MAP_W
     f.map:SetSize(MAP_W, MAP_H)
     f:SetHeight(H - 200 + MAP_H)
-    view = (R.View() == "step" and StepView()) or WholeView(T)
     local here = flat[math.min(State().at, #flat)]
     local z = here and here.z
     local n = 0
+    if R.ThreeD() then
+        tilt3d = Tilt3D(T)
+        local packZ = (R.View() == "step" and z) or tilt3d.cz
+        for _, tl in ipairs(T.tiles) do
+            local fz = tl[9] or tl[6]
+            local ux, uy = MapXY(tl[2], tl[3], fz)
+            local lx, ly = MapXY(tl[2] - tl[4], tl[3], fz)
+            local rx, ry = MapXY(tl[2], tl[3] - tl[5], fz)
+            local bx, by = MapXY(tl[2] - tl[4], tl[3] - tl[5], fz)
+            local l, r = math.min(ux, lx, rx, bx), math.max(ux, lx, rx, bx)
+            local t, b = math.max(uy, ly, ry, by), math.min(uy, ly, ry, by)
+            if r > 0 and l < MAP_W and t > -MAP_H and b < 0 and r - l > 0.5 and t - b > 0.5 then
+                n = n + 1
+                local tex = R.art[n]
+                if not tex then
+                    tex = R.tileFrame:CreateTexture(nil, "BACKGROUND")
+                    R.art[n] = tex
+                end
+                -- lower floors first, the ones above drawn over them
+                tex:SetDrawLayer("BACKGROUND", math.max(-8, math.min(7, math.floor((fz + 130) / 20) - 8)))
+                tex:SetTexture(tl[1])
+                tex:SetTexCoord(0, 1, 1, 1, 0, 0, 1, 0)
+                tex:ClearAllPoints()
+                tex:SetPoint("TOPLEFT", R.tileFrame, "TOPLEFT", l, t)
+                tex:SetSize(r - l, t - b)
+                tex:SetVertexOffset(1, ux - l, uy - t)
+                tex:SetVertexOffset(2, lx - l, ly - b)
+                tex:SetVertexOffset(3, rx - r, ry - t)
+                tex:SetVertexOffset(4, bx - r, by - b)
+                tex.tilted = true
+                -- floors above the pack you're on see-through (the route under them shows), far below dimmed
+                local above, below = fz > packZ + 20, fz < packZ - 30
+                tex:SetAlpha(above and 0.3 or 1)
+                tex.dimmed = (above or below) or nil
+                if below then tex:SetVertexColor(0.55, 0.55, 0.6) else tex:SetVertexColor(1, 1, 1) end
+                tex:Show()
+            end
+        end
+        mapSource = "tiles"
+        if R.ShowTurn then R.ShowTurn(true) end
+        return true
+    end
+    if R.ShowTurn then R.ShowTurn(false) end
+    view = (R.View() == "step" and StepView()) or WholeView(T)
     for _, tl in ipairs(T.tiles) do
         -- { file, north edge x, west edge y, yards south, yards east, floor z low, z high, layer }
         local l, t = MapXY(tl[2], tl[3])
@@ -656,6 +776,8 @@ local function DrawArt()
                 tex = R.tileFrame:CreateTexture(nil, "BACKGROUND")
                 R.art[n] = tex
             end
+            LieFlat(tex)
+            tex:SetAlpha(1)
             tex:SetDrawLayer("BACKGROUND", tl[8]) -- caverns first, the rooms in them on top
             tex:SetTexture(tl[1])
             -- the game lays these pictures a quarter turn round: corners UL, LL, UR, LR of the picture
@@ -692,8 +814,8 @@ function R.Estimate() if est then return est.x, est.y end end
 local function FromLocator()
     local Loc = ns.BRDLocate
     if not Loc then return nil end
-    local x, y, face, age = Loc.Fix()
-    if x and age and age <= 10 then return x, y, face end
+    local x, y, face, age, z = Loc.Fix()
+    if x and age and age <= 10 then return x, y, face, z end
 end
 
 local posSource
@@ -735,8 +857,8 @@ function R.Heading()
     local st = State()
     local target = flat[st.at]
     R.UpdateLocator()
-    local dx, dy, dface = FromLocator()
-    dnFix = dx and { x = dx, y = dy, face = dface } or nil
+    local dx, dy, dface, dz = FromLocator()
+    dnFix = dx and { x = dx, y = dy, face = dface, z = dz } or nil
     local facing = Facing()
     local x, y = Where()
     posSource = dnFix and x == dnFix.x and y == dnFix.y and "found" or (x and "game") or nil
@@ -757,7 +879,7 @@ function R.Heading()
         f.heading:SetText(Loc and Loc.active and Loc.SAY[Loc.Status()] or "")
         return
     end
-    local mx, my = MapXY(x, y)
+    local mx, my = MapXY(x, y, (dnFix and dnFix.z) or target.z)
     -- zoomed in on this step and you're farther off: the arrow waits on the map's edge
     mx = math.max(6, math.min(MAP_W - 6, mx))
     my = math.min(-6, math.max(-MAP_H + 6, my))
@@ -876,7 +998,7 @@ function R.DrawMapOnly()
     for _, t in pairs(labels) do t:Hide() end
     local lastStep, nLabel = nil, 0
     for i, s in ipairs(flat) do
-        local mx, my = MapXY(s.x, s.y)
+        local mx, my = MapXY(s.x, s.y, s.z)
         s.line = nil
         if i > 1 and map.CreateLine then
             local line = lines[i]
@@ -886,7 +1008,7 @@ function R.DrawMapOnly()
                 line:SetColorTexture(0.45, 0.5, 0.7, 0.55)
                 lines[i] = line
             end
-            local px, py = MapXY(flat[i - 1].x, flat[i - 1].y)
+            local px, py = MapXY(flat[i - 1].x, flat[i - 1].y, flat[i - 1].z)
             line:SetStartPoint("TOPLEFT", map, px, py)
             line:SetEndPoint("TOPLEFT", map, mx, my)
             line:Show()
@@ -921,9 +1043,9 @@ function R.DrawMapOnly()
     -- Start at the entrance, End at the last group, and the walk out again
     local ent = ROUTES.entrance
     if R.startMark and ent and flat[1] then
-        local ex, ey = MapXY(ent[1], ent[2])
-        local fx, fy = MapXY(flat[1].x, flat[1].y)
-        local lx, ly = MapXY(flat[#flat].x, flat[#flat].y)
+        local ex, ey = MapXY(ent[1], ent[2], ent[3] or flat[1].z)
+        local fx, fy = MapXY(flat[1].x, flat[1].y, flat[1].z)
+        local lx, ly = MapXY(flat[#flat].x, flat[#flat].y, flat[#flat].z)
         R.startMark:ClearAllPoints()
         R.startMark:SetPoint("CENTER", map, "TOPLEFT", ex, ey)
         R.startMark:Show()
@@ -957,7 +1079,7 @@ function R.DrawMapOnly()
             d.label:SetText(door[4])
             d.label:SetTextColor(kind.r, kind.g, kind.b)
             d.tip = door[5]
-            local x, y = MapXY(door[1], door[2])
+            local x, y = MapXY(door[1], door[2], door[3])
             d:ClearAllPoints()
             d:SetPoint("CENTER", map, "TOPLEFT", x, y)
             d:Show()
@@ -1024,7 +1146,7 @@ function R.DrawMobs()
                     d:SetSize(5, 5)
                     mobDots[n] = d
                 end
-                local mx, my = MapXY(sp[1], sp[2])
+                local mx, my = MapXY(sp[1], sp[2], sp[3] or s.z)
                 d:ClearAllPoints()
                 d:SetPoint("CENTER", f.map, "TOPLEFT", mx, my)
                 d.picked = not left[k]

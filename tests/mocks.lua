@@ -57,6 +57,7 @@ function Frame(kind)
   f.SetMinMaxValues = function(self, a, b) self.minV, self.maxV = a, b end
   f.SetTexture = function(self, t) self.texture = t end
   f.SetTexCoord = function(self, ...) self.texCoord = { ... } end
+  f.SetVertexOffset = function(self, i, x, y) self.vo = self.vo or {}; self.vo[i] = { x, y } end
   f.SetRotation = function(self, r) self.rotation = r end
   f.CreateMaskTexture = function() return Frame("MaskTexture") end
   f.AddMaskTexture = function(self, mask) self.masks = self.masks or {}; table.insert(self.masks, mask) end

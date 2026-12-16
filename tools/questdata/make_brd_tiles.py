@@ -14,10 +14,19 @@
 #   * across a picture, columns run along the model's x and rows run against its y;
 #   * the model's x and y are the world's, turned half round: world x = -x, world y = -y.
 #
-# Usage: python3 tools/questdata/make_brd_tiles.py [build]   (default: the build below)
-import csv, io, os, struct, sys, time, urllib.request
+# Each room's floor height (for the stacked 2.5D view, the same for all its pictures so the room stays
+# one sheet) is where BRD's mobs and objects stand in it (median height of the cMaNGOS spawns inside
+# its bounds); a room with none gets its lowest point.
+#
+# Usage: python3 tools/questdata/make_brd_tiles.py <ClassicDB_*.sql.gz> [build]   (default: the build below)
+import csv, gzip, io, os, struct, sys, time, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sqlrows import load
 
-BUILD = sys.argv[1] if len(sys.argv) > 1 else "1.60.1.71427"
+if len(sys.argv) < 2:
+    raise SystemExit(__doc__ or "usage: make_brd_tiles.py <ClassicDB_*.sql.gz> [build]")
+SQL = sys.argv[1]
+BUILD = sys.argv[2] if len(sys.argv) > 2 else "1.60.1.71427"
 BRD = 230
 CACHE = os.path.join(os.environ.get("TMPDIR", "/tmp"), "brd_tiles_cache")
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "StealthCombatUI")
@@ -81,6 +90,23 @@ rows = [r for r in table("WMOMinimapTexture") if int(r["WMOID"]) == model_id]
 if not rows:
     raise SystemExit("no minimap pictures for BRD's model %d" % model_id)
 
+# where things stand in BRD (mobs and objects)
+_data, _cols = load(gzip.open(SQL, "rt", encoding="utf-8", errors="replace").read(), ["creature", "gameobject"])
+spawns = []
+for t in ("creature", "gameobject"):
+    c = _cols[t]
+    for r in _data[t]:
+        r = dict(zip(c, r))
+        if int(r["map"]) == BRD:
+            spawns.append((float(r["position_x"]), float(r["position_y"]), float(r["position_z"])))
+
+
+def room_floor(g):
+    x0, y0, z0, x1, y1, z1 = groups[g]  # (model coordinates: world x = -x, world y = -y)
+    zs = sorted(z for x, y, z in spawns if x0 <= -x <= x1 and y0 <= -y <= y1 and z0 - 2 <= z <= z1 + 2)
+    return zs[len(zs) // 2] if zs else z0
+
+
 # drawn biggest rooms first (the caverns), so the rooms in them sit on top
 area = {g: (x1 - x0) * (y1 - y0) for g, (x0, y0, z0, x1, y1, z1) in enumerate(groups)}
 tiles = []
@@ -91,7 +117,7 @@ for r in rows:
     lx, ly = x0 + bx * 128, y0 + by * 128
     layer = 1 if area[g] > 60000 else 2 if area[g] > 15000 else 3
     # world: north edge x, west edge y, yards south, yards east, floor z low and high, layer
-    tiles.append((layer, -area[g], g, bx, by, fid, -lx, -ly, w / 2, h / 2, z0, z1))
+    tiles.append((layer, -area[g], g, bx, by, fid, -lx, -ly, w / 2, h / 2, z0, z1, room_floor(g)))
 tiles.sort()
 
 north = max(t[6] for t in tiles)
@@ -104,14 +130,15 @@ with open(out, "w", encoding="utf-8", newline="\n") as f:
     f.write("-- Made by tools/questdata/make_brd_tiles.py from WoW: Forever's own game data (build %s, via\n" % BUILD)
     f.write("-- wago.tools). Don't edit by hand. Each tile is one of the game's own BRD minimap pictures, drawn\n")
     f.write("-- from your client by its file number; nothing of the pictures is in this addon.\n")
-    f.write("-- { file, north edge x, west edge y, yards north to south, yards west to east, floor z low, z high, layer }\n")
+    f.write("-- { file, north edge x, west edge y, yards north to south, yards west to east, room z low, z high, layer,\n")
+    f.write("--   floor height (where things stand on it) }\n")
     f.write("local _, ns = ...\n")
     f.write("ns.BRD_TILES = {\n")
     f.write("  build = %r,\n" % BUILD)
     f.write("  north = %.1f, south = %.1f, west = %.1f, east = %.1f,\n" % (north, south, west, east))
     f.write("  tiles = {\n")
     for t in tiles:
-        layer, _, g, bx, by, fid, n, wv, xs, ys, z0, z1 = t
-        f.write("    { %d, %.2f, %.2f, %g, %g, %.1f, %.1f, %d },\n" % (fid, n, wv, xs, ys, z0, z1, layer))
+        layer, _, g, bx, by, fid, n, wv, xs, ys, z0, z1, fz = t
+        f.write("    { %d, %.2f, %.2f, %g, %g, %.1f, %.1f, %d, %.1f },\n" % (fid, n, wv, xs, ys, z0, z1, layer, fz))
     f.write("  },\n}\n")
 print("wrote %s: %d pictures from %d rooms (model %d)" % (out, len(tiles), len({t[2] for t in tiles}), model_id))

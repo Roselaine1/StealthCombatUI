@@ -3199,6 +3199,7 @@ do
   for _, line in ipairs(printed) do if line:find("BRD route", 1, true) and line:find("facing", 1, true) then said = true end end
   ok(said, "brd route: on coming in, a line says what the game lets it see (facing, position)")
   local realMap, realVec = C_Map, CreateVector2D
+  ns.db.brdRoute.flat = true -- (the flat map first; the stacked 2.5D view is checked further on)
   -- the whole dungeon, drawn by the game from its own BRD minimap pictures (BRDTileData.lua)
   local TILES = ns.BRD_TILES
   ok(TILES and #TILES.tiles > 100, "brd map: the game's BRD minimap pictures are listed (file number and place)")
@@ -3317,6 +3318,60 @@ do
   local left = 0 for _, t in ipairs(R.art) do if t:IsShown() then left = left + 1 end end
   ok(left == 0 and not R.MapSource(), "brd map: no picture list: the plain map")
   ns.BRD_TILES = realTiles
+  R.DrawMap()
+  end
+  -- the stacked 2.5D view: each floor a tilted sheet at its own height, turnable
+  do
+  ns.db.brdRoute.flat, ns.db.brdRoute.turn = nil, nil
+  R.SetView("route")
+  R.DrawMap()
+  ok(R.ThreeD(), "brd 3d: the stacked view is on by default")
+  local tl = ns.BRD_TILES.tiles[#ns.BRD_TILES.tiles]
+  local tex
+  for _, t in ipairs(R.art) do if t:IsShown() and t.texture == tl[1] then tex = t end end
+  local a = tex.anchors[#tex.anchors]
+  local l, top = a[4], a[5]
+  local function near(x1, y1, x2, y2) return math.abs(x1 - x2) < 0.5 and math.abs(y1 - y2) < 0.5 end
+  local ux, uy = R.MapXY(tl[2], tl[3], tl[9])
+  local lx, ly = R.MapXY(tl[2] - tl[4], tl[3], tl[9])
+  local rx, ry = R.MapXY(tl[2], tl[3] - tl[5], tl[9])
+  local bx, by = R.MapXY(tl[2] - tl[4], tl[3] - tl[5], tl[9])
+  local vo = tex.vo or {}
+  ok(vo[1] and vo[4] and near(l + vo[1][1], top + vo[1][2], ux, uy) and near(l + vo[2][1], top - tex.h + vo[2][2], lx, ly)
+    and near(l + tex.w + vo[3][1], top + vo[3][2], rx, ry) and near(l + tex.w + vo[4][1], top - tex.h + vo[4][2], bx, by),
+    "brd 3d: each picture's four corners where its room's floor lies, tilted")
+  local s1 = R.Stop(1)
+  local d = R.dots[1].anchors[#R.dots[1].anchors]
+  local ex, ey = R.MapXY(s1.x, s1.y, s1.z)
+  ok(near(d[4], d[5], ex, ey), "brd 3d: each pack at its own height")
+  local _, lowY = R.MapXY(s1.x, s1.y, s1.z - 30)
+  ok(lowY < ey, "brd 3d: lower floors sit lower on the map")
+  local seeThrough = 0
+  for _, t in ipairs(R.art) do if t:IsShown() and (t.alpha or 1) < 1 then seeThrough = seeThrough + 1 end end
+  ok(seeThrough > 0, "brd 3d: floors above the pack you're on are see-through")
+  -- turning it
+  local bx1, by1 = R.MapXY(s1.x + 60, s1.y, s1.z)
+  ok(f.turnR and f.turnR:IsShown() and f.turnL:IsShown(), "brd 3d: buttons to turn it")
+  scripts[f.turnR].OnClick(f.turnR)
+  local bx2, by2 = R.MapXY(s1.x + 60, s1.y, s1.z)
+  ok(ns.db.brdRoute.turn ~= nil and ns.db.brdRoute.turn ~= 0 and not near(bx1, by1, bx2, by2), "brd 3d: turned")
+  d = R.dots[1].anchors[#R.dots[1].anchors]
+  ex, ey = R.MapXY(s1.x, s1.y, s1.z)
+  ok(near(d[4], d[5], ex, ey), "brd 3d: turned, the packs stay on their floors")
+  scripts[f.turnL].OnClick(f.turnL)
+  -- this step, zoomed in
+  R.SetView("step")
+  R.DrawMap()
+  local zoomed = 0 for _, t in ipairs(R.art) do if t:IsShown() then zoomed = zoomed + 1 end end
+  d = R.dots[1].anchors[#R.dots[1].anchors]
+  ok(zoomed > 0 and zoomed < #ns.BRD_TILES.tiles and d[4] > 0 and d[4] < 300 and d[5] < 0 and d[5] > -300, "brd 3d: This step zooms in round the step")
+  -- back to flat
+  ok(f.flatBtn and f.flatBtn:IsShown(), "brd 3d: a button for the flat map")
+  scripts[f.flatBtn].OnClick(f.flatBtn)
+  local still = false
+  for _, t in ipairs(R.art) do if t:IsShown() and t.vo and (t.vo[1][1] ~= 0 or t.vo[4][2] ~= 0) then still = true end end
+  ok(not R.ThreeD() and not still and not f.turnR:IsShown(), "brd 3d: flat: the pictures lie flat again")
+  ns.db.brdRoute.flat = true
   R.DrawMap()
   end
   -- your heading against the route: where you face vs the way to the next group
