@@ -2,19 +2,10 @@
 
 ## Blackrock Depths map (the BRD route)
 
-`StealthCombatUI/Textures/brd_atlas.tga` is Atlas's classic map of Blackrock Depths (`CL_BlackrockDepths`),
-from the **Atlas Classic WoW** module of [Atlas](https://www.curseforge.com/wow/addons/atlas):
-
-- Map: wowguru.com
-- Atlas: Dan Gilbert (2005–2010), Lothaer and the Atlas Team (2010), Arith Hsu and the Atlas Team (2011–2023)
-
-Atlas is released under the GNU General Public License, version 2 or (at your option) any later version,
-so it ships here under GPLv3 with StealthCombatUI. The picture is unchanged (converted from BLP to TGA by
-`tools/questdata/make_brd_atlas.py`, which also fits it to the game's coordinates); its own credit line
-stays on it.
-
-Atlas's readme asks that anyone including its graphics in their own product email the team
-(atlas.addon at gmail dot com) and credit the team members, as above.
+The BRD map is drawn by the game from its own minimap pictures of the dungeon, which stay in your
+client. `StealthCombatUI/BRDTileData.lua` only lists each picture's file number and where it lies,
+worked out by `tools/questdata/make_brd_tiles.py` from WoW: Forever's own game data, read through
+[wago.tools](https://wago.tools). (An earlier version used Atlas's classic BRD map; it's gone.)
 
 ## Data
 
@@ -24,4 +15,4 @@ Atlas's readme asks that anyone including its graphics in their own product emai
 ## Ideas
 
 - Finding your position in BRD from where the game's navigation marker shows flight points on screen (`BRDLocate.lua`) follows an idea from DungeonNav (Dungeon Maps Navigation) by smitrovic. It's our own implementation; none of DungeonNav's code or data is in it.
-- The BRD live map (the game's own minimap shown big inside the window) follows an idea from DungeonNav (Dungeon Maps Navigation) by smitrovic. None of DungeonNav's code, data or art is included: its licence doesn't allow that, and the live map is written here from scratch.
+- The BRD map (the whole dungeon from the game's own minimap pictures) and the live map (the game's own minimap shown big inside the window) follow ideas from DungeonNav (Dungeon Maps Navigation) by smitrovic. None of DungeonNav's code, data or art is included: its licence doesn't allow that. Both are written here from scratch, and the picture list is worked out from the game's own data.

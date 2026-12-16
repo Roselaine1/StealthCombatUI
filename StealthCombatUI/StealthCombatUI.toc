@@ -29,8 +29,7 @@ Camp.lua
 Narrator.lua
 Tumblers.lua
 BRDRouteData.lua
-BRDMapData.lua
-BRDAtlasData.lua
+BRDTileData.lua
 BRDLocate.lua
 BRDRoute.lua
 MinimapGather.lua

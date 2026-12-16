@@ -297,29 +297,13 @@ local function Button(label, onClick)
     return b
 end
 
--- Map position of a world spot: on the game's map when it's drawn (proj: where its corners are in
--- the world), otherwise north up, east right, the whole route fitted in.
-local bounds, proj -- (worked out again for each route)
+-- Map position of a world spot: north up, west left, in the world rect shown (view: the whole of
+-- BRD, or the step you're on), or with no map pictures, the whole route fitted in.
+local bounds        -- (worked out again for each route)
 local view          -- the world rect shown: x0 north edge, x1 south, y0 west, y1 east (nil: fit it all)
-local img, pview    -- a picture map under the route (BRD_IMAGE_MAPS), and the part of it shown, in its pixels
-local function ToPx(x, y)
-    local m = img.m
-    return m[1] * x + m[2] * y + m[3], m[4] * x + m[5] * y + m[6]
-end
-local function Proj(x, y)
-    return (y - proj.tl.y) / (proj.br.y - proj.tl.y), (x - proj.tl.x) / (proj.br.x - proj.tl.x)
-end
 local function MapXY(x, y)
-    if img and pview then
-        local px, py = ToPx(x, y)
-        return (px - pview.u0) / (pview.u1 - pview.u0) * MAP_W, -(py - pview.v0) / (pview.v1 - pview.v0) * MAP_H
-    end
     if view then
         return (view.y0 - y) / (view.y0 - view.y1) * MAP_W, -(view.x0 - x) / (view.x0 - view.x1) * MAP_H
-    end
-    if proj then
-        local u, v = Proj(x, y)
-        return math.max(0, math.min(1, u)) * MAP_W, -math.max(0, math.min(1, v)) * MAP_H
     end
     if not bounds then
         local minU, maxU, minV, maxV = math.huge, -math.huge, math.huge, -math.huge
@@ -465,9 +449,21 @@ local function Build()
     local map = CreateFrame("Frame", nil, f)
     map:SetSize(MAP_W, MAP_H)
     map:SetPoint("TOP", 0, -50)
-    local mbg = map:CreateTexture(nil, "BACKGROUND")
+    map:SetFrameLevel((f:GetFrameLevel() or 1) + 4)
+    -- under the route: the background and BRD's own map pictures, in a frame that cuts them off at
+    -- the map's edges (the route's marks stay on top, on the map itself)
+    local under = CreateFrame("Frame", nil, f)
+    under:SetAllPoints(map)
+    under:SetFrameLevel((f:GetFrameLevel() or 1) + 1)
+    under:SetClipsChildren(true)
+    local mbg = under:CreateTexture(nil, "BACKGROUND", nil, -8)
     mbg:SetAllPoints()
     mbg:SetColorTexture(0.06, 0.08, 0.13, 1)
+    R.tileFrame = CreateFrame("Frame", nil, under)
+    R.tileFrame:SetAllPoints(under)
+    map:HookScript("OnShow", function() under:Show() end)
+    map:HookScript("OnHide", function() under:Hide() end)
+    f.mapUnder = under
     f.map = map
     -- where you start (the instance entrance) and where you end (the last group, then back out)
     local function Mark(r, g, b, text)
@@ -549,7 +545,7 @@ local function Build()
         ApplyMap()
         pcall(R.MarkPlates)
     end)
-    f.foldable = { f.map, f.switch, f.viewBtn, f.liveBtn, f.step, f.tip, f.next, f.heading, f.entries,
+    f.foldable = { f.map, f.mapUnder, f.switch, f.viewBtn, f.liveBtn, f.step, f.tip, f.next, f.heading, f.entries,
         f.clock, f.ml, f.tally, f.back, f.skip, f.restart }
     f.restart:SetPoint("BOTTOMRIGHT", -10, 10)
 
@@ -584,8 +580,6 @@ Floor = function()
     return ok and Known(id) or nil
 end
 
--- BRD's own maps in the game's files (Detention Block and Shadowforge City): Forever doesn't show
--- dungeon maps, but its files may still have them.
 -- The step you're on, with where you come in from: the area the map zooms to.
 local drawnStep
 R.DrawMap = function() R.DrawMapOnly() if R.DrawMobs then R.DrawMobs() end end
@@ -609,22 +603,6 @@ local function StepPoints()
     return pts
 end
 
--- The step you're on, as a square of the picture map (in its pixels), with room around it.
-local function StepPixels()
-    local pts = StepPoints()
-    if not pts then return nil end
-    local m = img.m
-    local perYard = math.sqrt(math.abs(m[1] * m[5] - m[2] * m[4]))
-    local u0, u1, v0, v1 = math.huge, -math.huge, math.huge, -math.huge
-    for _, p in ipairs(pts) do
-        local px, py = ToPx(p.x, p.y)
-        u0, u1, v0, v1 = math.min(u0, px), math.max(u1, px), math.min(v0, py), math.max(v1, py)
-    end
-    local cu, cv = (u0 + u1) / 2, (v0 + v1) / 2
-    local half = math.max(40 * perYard, math.max(u1 - u0, v1 - v0) / 2 + 25 * perYard)
-    return { u0 = cu - half, u1 = cu + half, v0 = cv - half, v1 = cv + half }
-end
-
 local function StepView()
     local pts = StepPoints()
     if not pts then return nil end
@@ -639,89 +617,59 @@ local function StepView()
     return { x0 = cx + hh, x1 = cx - hh, y0 = cy + hw, y1 = cy - hw }
 end
 
-local BRD_MAPS = { 243, 242 }
 local mapSource
 function R.MapSource() return mapSource end
 
--- Lay a map from the client's own files under the route: the floor the game says you're on if
--- it has art the route fits on, else BRD's own maps. Returns whether it did.
-local TryMap
+-- All of BRD, square, with a little room round it.
+local function WholeView(T)
+    local cx, cy = (T.north + T.south) / 2, (T.west + T.east) / 2
+    local half = math.max(T.north - T.south, (T.west - T.east) * MAP_H / MAP_W) / 2 + 8
+    local hw = half * MAP_W / MAP_H
+    return { x0 = cx + half, x1 = cx - half, y0 = cy + hw, y1 = cy - hw }
+end
+
+-- BRD, drawn by the game from its own minimap pictures of the dungeon (BRDTileData.lua lists each
+-- picture's file number and where it lies; nothing of the pictures is in this addon). Whole route
+-- shows all of BRD; This step zooms to the step. The floor of the pack you're on is in full, the
+-- rooms above and below it dimmed. Returns whether it drew.
 local function DrawArt()
     for _, t in ipairs(R.art) do t:Hide() end
-    proj, mapSource, view, img, pview = nil, nil, nil, nil, nil
+    mapSource, view = nil, nil
     floorDrawn = Floor()
-    if C_Map and C_Map.GetMapArtLayers and C_Map.GetMapArtLayerTextures and C_Map.GetWorldPosFromMapPos and CreateVector2D then
-        local tried = {}
-        for _, id in ipairs({ floorDrawn, BRD_MAPS[1], BRD_MAPS[2] }) do
-            if id and not tried[id] then
-                tried[id] = true
-                if TryMap(id) then mapSource = id return true end
-            end
-        end
-    end
-    -- Forever's files have none: Atlas's map of BRD (BRDAtlasData.lua), or else our own drawn one
-    -- (BRDMapData.lua), placed by where a world spot lands on it.
-    local maps = ns.BRD_IMAGE_MAPS or {}
-    local key = maps.atlas and "atlas" or maps.drawn and "drawn"
-    if not key then return false end
-    img = maps[key]
-    pview = R.View() == "step" and StepPixels() or { u0 = 0, u1 = img.w, v0 = 0, v1 = img.h }
+    local T = ns.BRD_TILES
+    if not (T and T.tiles and #T.tiles > 0 and R.tileFrame) then return false end
     MAP_H = MAP_W
     f.map:SetSize(MAP_W, MAP_H)
     f:SetHeight(H - 200 + MAP_H)
-    local t = R.art[1]
-    if not t then
-        t = f.map:CreateTexture(nil, "BACKGROUND", nil, 1)
-        R.art[1] = t
-    end
-    t:SetTexture(img.file)
-    t:SetTexCoord(pview.u0 / img.w, pview.u1 / img.w, pview.v0 / img.h, pview.v1 / img.h)
-    t:SetSize(MAP_W, MAP_H)
-    t:ClearAllPoints()
-    t:SetPoint("TOPLEFT", f.map, "TOPLEFT", 0, 0)
-    t:SetVertexColor(1, 1, 1)
-    t:Show()
-    mapSource = key
-    return true
-end
-
-TryMap = function(id)
-    local M = C_Map
-    proj = nil
-    local ok1, _, tl = pcall(M.GetWorldPosFromMapPos, id, CreateVector2D(0, 0))
-    local ok2, _, br = pcall(M.GetWorldPosFromMapPos, id, CreateVector2D(1, 1))
-    if not (ok1 and ok2 and type(tl) == "table" and type(br) == "table") then return false end
-    if not (tl.x and br.x and tl.y and br.y) or tl.x == br.x or tl.y == br.y then return false end
-    local okL, layers = pcall(M.GetMapArtLayers, id)
-    local L = okL and type(layers) == "table" and layers[1]
-    local okT, tex = pcall(M.GetMapArtLayerTextures, id, 1)
-    if not (L and L.layerWidth and L.tileWidth and okT and type(tex) == "table" and #tex > 0) then return false end
-    proj = { tl = tl, br = br }
-    local inside = 0
-    for _, s in ipairs(flat) do
-        local u, v = Proj(s.x, s.y)
-        if u >= 0 and u <= 1 and v >= 0 and v <= 1 then inside = inside + 1 end
-    end
-    if inside < #flat / 2 then proj = nil return false end -- not this route's part of BRD
-    MAP_H = math.floor(MAP_W * L.layerHeight / L.layerWidth + 0.5)
-    f.map:SetSize(MAP_W, MAP_H)
-    f:SetHeight(H - 200 + MAP_H)
-    local cols = math.ceil(L.layerWidth / L.tileWidth)
-    local sx, sy = MAP_W / L.layerWidth, MAP_H / L.layerHeight
-    for i, file in ipairs(tex) do
-        local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
-        local t = R.art[i]
-        if not t then
-            t = f.map:CreateTexture(nil, "BACKGROUND", nil, 1)
-            R.art[i] = t
+    view = (R.View() == "step" and StepView()) or WholeView(T)
+    local here = flat[math.min(State().at, #flat)]
+    local z = here and here.z
+    local n = 0
+    for _, tl in ipairs(T.tiles) do
+        -- { file, north edge x, west edge y, yards south, yards east, floor z low, z high, layer }
+        local l, t = MapXY(tl[2], tl[3])
+        local r, b = MapXY(tl[2] - tl[4], tl[3] - tl[5])
+        if r > 0 and l < MAP_W and t > -MAP_H and b < 0 then
+            n = n + 1
+            local tex = R.art[n]
+            if not tex then
+                tex = R.tileFrame:CreateTexture(nil, "BACKGROUND")
+                R.art[n] = tex
+            end
+            tex:SetDrawLayer("BACKGROUND", tl[8]) -- caverns first, the rooms in them on top
+            tex:SetTexture(tl[1])
+            -- the game lays these pictures a quarter turn round: corners UL, LL, UR, LR of the picture
+            tex:SetTexCoord(0, 1, 1, 1, 0, 0, 1, 0)
+            tex:ClearAllPoints()
+            tex:SetPoint("TOPLEFT", R.tileFrame, "TOPLEFT", l, t)
+            tex:SetSize(r - l, t - b)
+            local off = z and (z < tl[6] - 12 or z > tl[7] + 12) or false
+            tex.dimmed = off or nil
+            if off then tex:SetVertexColor(0.4, 0.4, 0.45) else tex:SetVertexColor(1, 1, 1) end
+            tex:Show()
         end
-        t:SetTexture(file)
-        t:SetSize(L.tileWidth * sx, L.tileHeight * sy)
-        t:ClearAllPoints()
-        t:SetPoint("TOPLEFT", f.map, "TOPLEFT", col * L.tileWidth * sx, -row * L.tileHeight * sy)
-        t:SetVertexColor(0.8, 0.8, 0.85)
-        t:Show()
     end
+    mapSource = "tiles"
     return true
 end
 
@@ -773,17 +721,6 @@ end
 
 -- Where you are, when the game shows it: world x (north), y (west).
 local function Where()
-    local M, id = C_Map, Floor()
-    if proj and id and M.GetPlayerMapPosition then
-        local ok, v = pcall(M.GetPlayerMapPosition, id, "player")
-        if ok and type(v) == "table" then
-            local u, w = v.x, v.y
-            if v.GetXY then u, w = v:GetXY() end
-            if Known(u) and Known(w) then
-                return proj.tl.x + w * (proj.br.x - proj.tl.x), proj.tl.y + u * (proj.br.y - proj.tl.y)
-            end
-        end
-    end
     if UnitPosition then
         local ok, x, y = pcall(UnitPosition, "player")
         if ok and Known(x) and Known(y) then return x, y end

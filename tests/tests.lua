@@ -3198,45 +3198,39 @@ do
   local said = false
   for _, line in ipairs(printed) do if line:find("BRD route", 1, true) and line:find("facing", 1, true) then said = true end end
   ok(said, "brd route: on coming in, a line says what the game lets it see (facing, position)")
-  -- the game's own map of BRD under the route, when the client has it
   local realMap, realVec = C_Map, CreateVector2D
-  CreateVector2D = function(x, y) return { x = x, y = y } end
-  C_Map = {
-    GetBestMapForUnit = function() return 243 end,
-    GetMapArtLayers = function() return { { layerWidth = 1024, layerHeight = 768, tileWidth = 256, tileHeight = 256 } } end,
-    GetMapArtLayerTextures = function() local t = {} for i = 1, 12 do t[i] = 1000 + i end return t end,
-    GetWorldPosFromMapPos = function(_, v) return 0, { x = 1000 - v.y * 900, y = 400 - v.x * 900 } end,
-    GetPlayerMapPosition = function() return nil end,
-  }
-  R.DrawMap()
-  local tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
-  ok(tiles == 12, "brd route: the game's BRD map is drawn under the route")
-  -- the game doesn't show BRD's map (it says you're in Searing Gorge), but its files still have it
-  C_Map.GetBestMapForUnit = function() return 32 end
-  C_Map.GetWorldPosFromMapPos = function(id, v)
-    if id == 32 then return 0, { x = -6000 - v.y * 3000, y = -1000 - v.x * 3000 } end
-    return 0, { x = 1000 - v.y * 900, y = 400 - v.x * 900 }
-  end
-  C_Map.GetMapArtLayerTextures = function(id) if id ~= 243 then return {} end local t = {} for i = 1, 12 do t[i] = 2000 + i end return t end
-  R.DrawMap()
-  tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
-  ok(tiles == 12 and R.MapSource() == 243, "brd route: BRD's map from the game's files, though the game doesn't show it")
-  C_Map.GetMapArtLayerTextures = function() return {} end
+  -- the whole dungeon, drawn by the game from its own BRD minimap pictures (BRDTileData.lua)
+  local TILES = ns.BRD_TILES
+  ok(TILES and #TILES.tiles > 100, "brd map: the game's BRD minimap pictures are listed (file number and place)")
   local defaultView = R.View and R.View()
-  if R.SetView then R.SetView("route") end -- the whole route first
+  R.SetView("route")
   R.DrawMap()
-  tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
-  ok(tiles == 1 and R.MapSource() == "atlas" and R.art[1].texture:find("brd_atlas", 1, true), "brd route: not in the game's files (Forever): Atlas's map of BRD")
-  -- where a world spot lands on a picture map, worked out here independently
-  local IMG = ns.BRD_IMAGE_MAPS.atlas
-  local function OnMap(x, y)
-    local m = IMG.m
-    return (m[1] * x + m[2] * y + m[3]) / IMG.w * 300, -(m[4] * x + m[5] * y + m[6]) / IMG.h * 300
+  do
+  local shownT = {}
+  for _, t in ipairs(R.art) do if t:IsShown() then shownT[#shownT + 1] = t end end
+  ok(R.MapSource() == "tiles" and #shownT == #TILES.tiles, "brd map: Whole route: all of BRD, every picture")
+  local turned = shownT[1].texCoord
+  ok(turned and #turned == 8 and turned[1] == 0 and turned[2] == 1 and turned[3] == 1 and turned[4] == 1
+    and turned[5] == 0 and turned[6] == 0 and turned[7] == 1 and turned[8] == 0, "brd map: each picture turned the way the game lays it")
+  ok(type(shownT[1].texture) == "number", "brd map: drawn from the game's own files, by number")
+  -- a stop sits on the picture that covers it, where it is on that picture
+  local function Box(t) local a = t.anchors[#t.anchors] return a[4], a[5], t.w, t.h end
+  local function TileAt(x, y)
+    for _, tl in ipairs(TILES.tiles) do
+      if x <= tl[2] and x >= tl[2] - tl[4] and y <= tl[3] and y >= tl[3] - tl[5] then return tl end
+    end
   end
   local stop1 = R.Stop(1)
-  local u, v = OnMap(stop1.x, stop1.y)
+  local tl1 = TileAt(stop1.x, stop1.y)
+  local tex1
+  for _, t in ipairs(shownT) do if t.texture == tl1[1] then tex1 = t end end
+  local bx, by, bw, bh = Box(tex1)
   local a1 = R.dots[1].anchors[#R.dots[1].anchors]
-  ok(u > 0 and u < 300 and v < 0 and v > -300 and math.abs(a1[4] - u) < 0.5 and math.abs(a1[5] - v) < 0.5, "brd route: the route's stops sit where they are on Atlas's map")
+  local fu = (tl1[3] - stop1.y) / tl1[5]   -- across the picture, west to east
+  local fv = (tl1[2] - stop1.x) / tl1[4]   -- down it, north to south
+  ok(math.abs(a1[4] - (bx + fu * bw)) < 0.6 and math.abs(a1[5] - (by - fv * bh)) < 0.6, "brd map: each stop sits on the picture of its room, where it is in it")
+  end
+  local OnMap = R.MapXY
   -- where you start (the instance entrance) and where you end (the last group, then out)
   local function at(t) local a = t.anchors[#t.anchors] return a[4], a[5] end
   local ent = ns.BRD_ROUTES.entrance
@@ -3282,9 +3276,17 @@ do
   local farthest = 0
   for i = 1, R.Count() do if R.Stop(i).step == R.Stop(1).step then local x, y = at(R.dots[i]) farthest = math.max(farthest, x, -y) end end
   ok(d1x >= 0 and d1x <= 300 and -d1y >= 0 and -d1y <= 300 and farthest > 150, "brd route: zoomed: the step's packs spread across the map")
-  ok(R.art[1].texCoord and R.art[1].texCoord[1] > 0, "brd route: zoomed: the drawn map is cropped to the step")
+  do
+  local zoomed = 0 for _, t in ipairs(R.art) do if t:IsShown() then zoomed = zoomed + 1 end end
+  ok(zoomed > 0 and zoomed < #TILES.tiles, "brd map: zoomed: only the pictures round this step")
+  -- the floor you're on in full, the ones above and below it dimmed
+  local bright, dim = 0, 0
+  for _, t in ipairs(R.art) do if t:IsShown() then if t.dimmed then dim = dim + 1 else bright = bright + 1 end end end
+  ok(bright > 0, "brd map: this pack's floor drawn in full")
   scripts[f.viewBtn].OnClick(f.viewBtn)
-  ok(R.View() == "route" and R.art[1].texCoord[1] == 0, "brd route: Whole route shows it all")
+  local whole = 0 for _, t in ipairs(R.art) do if t:IsShown() then whole = whole + 1 end end
+  ok(R.View() == "route" and whole == #TILES.tiles, "brd route: Whole route shows it all")
+  end
   scripts[f.viewBtn].OnClick(f.viewBtn)
   ok(R.View() == "step", "brd route: and back to this step")
   -- the mobs in the next pack get its number over their nameplates
@@ -3308,15 +3310,15 @@ do
   platesList = keepPlates
   UnitGUID = realG2
   scripts[f.viewBtn].OnClick(f.viewBtn) -- whole route for the checks below
-  local realImages = ns.BRD_IMAGE_MAPS
-  ns.BRD_IMAGE_MAPS = { drawn = realImages.drawn }
+  do
+  local realTiles = ns.BRD_TILES
+  ns.BRD_TILES = nil
   R.DrawMap()
-  ok(R.MapSource() == "drawn" and R.art[1].texture:find("brd_map", 1, true), "brd route: without Atlas's map: our own drawn one")
-  ns.BRD_IMAGE_MAPS = {}
+  local left = 0 for _, t in ipairs(R.art) do if t:IsShown() then left = left + 1 end end
+  ok(left == 0 and not R.MapSource(), "brd map: no picture list: the plain map")
+  ns.BRD_TILES = realTiles
   R.DrawMap()
-  tiles = 0 for _, t in ipairs(R.art) do if t:IsShown() then tiles = tiles + 1 end end
-  ok(tiles == 0 and not R.MapSource(), "brd route: no map at all: the plain map")
-  ns.BRD_IMAGE_MAPS = realImages
+  end
   -- your heading against the route: where you face vs the way to the next group
   local realFacing = GetPlayerFacing
   R.Jump(2)
