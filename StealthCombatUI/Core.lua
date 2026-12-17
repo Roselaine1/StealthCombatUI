@@ -129,6 +129,9 @@ ns.DEFAULTS = {
         columns = 6,              -- buttons per row in its panel
         open    = false,
     },
+    sliceTimer = {
+        enabled = true,           -- Slice and Dice time left, over the mob you hover (rogues)
+    },
     brdRoute = {
         enabled = true,           -- the Blackrock Depths pickpocket route window and map (BRDRoute.lua)
     },
@@ -511,6 +514,7 @@ ns.MODULE_INFO = {
     { key = "ClassKit",    cat = "class",     label = "Class tools bar",     desc = "A small row of one-click buttons for your class's chores. Only shows a button when there's something to do.", setting = "kit.enabled" },
     { key = "ClassTools",  cat = "class",     label = "Class tools buttons", desc = "The buttons on that bar: poisons, food and water, healthstones, scrolls and the rest.", requires = { "ClassKit" } },
     { key = "Buffs",       cat = "class",     label = "Buff helper",         desc = "One button that buffs whoever is missing your buff, at the best rank for their level.", requires = { "ClassKit" }, setting = "buffs.enabled" },
+    { key = "SliceTimer",  cat = "class",     label = "Slice and Dice timer", desc = "Hover a mob and your Slice and Dice time left shows just above it: yellow under 6 seconds, red and pulsing under 3, and \"SnD off\" in a fight without it.", classes = { ROGUE = true }, setting = "sliceTimer.enabled" },
     { key = "Ledger",      cat = "class",     label = "Shadow Ledger",       desc = "Counts what pickpocketing and lockboxes earn you, with gold per hour.", classes = { ROGUE = true } },
     { key = "Lockpick",    cat = "class",     label = "Lockpicking",         desc = "One-click lockpicking: a button that picks the lock, then opens the box.", requires = { "Ledger" }, classes = { ROGUE = true }, setting = "lockpick.enabled" },
     { key = "Wardrobe",    cat = "gear",      label = "Wardrobe",            desc = "Automatic gear swapping for each situation: gathering, fishing, swimming, running, stealth." },

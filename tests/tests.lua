@@ -4964,5 +4964,106 @@ do
   ns.On("TRADE_SKILL_UPDATE", function() end)
   ok(#errors == before and ns.unknownEvents and ns.unknownEvents.TRADE_SKILL_UPDATE, "an unknown event is skipped, not an error")
 end
+-- === Slice and Dice over the mob you hover (rogues) ===
+do
+  local ST = ns.SliceTimer
+  if ns.IsClass("ROGUE") then
+    ok(ST ~= nil, "snd: the Slice and Dice timer is on for rogues")
+    local keep = { auras = C_UnitAuras, exists = UnitExists, attack = UnitCanAttack, plates = plateFor, combat = UnitAffectingCombat, spell = C_Spell.GetSpellName }
+    local sndLeft = 14.2
+    C_Spell.GetSpellName = function(id) if id == 5171 or id == 6774 then return "Slice and Dice" end return keep.spell(id) end
+    C_UnitAuras = { GetAuraDataBySpellName = function(unit, name, filter)
+      if unit == "player" and name == "Slice and Dice" and sndLeft then return { expirationTime = clock + sndLeft, duration = 21, icon = 132306 } end end }
+    local hovering = true
+    UnitExists = function(u) return u == "player" or (u == "mouseover" and hovering) end
+    UnitCanAttack = function(_, u) return u == "mouseover" and hovering end
+    local plate = Frame()
+    plateFor = { mouseover = plate }
+    fire("UPDATE_MOUSEOVER_UNIT")
+    for _ = 1, 3 do tick(0.11) end
+    local F = ST.frame
+    ok(F and F:IsShown(), "snd: hovering a mob: the timer shows")
+    local an = F.anchors[#F.anchors]
+    ok(an and an[2] == plate and an[1] == "BOTTOM", "snd: above that mob's nameplate")
+    ok(F.text.text:find("14", 1, true), "snd: with the seconds left (" .. tostring(F.text.text) .. ")")
+    -- running low: red, and it says so
+    sndLeft = 2.4; tick(0.11)
+    ok(F.text.text:find("2", 1, true) and F.low, "snd: under 3 seconds: shown as running out")
+    -- no nameplate for it: next to the cursor instead
+    plateFor = {}
+    tick(0.11)
+    an = F.anchors[#F.anchors]
+    ok(F:IsShown() and an[2] == UIParent, "snd: no nameplate: by the cursor instead")
+    -- off: in a fight it says so, out of one it stays away
+    sndLeft = nil
+    UnitAffectingCombat = function() return true end
+    tick(0.11)
+    ok(F:IsShown() and F.text.text:find("off", 1, true), "snd: in a fight with Slice and Dice off: says it's off")
+    UnitAffectingCombat = function() return false end
+    tick(0.11)
+    ok(not F:IsShown(), "snd: out of a fight with it off: nothing")
+    -- stop hovering: gone
+    sndLeft = 10; hovering = false
+    fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
+    ok(not F:IsShown(), "snd: not hovering a mob: gone")
+    -- a friendly one: nothing
+    hovering = true; UnitCanAttack = function() return false end
+    fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
+    ok(not F:IsShown(), "snd: only over mobs you can attack")
+    C_UnitAuras, UnitExists, UnitCanAttack, plateFor, UnitAffectingCombat = keep.auras, keep.exists, keep.attack, keep.plates, keep.combat
+    C_Spell.GetSpellName = keep.spell
+  else
+    ok(ns.SliceTimer == nil or not ns.SliceTimer.frame or not ns.SliceTimer.frame:IsShown(), "snd: not for other classes")
+  end
+end
+-- === Restock: easy to reach and adjust ===
+do
+  ContainerFrameCombinedBags = Frame(); ContainerFrameCombinedBags:Show()
+  fire("PLAYER_ENTERING_WORLD"); runTimers()
+  if scripts[ContainerFrameCombinedBags] and scripts[ContainerFrameCombinedBags].OnShow then scripts[ContainerFrameCombinedBags].OnShow(ContainerFrameCombinedBags) end
+  runTimers()
+  local onBags = _G.SCUI_RestockBagButton
+  ok(onBags and onBags:IsShown(), "restock: a Restock button on your bags")
+  scripts[onBags].OnClick(onBags)
+  local win = _G.SCUI_Restock
+  ok(win and win:IsShown(), "restock: it opens the list")
+  scripts[onBags].OnClick(onBags)
+  ok(not win:IsShown(), "restock: and closes it")
+  -- at a vendor: a button there too
+  MerchantFrame:Show(); fire("MERCHANT_SHOW"); runTimers()
+  local onVendor = _G.SCUI_RestockVendorButton
+  ok(onVendor and onVendor:IsShown(), "restock: a Restock button on vendor windows")
+  MerchantFrame:Hide(); fire("MERCHANT_CLOSED")
+  ok(not onVendor:IsShown(), "restock: gone when the vendor closes")
+  -- adjust without typing: - and + buttons, and the mouse wheel
+  ns.charDB.restock = { [5140] = 20 }
+  ns.ToggleRestock()
+  local row = win.rows[1]
+  ok(row and row.plus and row.minus, "restock: - and + on each item")
+  scripts[row.plus].OnClick(row.plus, "LeftButton")
+  ok(ns.charDB.restock[5140] == 25, "restock: + keeps 5 more")
+  scripts[row.minus].OnClick(row.minus, "LeftButton")
+  scripts[row.minus].OnClick(row.minus, "LeftButton")
+  ok(ns.charDB.restock[5140] == 15, "restock: - keeps 5 fewer")
+  scripts[row].OnMouseWheel(row, 1)
+  ok(ns.charDB.restock[5140] == 16, "restock: the mouse wheel changes it by one")
+  for _ = 1, 20 do scripts[row.minus].OnClick(row.minus, "LeftButton") end
+  ok(ns.charDB.restock[5140] == 1, "restock: - stops at 1 (the X takes it off the list)")
+  -- a long list scrolls instead of dropping what doesn't fit
+  local list = {}
+  for i = 1, 20 do list[9000 + i] = 10 end
+  ns.charDB.restock = list
+  ns.RefreshRestock()
+  local shownIDs = {}
+  for _, r in ipairs(win.rows) do if r:IsShown() then shownIDs[#shownIDs + 1] = r.itemID end end
+  scripts[win].OnMouseWheel(win, -1)
+  local after = {}
+  for _, r in ipairs(win.rows) do if r:IsShown() then after[#after + 1] = r.itemID end end
+  ok(#shownIDs > 0 and shownIDs[1] ~= after[1], "restock: a long list scrolls with the mouse wheel")
+  ok(win.more and win.more:IsShown(), "restock: and says there's more")
+  ns.charDB.restock = {}
+  ns.ToggleRestock()
+  ContainerFrameCombinedBags = nil
+end
 ok(#errors == 0, "no errors anywhere " .. table.concat(errors, " | "))
 return table.concat(results, "\n") .. "\n\nLEDGER WINDOW:\n" .. ledgerText

@@ -13,14 +13,17 @@
 --     read from your Poisons window, so open it once. You still make them yourself (Forever
 --     doesn't let addons craft); you're told how many.
 --
--- Open the list: /stealthui restock. Add an item by dropping it on the list, Shift-clicking it
--- while the list is open, or with the suggestions for your class.
+-- Open the list: the Restock button on your bags or on a vendor's window. Add an item by dropping
+-- it on the list, Shift-clicking it while the list is open, or with the suggestions for your class.
+-- Change how many with - and + (5 at a time; Shift: 1), the mouse wheel over an item (1 at a
+-- time), or by typing it. A long list scrolls with the mouse wheel.
 
 local _, ns = ...
 ns.Define("Restock", function() -- runs only while this module is on (see Core.lua, MODULES)
 
 local SOURCE = "StealthCombatUI restock"
 local MAX_ROWS = 14
+local offset = 0 -- how far the list is scrolled
 
 -- Suggested for each class: { itemID, how many }
 local SUGGEST = {
@@ -282,7 +285,7 @@ local function Row(i)
     local r = win.rows[i]
     if r then return r end
     r = CreateFrame("Frame", nil, win)
-    r:SetSize(290, 24)
+    r:SetSize(330, 24)
     r:SetPoint("TOPLEFT", win, "TOPLEFT", 12, -34 - (i - 1) * 26)
     r.icon = r:CreateTexture(nil, "ARTWORK")
     r.icon:SetSize(20, 20)
@@ -296,9 +299,30 @@ local function Row(i)
     r.have:SetPoint("LEFT", r.name, "RIGHT", 4, 0)
     r.have:SetWidth(46)
     r.have:SetJustifyH("RIGHT")
+    -- - and +: 5 fewer or more (Shift: 1); the mouse wheel over the item: 1
+    local function Step(n)
+        if not r.itemID then return end
+        Add(r.itemID, math.max(1, (List()[r.itemID] or 0) + n))
+    end
+    local function StepButton(label, dir)
+        local b = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+        b:SetSize(20, 18)
+        b:SetText(label)
+        b:SetScript("OnClick", function() Step(dir * ((IsShiftKeyDown and IsShiftKeyDown()) and 1 or 5)) end)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(dir > 0 and "Keep 5 more" or "Keep 5 fewer")
+            GameTooltip:AddLine("Shift-click: 1. Or roll the mouse wheel over the item.", 0.8, 0.8, 0.8, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        return b
+    end
+    r.minus = StepButton("-", -1)
+    r.minus:SetPoint("LEFT", r.have, "RIGHT", 8, 0)
     r.box = CreateFrame("EditBox", nil, r, "InputBoxTemplate")
-    r.box:SetSize(40, 18)
-    r.box:SetPoint("LEFT", r.have, "RIGHT", 12, 0)
+    r.box:SetSize(36, 18)
+    r.box:SetPoint("LEFT", r.minus, "RIGHT", 6, 0)
     r.box:SetAutoFocus(false)
     r.box:SetNumeric(true)
     r.box:SetScript("OnEnterPressed", function(self)
@@ -307,9 +331,13 @@ local function Row(i)
         self:ClearFocus()
     end)
     r.box:SetScript("OnEscapePressed", function(self) self:ClearFocus(); Refresh() end)
+    r.plus = StepButton("+", 1)
+    r.plus:SetPoint("LEFT", r.box, "RIGHT", 2, 0)
     r.remove = CreateFrame("Button", nil, r, "UIPanelCloseButton")
     r.remove:SetSize(22, 22)
-    r.remove:SetPoint("LEFT", r.box, "RIGHT", 4, 0)
+    r.remove:SetPoint("LEFT", r.plus, "RIGHT", 2, 0)
+    r:EnableMouseWheel(true)
+    r:SetScript("OnMouseWheel", function(_, delta) Step(delta > 0 and 1 or -1) end)
     r.remove:SetScript("OnClick", function() Remove(r.itemID) end)
     r:EnableMouse(true)
     r:SetScript("OnEnter", function(self)
@@ -340,7 +368,7 @@ end
 
 local function Build()
     win = CreateFrame("Frame", "SCUI_Restock", UIParent, "BackdropTemplate")
-    win:SetSize(320, 120)
+    win:SetSize(360, 120)
     win:SetFrameStrata("DIALOG")
     win:SetClampedToScreen(true)
     win:SetMovable(true)
@@ -364,6 +392,13 @@ local function Build()
     -- Drop an item anywhere on the window to add it.
     win:SetScript("OnReceiveDrag", FromCursor)
     win:SetScript("OnMouseUp", FromCursor)
+    -- a long list scrolls
+    win:EnableMouseWheel(true)
+    win:SetScript("OnMouseWheel", function(_, delta)
+        offset = offset - delta * 3
+        Refresh()
+    end)
+    win.more = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 
     win.title = win:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     win.title:SetPoint("TOPLEFT", 14, -12)
@@ -418,9 +453,10 @@ Refresh = function()
     local ids = {}
     for id in pairs(List()) do table.insert(ids, id) end
     table.sort(ids, function(a, b) return Name(a) < Name(b) end)
-    local n = math.min(#ids, MAX_ROWS)
+    offset = math.max(0, math.min(offset, #ids - MAX_ROWS))
+    local n = math.min(#ids - offset, MAX_ROWS)
     for i = 1, MAX_ROWS do
-        local id = ids[i]
+        local id = ids[i + offset]
         if id and i <= n then
             local r = Row(i)
             r.itemID = id
@@ -437,6 +473,15 @@ Refresh = function()
     end
     win.empty:SetShown(n == 0)
     local y = -34 - math.max(n, n == 0 and 2 or 0) * 26 - 8
+    if #ids > MAX_ROWS then
+        win.more:ClearAllPoints()
+        win.more:SetPoint("TOPLEFT", win, "TOPLEFT", 14, y + 4)
+        win.more:SetText(("Items %d-%d of %d: roll the mouse wheel for the rest"):format(offset + 1, offset + n, #ids))
+        win.more:Show()
+        y = y - 16
+    else
+        win.more:Hide()
+    end
 
     -- suggestions you don't have on the list yet
     local shown = 0
@@ -470,8 +515,71 @@ end
 
 function ns.ToggleRestock()
     if not win then Build() end
-    if win:IsShown() then win:Hide() else win:Show(); Refresh() end
+    if win:IsShown() then win:Hide() else offset = 0; win:Show(); Refresh() end
 end
+function ns.RefreshRestock() if not win then Build() end if not win:IsShown() then win:Show() end Refresh() end
+
+-- === GETTING TO IT ============================================================
+-- A Restock button on your bags (anywhere) and on a vendor's window (where it buys).
+local function OpenButton(name, tip)
+    local b = _G[name]
+    if b then return b end
+    b = CreateFrame("Button", name, UIParent, "UIPanelButtonTemplate")
+    b:SetSize(72, 20)
+    b:SetText("Restock")
+    b:SetScript("OnClick", function() ns.ToggleRestock() end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Restock")
+        GameTooltip:AddLine(tip, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:Hide()
+    return b
+end
+
+local function PlaceBagButton()
+    local host = (ContainerFrameCombinedBags and ContainerFrameCombinedBags:IsShown() and ContainerFrameCombinedBags)
+        or (ContainerFrame1 and ContainerFrame1:IsShown() and ContainerFrame1)
+    local b = OpenButton("SCUI_RestockBagButton", "What to keep in your bags, and how many. Vendors top it up when you open them.")
+    if host then
+        b:ClearAllPoints()
+        -- left of the Bank button when the Bank module's on (it sits at the right, 64 wide)
+        b:SetPoint("BOTTOMRIGHT", host, "TOPRIGHT", ns.ToggleBankView and -72 or -4, 2)
+        b:SetFrameStrata(host:GetFrameStrata() or "MEDIUM")
+        b:Show()
+    else
+        b:Hide()
+    end
+end
+
+local hookedBags = {}
+local function HookBags()
+    for _, fr in ipairs({ ContainerFrameCombinedBags or false, ContainerFrame1 or false }) do
+        if fr and not hookedBags[fr] then
+            hookedBags[fr] = true
+            fr:HookScript("OnShow", function() C_Timer.After(0, PlaceBagButton) end)
+            fr:HookScript("OnHide", function() C_Timer.After(0, PlaceBagButton) end)
+        end
+    end
+end
+ns.On("PLAYER_ENTERING_WORLD", HookBags)
+ns.OnLoad(HookBags)
+
+ns.On("MERCHANT_SHOW", function()
+    local b = OpenButton("SCUI_RestockVendorButton", "What to keep in your bags, and how many. This vendor tops it up from what it sells.")
+    if MerchantFrame then
+        b:ClearAllPoints()
+        b:SetPoint("BOTTOMRIGHT", MerchantFrame, "TOPRIGHT", -4, 2)
+        b:SetFrameStrata(MerchantFrame:GetFrameStrata() or "MEDIUM")
+        b:Show()
+    end
+end)
+ns.On("MERCHANT_CLOSED", function()
+    local b = _G.SCUI_RestockVendorButton
+    if b then b:Hide() end
+end)
 
 ns.On("BAG_UPDATE_DELAYED", function() if win and win:IsShown() then Refresh() end end)
 

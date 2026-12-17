@@ -41,6 +41,7 @@ HUD.lua
 Cooldowns.lua
 SpellFX.lua
 Finisher.lua
+SliceTimer.lua
 Interrupt.lua
 PortraitFX.lua
 Toasts.lua
