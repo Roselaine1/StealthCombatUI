@@ -21,9 +21,31 @@ local function SpellName()
     return "Slice and Dice"
 end
 
-local function IsSnD(id, name, wanted)
-    if not ns.IsSecret(id) and (id == RANKS[1] or id == RANKS[2]) then return true end
-    return not ns.IsSecret(name) and name == wanted
+-- Slice and Dice's spell numbers: the standard ranks, plus whatever number your spellbook has for
+-- it (Forever can use its own).
+local ids
+local function SnDIDs()
+    if ids then return ids end
+    ids = { [RANKS[1]] = true, [RANKS[2]] = true }
+    local list = { RANKS[1], RANKS[2] }
+    local S = C_Spell
+    if S and S.GetSpellInfo then
+        local ok, info = pcall(S.GetSpellInfo, SpellName())
+        local id = ok and type(info) == "table" and info.spellID
+        if id and not ns.IsSecret(id) and not ids[id] then ids[id] = true table.insert(list, 1, id) end
+    end
+    ids.list = list
+    return ids
+end
+function ST.Relearn() ids = nil end
+ns.On("SPELLS_CHANGED", function() ids = nil end)
+
+-- Is this buff Slice and Dice? By spell number, by name, or (when the game hides those in a
+-- fight) by its icon.
+local function IsSnD(id, name, wanted, icon)
+    if not ns.IsSecret(id) and id and SnDIDs()[id] then return true end
+    if not ns.IsSecret(name) and name == wanted then return true end
+    return not ns.IsSecret(icon) and icon == ICON
 end
 
 -- Your Slice and Dice buff, checked whichever way this client allows: by spell ID, by name, going
@@ -32,6 +54,7 @@ end
 local function Left()
     local name = SpellName()
     local A = C_UnitAuras
+    ST.hidden = false
     local exp, icon, found, aura
     local function take(d)
         if d then found, exp, icon, aura = true, d.expirationTime, d.icon, d end
@@ -39,7 +62,7 @@ local function Left()
     end
     if A then
         if A.GetPlayerAuraBySpellID then
-            for _, id in ipairs(RANKS) do
+            for _, id in ipairs(SnDIDs().list) do
                 local ok, d = pcall(A.GetPlayerAuraBySpellID, id)
                 if ok and take(d) then break end
             end
@@ -55,7 +78,8 @@ local function Left()
                 if A.GetBuffDataByIndex then ok, d = pcall(A.GetBuffDataByIndex, "player", i)
                 else ok, d = pcall(A.GetAuraDataByIndex, "player", i, "HELPFUL") end
                 if not ok or not d then break end
-                if IsSnD(d.spellId, d.name, name) then take(d) break end
+                if IsSnD(d.spellId, d.name, name, d.icon) then take(d) break end
+                if ns.IsSecret(d.spellId) and ns.IsSecret(d.name) and ns.IsSecret(d.icon) then ST.hidden = true end
             end
         end
     end
@@ -63,7 +87,7 @@ local function Left()
         for i = 1, 40 do
             local ok, bName, bIcon, _, _, _, bExp, _, _, _, bID = pcall(UnitBuff, "player", i)
             if not ok or not bName then break end
-            if IsSnD(bID, bName, name) then found, exp, icon = true, bExp, bIcon break end
+            if IsSnD(bID, bName, name, bIcon) then found, exp, icon = true, bExp, bIcon break end
         end
     end
     if not found then return nil end
@@ -93,9 +117,11 @@ ns.On("UNIT_POWER_UPDATE", function(_, unit)
     local cp = UnitPower("player", 4)
     if not ns.IsSecret(cp) and type(cp) == "number" and cp > 0 then lastCP = cp end
 end)
+function ST.ForgetCast() castAt, castCP = nil, nil end
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
-    if unit ~= "player" or ns.IsSecret(spellID) then return end
-    if spellID == RANKS[1] or spellID == RANKS[2] then
+    if unit ~= "player" or ns.IsSecret(spellID) or not spellID then return end
+    local nm = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
+    if SnDIDs()[spellID] or (nm and not ns.IsSecret(nm) and nm == SpellName()) then
         castAt, castCP = GetTime(), math.max(1, lastCP)
         lastCP = 0
     end
@@ -163,6 +189,12 @@ local function Update(elapsed)
     if not unit then f:Hide() return end
     local left, icon, aura = Left()
     local inFight = UnitAffectingCombat("player")
+    -- not found among your buffs: timed from your cast if you cast it; and when the game hid
+    -- every buff's details, don't claim it's off
+    if not left then
+        left = FromCast()
+        if not left and ST.hidden then f:Hide() return end
+    end
     if not left and not inFight then f:Hide() return end
     -- where: just above the mob's nameplate; with no nameplate, a fixed spot above your character
     local plate = PlateOf(unit)

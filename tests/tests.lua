@@ -5065,6 +5065,35 @@ do
     local t2 = tonumber((F.text.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
     ok(t2 and t2 > 10 and t2 < 30, "snd: time hidden: counted from your cast (" .. tostring(F.text.text) .. ")")
     UnitPower = realPower
+    -- Forever's own spell number for it, from your spellbook
+    local realInfo = C_Spell.GetSpellInfo
+    C_Spell.GetSpellInfo = function(x) if x == "Slice and Dice" then return { name = "Slice and Dice", spellID = 99001 } end end
+    C_UnitAuras = { GetPlayerAuraBySpellID = function(id) if id == 99001 then return { expirationTime = clock + 9, duration = 21 } end end }
+    ns.SliceTimer.Relearn()
+    fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
+    ok(F:IsShown() and F.text.text:find("9", 1, true), "snd: found by the spell number your spellbook has for it (" .. tostring(F.text.text) .. ")")
+    -- in a fight the game hides every buff's name and number: recognised by its icon
+    C_UnitAuras = { GetBuffDataByIndex = function(u, i)
+      if i == 1 then return { name = SECRET, spellId = SECRET, icon = 132306, expirationTime = clock + 7, duration = 21 } end end }
+    fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
+    ok(F:IsShown() and F.text.text:find("7", 1, true), "snd: names hidden: recognised by its icon (" .. tostring(F.text.text) .. ")")
+    -- everything about the buffs hidden: never says off; times it from your cast instead
+    C_UnitAuras = { GetBuffDataByIndex = function(u, i)
+      if i == 1 then return { name = SECRET, spellId = SECRET, icon = SECRET, expirationTime = SECRET } end end }
+    UnitAffectingCombat = function() return true end
+    ns.SliceTimer.ForgetCast()
+    fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
+    ok(not (F:IsShown() and F.text.text:find("off", 1, true)), "snd: buffs hidden: doesn't claim it's off")
+    local realPower2 = UnitPower
+    UnitPower = function(u, kind) if kind == 4 then return 3 end return realPower2(u, kind) end
+    fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS")
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 99001)
+    tick(0.11)
+    local t3 = tonumber((F.text.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
+    ok(F:IsShown() and t3 and t3 > 5, "snd: buffs hidden: timed from your cast of it (" .. tostring(F.text.text) .. ")")
+    UnitPower, C_Spell.GetSpellInfo = realPower2, realInfo
+    UnitAffectingCombat = function() return false end
+    ns.SliceTimer.Relearn()
     -- no mob under the mouse, but one targeted: over the target
     hovering = false
     C_UnitAuras = keep.auras
