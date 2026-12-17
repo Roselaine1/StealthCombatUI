@@ -1327,6 +1327,187 @@ local function DropOnto(slot)
     end
 end
 
+-- === PICKING A PIECE FOR A SLOT ===============================================
+-- The arrow beside each slot opens a list of everything you have that fits it: what you're
+-- wearing, what's in your bags, and what's in your bank (as it was at your last visit). Click one
+-- and it goes in the chosen set, in that slot. "Empty this slot" takes the set's piece out.
+
+-- What you have that fits a slot: { link, where = "worn" | "bags" | "bank" }, best first.
+local function Candidates(slot)
+    local list, seen = {}, {}
+    local function consider(link, where)
+        local id = link and ns.ItemIDFromLink(link)
+        if not id then return end
+        local equipLoc = select(4, C_Item.GetItemInfoInstant(id))
+        local fits = false
+        for _, s in ipairs(SLOTS_FOR[equipLoc or ""] or {}) do if s == slot then fits = true end end
+        local key = ItemKey(link)
+        if not fits or seen[key] then return end
+        seen[key] = true
+        local name, _, quality = C_Item.GetItemInfo(link)
+        list[#list + 1] = { link = link, where = where, name = name or link:match("%[(.-)%]") or "", q = quality or 1 }
+    end
+    for s = 1, 19 do consider(EquippedLink(s), "worn") end
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for bs = 1, C_Container.GetContainerNumSlots(bag) or 0 do consider(C_Container.GetContainerItemLink(bag, bs), "bags") end
+    end
+    local bank = ns.charDB and ns.charDB.bank
+    for _, it in ipairs(bank and bank.items or {}) do consider(it.link, "bank") end
+    table.sort(list, function(a, b)
+        if a.q ~= b.q then return a.q > b.q end
+        return a.name < b.name
+    end)
+    return list
+end
+ns.WardrobeCandidates = Candidates
+
+local MAX_ROWS, ROW_H = 14, 24
+local WHERE = { worn = "|cff88ff88worn|r", bags = "|cffccccccbags|r", bank = "|cff99aaffbank|r" }
+
+local function ClosePicker()
+    if win and win.picker then win.picker:Hide() win.picker.slot = nil end
+end
+
+local function PickerRow(parent, i)
+    local r = CreateFrame("Button", nil, parent)
+    r:SetSize(250, ROW_H)
+    r:SetPoint("TOPLEFT", 8, -8 - (i - 1) * ROW_H)
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(ROW_H - 4, ROW_H - 4)
+    r.icon:SetPoint("LEFT", 0, 0)
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.name = Text(r, "GameFontHighlightSmall")
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
+    r.name:SetPoint("RIGHT", -44, 0)
+    r.name:SetJustifyH("LEFT")
+    r.where = Text(r, "GameFontHighlightSmall")
+    r.where:SetPoint("RIGHT", -2, 0)
+    r.hover = Solid(r, "HIGHLIGHT", 0.6, 0.75, 1, 0.18)
+    r.hover:SetAllPoints()
+    r:SetScript("OnClick", function(self)
+        local set, slot = Chosen(), win.picker.slot
+        if set and slot and self.link then ns.WardrobeAdd(set.key, self.link, slot) end
+        ClosePicker()
+    end)
+    r:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if self.link then GameTooltip:SetHyperlink(self.link) end
+        if self.inBank then GameTooltip:AddLine("In your bank: the set wears it once it's back in your bags.", 0.6, 0.7, 1, true) end
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return r
+end
+
+local function OpenPicker(slotButton)
+    local set = Chosen()
+    if not set then return end
+    local P = win.picker
+    if P and P:IsShown() and P.slot == slotButton.slot then ClosePicker() return end
+    if not P then
+        P = CreateFrame("Frame", nil, win)
+        P:SetFrameStrata("DIALOG")
+        P:EnableMouse(true)
+        local bg = Solid(P, "BACKGROUND", 0.05, 0.08, 0.2, 0.97)
+        bg:SetAllPoints()
+        Border(P, 0.75, 0.78, 0.85, 1)
+        P.rows = {}
+        P.title = Text(P, "GameFontNormalSmall")
+        P.empty = CreateFrame("Button", nil, P)
+        P.empty:SetSize(250, ROW_H)
+        P.empty.text = Text(P.empty, "GameFontHighlightSmall")
+        P.empty.text:SetPoint("LEFT", 2, 0)
+        P.empty.text:SetText("|cffff8080Empty this slot|r")
+        local eh = Solid(P.empty, "HIGHLIGHT", 1, 0.5, 0.5, 0.15)
+        eh:SetAllPoints()
+        P.empty:SetScript("OnClick", function()
+            local s2 = Chosen()
+            if s2 and P.slot then ns.WardrobeRemove(s2.key, P.slot) end
+            ClosePicker()
+        end)
+        P.more = Text(P, "GameFontDisableSmall")
+        win.picker = P
+        win:HookScript("OnHide", ClosePicker)
+    end
+    P.slot = slotButton.slot
+    local list = Candidates(slotButton.slot)
+    local n = math.min(#list, MAX_ROWS)
+    for i = 1, n do
+        local it = list[i]
+        local r = P.rows[i] or PickerRow(P, i)
+        P.rows[i] = r
+        r.link, r.inBank = it.link, it.where == "bank"
+        local id = ns.ItemIDFromLink(it.link)
+        r.icon:SetTexture((C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or select(5, C_Item.GetItemInfoInstant(id)) or 134400)
+        local cr, cg, cb = QualityColor(it.link)
+        r.name:SetText(it.name)
+        r.name:SetTextColor(cr or 1, cg or 1, cb or 1)
+        r.where:SetText(WHERE[it.where] or "")
+        local inSet = Data().sets[set.key].items[slotButton.slot]
+        r.icon:SetAlpha(1)
+        if inSet and ItemKey(inSet) == ItemKey(it.link) then r.where:SetText("|cffffd100in set|r") end
+        r:Show()
+    end
+    for i = n + 1, #P.rows do P.rows[i]:Hide() P.rows[i].link = nil end
+    local y = -8 - n * ROW_H
+    if n == 0 then
+        P.more:ClearAllPoints()
+        P.more:SetPoint("TOPLEFT", 10, -10)
+        P.more:SetText("Nothing you have fits here.")
+        P.more:Show()
+        y = y - 20
+    elseif #list > MAX_ROWS then
+        P.more:ClearAllPoints()
+        P.more:SetPoint("TOPLEFT", 10, y - 2)
+        P.more:SetText(("%d more: drag them from your bags"):format(#list - MAX_ROWS))
+        P.more:Show()
+        y = y - 18
+    else
+        P.more:Hide()
+    end
+    local has = Data().sets[set.key].items[slotButton.slot] ~= nil
+    P.empty:ClearAllPoints()
+    P.empty:SetPoint("TOPLEFT", 8, y - 2)
+    P.empty:SetShown(has)
+    if has then y = y - ROW_H - 2 end
+    P:SetSize(266, -y + 8)
+    P:ClearAllPoints()
+    local side = slotButton.side
+    if side == "LEFT" then P:SetPoint("TOPRIGHT", slotButton.pick, "TOPLEFT", -2, 0)
+    elseif side == "TOP" then P:SetPoint("BOTTOM", slotButton, "TOP", 0, 18)
+    else P:SetPoint("TOPLEFT", slotButton.pick, "TOPRIGHT", 2, 0) end
+    P:Show()
+end
+
+-- The arrow beside a slot, pointing out from the doll.
+local function PickArrow(b, side)
+    local a = CreateFrame("Button", nil, b:GetParent())
+    a:SetSize(12, 20)
+    a.tex = a:CreateTexture(nil, "ARTWORK")
+    a.tex:SetAllPoints()
+    a.tex:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+    a:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    if side == "LEFT" then -- right-hand column: arrow on its right, pointing right
+        a:SetPoint("LEFT", b, "RIGHT", 0, 0)
+    elseif side == "TOP" then -- weapons row: arrow under it, pointing down
+        a:SetSize(20, 12)
+        a:SetPoint("TOP", b, "BOTTOM", 0, 0)
+        a.tex:SetRotation(-math.pi / 2)
+    else -- left-hand column: arrow on its left, pointing left
+        a:SetPoint("RIGHT", b, "LEFT", 0, 0)
+        a.tex:SetRotation(math.pi)
+    end
+    a:SetScript("OnClick", function() OpenPicker(b) end)
+    a:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Choose what goes here")
+        GameTooltip:AddLine("Everything you have that fits " .. (SLOT_FULL_NAME[b.slot] or "this slot") .. ": worn, in your bags, or in your bank.", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    a:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return a
+end
+
 -- One of the paper doll's slots.
 local SLOT_LABEL = { [3] = "Shoulder", [9] = "Wrist", [15] = "Back" }
 -- side: where its name goes ("RIGHT" of it, "LEFT" of it, or "TOP": above it)
@@ -1398,6 +1579,8 @@ local function MakeDollSlot(parent, slot, side)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b.side = side
+    if slot ~= "lure" then b.pick = PickArrow(b, side) end
     return b
 end
 

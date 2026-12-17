@@ -950,7 +950,43 @@ do
   -- right-click a piece: out of the set
   scripts[win.slots[10]].OnClick(win.slots[10], "RightButton")
   ok(S.travel.items[10] == nil, "right-click takes a piece out")
-  ns.WardrobeAdd("travel", rideGloves)
+  -- the arrow beside each slot: pick what goes there from what you have
+  local allArrows = true
+  for _, b in pairs(win.slots) do if not (b.pick and b.pick:IsShown()) then allArrows = false end end
+  ok(allArrows, "picker: every slot has an arrow beside it")
+  -- (in your bags: the gloves and both trinkets)
+  local savedPickBags = {}
+  for k, v in pairs(bagLinks) do savedPickBags[k] = v end
+  bagLinks[6], bagLinks[7], bagLinks[8] = rideGloves, trA, carrot
+  local hands = win.slots[10]
+  scripts[hands.pick].OnClick(hands.pick)
+  local P = win.picker
+  ok(P and P:IsShown(), "picker: the arrow opens a list for that slot")
+  local function Rows() local r = {} for _, row in ipairs(P.rows) do if row:IsShown() then r[#r + 1] = row end end return r end
+  local gloveRow
+  for _, row in ipairs(Rows()) do
+    if row.link == rideGloves then gloveRow = row end
+    ok(row.link == nil or select(4, C_Item.GetItemInfoInstant(ns.ItemIDFromLink(row.link))) == "INVTYPE_HAND", "picker: only things that fit the hands (" .. tostring(row.link) .. ")")
+  end
+  ok(gloveRow, "picker: your gloves are on the list")
+  scripts[gloveRow].OnClick(gloveRow)
+  ok(S.travel.items[10] == rideGloves and not P:IsShown(), "picker: choosing them puts them in the set, and the list closes")
+  -- trinkets: both trinkets you have, for either slot; the one chosen goes in that slot
+  scripts[win.slots[14].pick].OnClick(win.slots[14].pick)
+  local seen = {}
+  for _, row in ipairs(Rows()) do if row.link then seen[row.link] = row end end
+  ok(seen[trA] and seen[carrot], "picker: both your trinkets on the trinket list")
+  ok(P.empty and P.empty:IsShown(), "picker: and 'Empty this slot' when the set has something there")
+  -- the arrow again closes it
+  scripts[win.slots[14].pick].OnClick(win.slots[14].pick)
+  ok(not P:IsShown(), "picker: the arrow again closes it")
+  -- empty a slot from it
+  local filled = S.travel.items[13] and 13 or 14
+  scripts[win.slots[filled].pick].OnClick(win.slots[filled].pick)
+  scripts[P.empty].OnClick(P.empty)
+  ok(S.travel.items[filled] == nil and not P:IsShown(), "picker: Empty this slot takes it out of the set")
+  for k in pairs(bagLinks) do bagLinks[k] = nil end
+  for k, v in pairs(savedPickBags) do bagLinks[k] = v end
   -- the on/off button for the chosen set
   scripts[win.toggle].OnClick(win.toggle)
   ok(S.travel.enabled == false, "the chosen set can be turned off")
