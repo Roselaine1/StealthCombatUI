@@ -32,9 +32,9 @@ end
 local function Left()
     local name = SpellName()
     local A = C_UnitAuras
-    local exp, icon, found
+    local exp, icon, found, aura
     local function take(d)
-        if d then found, exp, icon = true, d.expirationTime, d.icon end
+        if d then found, exp, icon, aura = true, d.expirationTime, d.icon, d end
         return d ~= nil
     end
     if A then
@@ -67,8 +67,43 @@ local function Left()
         end
     end
     if not found then return nil end
-    if ns.IsSecret(exp) or type(exp) ~= "number" or exp == 0 then return true, icon end
-    return math.max(0, exp - GetTime()), icon
+    if ns.IsSecret(exp) or type(exp) ~= "number" or exp == 0 then return true, icon, aura end
+    if aura and not ns.IsSecret(aura.duration) and type(aura.duration) == "number" then ST.Learn(aura.duration) end
+    return math.max(0, exp - GetTime()), icon, aura
+end
+
+-- === WHEN THE GAME HIDES THE TIME =============================================
+-- In a fight the game can hide a buff's end time from addons. Then the time is counted from your
+-- cast: how long Slice and Dice lasts for the combo points you spent, learnt from your own buff
+-- whenever its time is shown (so your talents are counted), or else the usual 9 seconds plus 3
+-- a point.
+local lastCP, castAt, castCP = 0, nil, nil
+function ST.Learn(duration)
+    if castCP and castAt and GetTime() - castAt < 2 and duration > 0 then
+        ns.charDB.sndDuration = ns.charDB.sndDuration or {}
+        ns.charDB.sndDuration[castCP] = duration
+    end
+end
+local function LastsFor(cp)
+    local learnt = ns.charDB.sndDuration and ns.charDB.sndDuration[cp]
+    return learnt or (6 + 3 * math.max(1, cp))
+end
+ns.On("UNIT_POWER_UPDATE", function(_, unit)
+    if unit ~= "player" then return end
+    local cp = UnitPower("player", 4)
+    if not ns.IsSecret(cp) and type(cp) == "number" and cp > 0 then lastCP = cp end
+end)
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+    if unit ~= "player" or ns.IsSecret(spellID) then return end
+    if spellID == RANKS[1] or spellID == RANKS[2] then
+        castAt, castCP = GetTime(), math.max(1, lastCP)
+        lastCP = 0
+    end
+end)
+local function FromCast()
+    if not castAt then return nil end
+    local left = castAt + LastsFor(castCP or 1) - GetTime()
+    return left > 0 and left or nil
 end
 
 -- The Slice and Dice icon, with the seconds left written on it.
@@ -85,11 +120,36 @@ f.rim:SetPoint("TOPLEFT", -1, 1)
 f.rim:SetPoint("BOTTOMRIGHT", 1, -1)
 f.rim:SetColorTexture(0, 0, 0, 0.9)
 f.rim:SetDrawLayer("BACKGROUND")
-f.text = f:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
+-- the game's own countdown on the icon: runs even when the time is hidden from addons
+f.cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
+f.cd:SetAllPoints(f.icon)
+if f.cd.SetReverse then f.cd:SetReverse(true) end
+if f.cd.SetDrawEdge then f.cd:SetDrawEdge(false) end
+if f.cd.SetHideCountdownNumbers then f.cd:SetHideCountdownNumbers(true) end
+f.textHolder = CreateFrame("Frame", nil, f)
+f.textHolder:SetAllPoints()
+f.textHolder:SetFrameLevel((f:GetFrameLevel() or 1) + 5)
+f.text = f.textHolder:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
 f.text:SetPoint("CENTER", f.icon, "CENTER", 0, 0)
 if f.text.SetShadowOffset then f.text:SetShadowOffset(1, -1) end
 f:Hide()
 ST.frame = f
+
+-- A unit's nameplate: the game's quick lookup, or else whichever plate on screen is that unit.
+local function PlateOf(unit)
+    local P = C_NamePlate
+    if not P then return nil end
+    local plate = P.GetNamePlateForUnit and P.GetNamePlateForUnit(unit)
+    if plate then return plate end
+    for _, p in ipairs(P.GetNamePlates and P.GetNamePlates() or {}) do
+        local token = p.namePlateUnitToken
+        if type(token) ~= "string" and type(p.UnitFrame) == "table" then token = p.UnitFrame.unit end
+        if type(token) == "string" then
+            local ok, same = pcall(UnitIsUnit, token, unit)
+            if ok and not ns.IsSecret(same) and same then return p end
+        end
+    end
+end
 
 -- The mob to show it over: the one under your mouse, or else your target.
 local function Mob()
@@ -101,26 +161,41 @@ local pulse = 0
 local function Update(elapsed)
     local unit = ns.db.sliceTimer and ns.db.sliceTimer.enabled and Mob()
     if not unit then f:Hide() return end
-    local left, icon = Left()
+    local left, icon, aura = Left()
     local inFight = UnitAffectingCombat("player")
     if not left and not inFight then f:Hide() return end
-    -- where: just above the mob's nameplate, or by the cursor
-    local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
+    -- where: just above the mob's nameplate; with no nameplate, a fixed spot above your character
+    local plate = PlateOf(unit)
     f:ClearAllPoints()
     if plate then
         f:SetPoint("BOTTOM", plate, "TOP", 0, 2)
     else
-        local x, y = GetCursorPosition()
-        local scale = UIParent:GetEffectiveScale() or 1
-        f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x / scale + 14, y / scale + 14)
+        f:SetPoint("BOTTOM", UIParent, "CENTER", 0, 160)
     end
+    -- the time hidden: the game's own countdown on the icon, or counted from your cast
+    local gameCounts = false
+    if left == true then
+        local A, id = C_UnitAuras, aura and aura.auraInstanceID
+        if A and A.GetAuraDuration and id and not ns.IsSecret(id) and f.cd.SetCooldownFromDurationObject then
+            local ok, d = pcall(A.GetAuraDuration, "player", id)
+            if ok and d then
+                pcall(f.cd.SetCooldownFromDurationObject, f.cd, d)
+                gameCounts = true
+            end
+        end
+        if not gameCounts then left = FromCast() or true end
+    elseif type(left) == "number" and aura and not ns.IsSecret(aura.duration) and type(aura.duration) == "number" then
+        pcall(f.cd.SetCooldown, f.cd, GetTime() + left - aura.duration, aura.duration)
+    end
+    if f.cd.SetHideCountdownNumbers then f.cd:SetHideCountdownNumbers(not gameCounts) end
+    f.cd:SetShown(left ~= nil)
     f.icon:SetTexture((not ns.IsSecret(icon) and icon) or ICON)
     f.low = nil
     if not left then
         f.text:SetText("|cffff5050off|r")
         f.icon:SetDesaturated(true)
         f:SetAlpha(1)
-    elseif left == true then
+    elseif left == true or gameCounts then
         f.text:SetText("")
         f.icon:SetDesaturated(false)
         f:SetAlpha(1)

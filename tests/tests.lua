@@ -4989,14 +4989,28 @@ do
     local ta = F.text.anchors[#F.text.anchors]
     ok(ta and ta[1] == "CENTER" and ta[2] == F.icon, "snd: the seconds written on the Slice and Dice icon itself")
     ok(F.icon.texture == 132306 or F.icon.texture == "Interface\\Icons\\Ability_Rogue_SliceDice", "snd: the Slice and Dice icon")
+    -- live: it counts down as time passes
+    clock = clock + 1; sndLeft = sndLeft - 1; tick(0.11)
+    ok(F.text.text:find("13", 1, true), "snd: counts down live (" .. tostring(F.text.text) .. ")")
     -- running low: red, and it says so
     sndLeft = 2.4; tick(0.11)
     ok(F.text.text:find("2", 1, true) and F.low, "snd: under 3 seconds: shown as running out")
-    -- no nameplate for it: next to the cursor instead
+    -- the game's quick lookup misses the plate: found among the plates on screen
+    local realIsUnit, realPlates = UnitIsUnit, platesList
+    local plate3 = Frame(); plate3.namePlateUnitToken = "nameplate3"
     plateFor = {}
+    platesList = { Frame(), plate3 }
+    UnitIsUnit = function(a, b) return (a == "nameplate3" and b == "mouseover") or a == b end
     tick(0.11)
     an = F.anchors[#F.anchors]
-    ok(F:IsShown() and an[2] == UIParent, "snd: no nameplate: by the cursor instead")
+    ok(F:IsShown() and an[2] == plate3, "snd: finds the mob's plate among the ones on screen")
+    -- no nameplate at all: a fixed spot above your character, never on the mouse
+    platesList = {}
+    tick(0.11)
+    an = F.anchors[#F.anchors]
+    ok(F:IsShown() and an[2] == UIParent and an[3] == "CENTER", "snd: no nameplate: a fixed spot, not the mouse")
+    UnitIsUnit, platesList = realIsUnit, realPlates
+    plateFor = { mouseover = plate }
     -- off: in a fight it says so, out of one it stays away
     sndLeft = nil
     UnitAffectingCombat = function() return true end
@@ -5030,6 +5044,27 @@ do
     UnitBuff = function(u, i) if u == "player" and i == 1 then return "Slice and Dice", 132306, 0, nil, 21, clock + sndLeft, "player", nil, nil, 5171 end end
     Shows("found with the old UnitBuff")
     UnitBuff = realUnitBuff
+    -- the game hides the time in a fight: its own countdown on the icon does the counting
+    local durObj = {}
+    local cd = F.cd
+    cd.SetCooldownFromDurationObject = function(self, d) self.durObj = d end
+    cd.SetHideCountdownNumbers = function(self, h) self.hideNumbers = h end
+    C_UnitAuras = { GetPlayerAuraBySpellID = function(id) if id == 6774 then return { expirationTime = SECRET, duration = SECRET, auraInstanceID = 77, spellId = 6774 } end end,
+      GetAuraDuration = function(unit, id) if unit == "player" and id == 77 then return durObj end end }
+    hovering = true
+    fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
+    ok(F:IsShown() and cd.durObj == durObj and cd.hideNumbers == false, "snd: time hidden: the game's own countdown runs on the icon")
+    -- no way to get the time from the game at all: timed from your cast instead
+    cd.durObj = nil
+    C_UnitAuras = { GetPlayerAuraBySpellID = function(id) if id == 6774 then return { expirationTime = SECRET, duration = SECRET, spellId = 6774 } end end }
+    local realPower = UnitPower
+    UnitPower = function(u, kind) if kind == 4 then return 5 end return realPower(u, kind) end
+    fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS")
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 6774)
+    clock = clock + 2; tick(0.11)
+    local t2 = tonumber((F.text.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
+    ok(t2 and t2 > 10 and t2 < 30, "snd: time hidden: counted from your cast (" .. tostring(F.text.text) .. ")")
+    UnitPower = realPower
     -- no mob under the mouse, but one targeted: over the target
     hovering = false
     C_UnitAuras = keep.auras
