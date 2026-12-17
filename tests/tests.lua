@@ -4964,75 +4964,50 @@ do
   ns.On("TRADE_SKILL_UPDATE", function() end)
   ok(#errors == before and ns.unknownEvents and ns.unknownEvents.TRADE_SKILL_UPDATE, "an unknown event is skipped, not an error")
 end
--- === Slice and Dice over the mob you hover (rogues) ===
+-- === Slice and Dice on the cooldown strip (rogues) ===
 do
   local ST = ns.SliceTimer
   if ns.IsClass("ROGUE") then
     ok(ST ~= nil, "snd: the Slice and Dice timer is on for rogues")
-    local keep = { auras = C_UnitAuras, exists = UnitExists, attack = UnitCanAttack, plates = plateFor, combat = UnitAffectingCombat, spell = C_Spell.GetSpellName }
+    local keep = { auras = C_UnitAuras, combat = UnitAffectingCombat, spell = C_Spell.GetSpellName, info = C_Spell.GetSpellInfo, power = UnitPower }
     local sndLeft = 14.2
-    C_Spell.GetSpellName = function(id) if id == 5171 or id == 6774 then return "Slice and Dice" end return keep.spell(id) end
-    C_UnitAuras = { GetAuraDataBySpellName = function(unit, name, filter)
+    C_Spell.GetSpellName = function(id) if id == 5171 or id == 6774 or id == 99001 then return "Slice and Dice" end return keep.spell(id) end
+    C_UnitAuras = { GetAuraDataBySpellName = function(unit, name)
       if unit == "player" and name == "Slice and Dice" and sndLeft then return { expirationTime = clock + sndLeft, duration = 21, icon = 132306 } end end }
-    local hovering = true
-    UnitExists = function(u) return u == "player" or (u == "mouseover" and hovering) end
-    UnitCanAttack = function(_, u) return u == "mouseover" and hovering end
-    local plate = Frame()
-    plateFor = { mouseover = plate }
-    fire("UPDATE_MOUSEOVER_UNIT")
-    for _ = 1, 3 do tick(0.11) end
+    tick(0.11)
     local F = ST.frame
-    ok(F and F:IsShown(), "snd: hovering a mob: the timer shows")
+    ok(F and F:IsShown(), "snd: up: shows, no mob needed")
+    local strip = _G.SCUI_Cooldowns
     local an = F.anchors[#F.anchors]
-    ok(an and an[2] == plate and an[1] == "BOTTOM", "snd: above that mob's nameplate")
+    ok(strip and an and an[2] == strip and an[1] == "RIGHT" and an[3] == "LEFT", "snd: at the start of your cooldown strip")
     ok(F.text.text:find("14", 1, true), "snd: with the seconds left (" .. tostring(F.text.text) .. ")")
     local ta = F.text.anchors[#F.text.anchors]
-    ok(ta and ta[1] == "CENTER" and ta[2] == F.icon, "snd: the seconds written on the Slice and Dice icon itself")
-    ok(F.icon.texture == 132306 or F.icon.texture == "Interface\\Icons\\Ability_Rogue_SliceDice", "snd: the Slice and Dice icon")
-    -- live: it counts down as time passes
+    ok(ta and ta[1] == "CENTER" and ta[2] == F.icon, "snd: the seconds written on the Slice and Dice icon")
+    ok(F.icon.texture == 132306, "snd: the Slice and Dice icon")
     clock = clock + 1; sndLeft = sndLeft - 1; tick(0.11)
     ok(F.text.text:find("13", 1, true), "snd: counts down live (" .. tostring(F.text.text) .. ")")
-    -- running low: red, and it says so
     sndLeft = 2.4; tick(0.11)
     ok(F.text.text:find("2", 1, true) and F.low, "snd: under 3 seconds: shown as running out")
-    -- the game's quick lookup misses the plate: found among the plates on screen
-    local realIsUnit, realPlates = UnitIsUnit, platesList
-    local plate3 = Frame(); plate3.namePlateUnitToken = "nameplate3"
-    plateFor = {}
-    platesList = { Frame(), plate3 }
-    UnitIsUnit = function(a, b) return (a == "nameplate3" and b == "mouseover") or a == b end
-    tick(0.11)
-    an = F.anchors[#F.anchors]
-    ok(F:IsShown() and an[2] == plate3, "snd: finds the mob's plate among the ones on screen")
-    -- no nameplate at all: a fixed spot above your character, never on the mouse
-    platesList = {}
-    tick(0.11)
-    an = F.anchors[#F.anchors]
-    ok(F:IsShown() and an[2] == UIParent and an[3] == "CENTER", "snd: no nameplate: a fixed spot, not the mouse")
-    UnitIsUnit, platesList = realIsUnit, realPlates
-    plateFor = { mouseover = plate }
     -- off: in a fight it says so, out of one it stays away
     sndLeft = nil
     UnitAffectingCombat = function() return true end
     tick(0.11)
-    ok(F:IsShown() and F.text.text:find("off", 1, true), "snd: in a fight with Slice and Dice off: says it's off")
+    ok(F:IsShown() and F.text.text:find("off", 1, true), "snd: in a fight with it off: greyed, says off")
     UnitAffectingCombat = function() return false end
     tick(0.11)
     ok(not F:IsShown(), "snd: out of a fight with it off: nothing")
-    -- stop hovering: gone
-    sndLeft = 10; hovering = false
-    fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
-    ok(not F:IsShown(), "snd: not hovering a mob: gone")
-    -- a friendly one: nothing
-    hovering = true; UnitCanAttack = function() return false end
-    fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
-    ok(not F:IsShown(), "snd: only over mobs you can attack")
-    -- read from your buffs whichever way this client allows: by spell ID, by name, one by one,
-    -- or the old UnitBuff
-    UnitCanAttack = function(_, u) return u == "mouseover" and hovering end
+    -- the strip turned off: a fixed spot above your character
+    sndLeft = 10
+    local realStrip = _G.SCUI_Cooldowns
+    ns.db.cooldowns.enabled = false
+    tick(0.11)
+    an = F.anchors[#F.anchors]
+    ok(F:IsShown() and an[2] == UIParent and an[3] == "CENTER", "snd: cooldown strip off: above your character instead")
+    ns.db.cooldowns.enabled = true
+    -- read from your buffs whichever way this client allows
     sndLeft = 8
     local function Shows(label)
-      fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
+      tick(0.11)
       ok(F:IsShown() and F.text.text:find("8", 1, true), "snd: " .. label .. " (" .. tostring(F.text.text) .. ")")
     end
     C_UnitAuras = { GetPlayerAuraBySpellID = function(id) if id == 6774 then return { expirationTime = clock + sndLeft, duration = 21, spellId = 6774 } end end }
@@ -5044,70 +5019,38 @@ do
     UnitBuff = function(u, i) if u == "player" and i == 1 then return "Slice and Dice", 132306, 0, nil, 21, clock + sndLeft, "player", nil, nil, 5171 end end
     Shows("found with the old UnitBuff")
     UnitBuff = realUnitBuff
-    -- the game hides the time in a fight: its own countdown on the icon does the counting
+    C_Spell.GetSpellInfo = function(x) if x == "Slice and Dice" then return { name = "Slice and Dice", spellID = 99001 } end end
+    C_UnitAuras = { GetPlayerAuraBySpellID = function(id) if id == 99001 then return { expirationTime = clock + 8, duration = 21 } end end }
+    ST.Relearn()
+    Shows("found by the spell number your spellbook has for it")
+    C_UnitAuras = { GetBuffDataByIndex = function(u, i)
+      if i == 1 then return { name = SECRET, spellId = SECRET, icon = 132306, expirationTime = clock + 8, duration = 21 } end end }
+    Shows("names hidden: recognised by its icon")
+    -- the game hides the time: its own countdown on the icon
     local durObj = {}
     local cd = F.cd
     cd.SetCooldownFromDurationObject = function(self, d) self.durObj = d end
     cd.SetHideCountdownNumbers = function(self, h) self.hideNumbers = h end
-    C_UnitAuras = { GetPlayerAuraBySpellID = function(id) if id == 6774 then return { expirationTime = SECRET, duration = SECRET, auraInstanceID = 77, spellId = 6774 } end end,
+    C_UnitAuras = { GetPlayerAuraBySpellID = function(id) if id == 99001 then return { expirationTime = SECRET, duration = SECRET, auraInstanceID = 77 } end end,
       GetAuraDuration = function(unit, id) if unit == "player" and id == 77 then return durObj end end }
-    hovering = true
-    fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
+    tick(0.11)
     ok(F:IsShown() and cd.durObj == durObj and cd.hideNumbers == false, "snd: time hidden: the game's own countdown runs on the icon")
-    -- no way to get the time from the game at all: timed from your cast instead
-    cd.durObj = nil
-    C_UnitAuras = { GetPlayerAuraBySpellID = function(id) if id == 6774 then return { expirationTime = SECRET, duration = SECRET, spellId = 6774 } end end }
-    local realPower = UnitPower
-    UnitPower = function(u, kind) if kind == 4 then return 5 end return realPower(u, kind) end
-    fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS")
-    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 6774)
-    clock = clock + 2; tick(0.11)
-    local t2 = tonumber((F.text.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
-    ok(t2 and t2 > 10 and t2 < 30, "snd: time hidden: counted from your cast (" .. tostring(F.text.text) .. ")")
-    UnitPower = realPower
-    -- Forever's own spell number for it, from your spellbook
-    local realInfo = C_Spell.GetSpellInfo
-    C_Spell.GetSpellInfo = function(x) if x == "Slice and Dice" then return { name = "Slice and Dice", spellID = 99001 } end end
-    C_UnitAuras = { GetPlayerAuraBySpellID = function(id) if id == 99001 then return { expirationTime = clock + 9, duration = 21 } end end }
-    ns.SliceTimer.Relearn()
-    fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
-    ok(F:IsShown() and F.text.text:find("9", 1, true), "snd: found by the spell number your spellbook has for it (" .. tostring(F.text.text) .. ")")
-    -- in a fight the game hides every buff's name and number: recognised by its icon
-    C_UnitAuras = { GetBuffDataByIndex = function(u, i)
-      if i == 1 then return { name = SECRET, spellId = SECRET, icon = 132306, expirationTime = clock + 7, duration = 21 } end end }
-    fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
-    ok(F:IsShown() and F.text.text:find("7", 1, true), "snd: names hidden: recognised by its icon (" .. tostring(F.text.text) .. ")")
-    -- everything about the buffs hidden: never says off; times it from your cast instead
-    C_UnitAuras = { GetBuffDataByIndex = function(u, i)
-      if i == 1 then return { name = SECRET, spellId = SECRET, icon = SECRET, expirationTime = SECRET } end end }
+    -- everything about your buffs hidden: never says off; timed from your cast instead
+    C_UnitAuras = { GetBuffDataByIndex = function(u, i) if i == 1 then return { name = SECRET, spellId = SECRET, icon = SECRET, expirationTime = SECRET } end end }
     UnitAffectingCombat = function() return true end
-    ns.SliceTimer.ForgetCast()
-    fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
+    ST.ForgetCast()
+    tick(0.11)
     ok(not (F:IsShown() and F.text.text:find("off", 1, true)), "snd: buffs hidden: doesn't claim it's off")
-    local realPower2 = UnitPower
-    UnitPower = function(u, kind) if kind == 4 then return 3 end return realPower2(u, kind) end
+    UnitPower = function(u, kind) if kind == 4 then return 3 end return keep.power(u, kind) end
     fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS")
     fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 99001)
     tick(0.11)
     local t3 = tonumber((F.text.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
-    ok(F:IsShown() and t3 and t3 > 5, "snd: buffs hidden: timed from your cast of it (" .. tostring(F.text.text) .. ")")
-    UnitPower, C_Spell.GetSpellInfo = realPower2, realInfo
-    UnitAffectingCombat = function() return false end
-    ns.SliceTimer.Relearn()
-    -- no mob under the mouse, but one targeted: over the target
-    hovering = false
-    C_UnitAuras = keep.auras
-    C_UnitAuras = { GetAuraDataBySpellName = function(unit, name) if unit == "player" and name == "Slice and Dice" then return { expirationTime = clock + 8, duration = 21 } end end }
-    local realExists2, tplate = UnitExists, Frame()
-    UnitExists = function(u) return u == "player" or u == "target" end
-    UnitCanAttack = function(_, u) return u == "target" end
-    plateFor = { target = tplate }
-    fire("PLAYER_TARGET_CHANGED"); tick(0.11)
-    an = F.anchors[#F.anchors]
-    ok(F:IsShown() and an[2] == tplate, "snd: nothing hovered: over your target instead")
-    UnitExists = realExists2
-    C_UnitAuras, UnitExists, UnitCanAttack, plateFor, UnitAffectingCombat = keep.auras, keep.exists, keep.attack, keep.plates, keep.combat
-    C_Spell.GetSpellName = keep.spell
+    ok(F:IsShown() and t3 and t3 > 5, "snd: buffs hidden: timed from your cast (" .. tostring(F.text.text) .. ")")
+    C_UnitAuras, UnitAffectingCombat, UnitPower = keep.auras, keep.combat, keep.power
+    C_Spell.GetSpellName, C_Spell.GetSpellInfo = keep.spell, keep.info
+    ST.Relearn(); ST.ForgetCast()
+    tick(0.11)
   else
     ok(ns.SliceTimer == nil or not ns.SliceTimer.frame or not ns.SliceTimer.frame:IsShown(), "snd: not for other classes")
   end

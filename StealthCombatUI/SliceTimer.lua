@@ -1,8 +1,13 @@
--- StealthCombatUI — Slice and Dice over the mob you hover (rogues)
--- Hover a mob you can attack (or with nothing hovered, your target) and the Slice and Dice icon
--- shows just above its nameplate (or by your cursor, when it has none), with the seconds your buff
--- has left written on it: white, yellow under 6 seconds, red and pulsing under 3. In a fight
--- without it, the icon is greyed and says "off".
+-- StealthCombatUI — Slice and Dice on your cooldown strip (rogues)
+-- The Slice and Dice icon at the start of your cooldown strip, the seconds your buff has left
+-- written on it: white, yellow under 6 seconds, red and pulsing under 3. In a fight without it,
+-- the icon greys out and says "off". With the cooldown strip turned off, it sits above your
+-- character instead.
+--
+-- Your buff is found whichever way the game allows: by spell number (the standard ranks and the
+-- one in your spellbook), by name, going through your buffs, the old UnitBuff, or by its icon
+-- when a fight hides names. When the game hides the time, its own countdown runs on the icon, or
+-- it's timed from your cast; and when it can't see your buffs at all, it never claims "off".
 
 local _, ns = ...
 ns.Define("SliceTimer", function() -- runs only while this module is on (see Core.lua, MODULES)
@@ -133,7 +138,7 @@ local function FromCast()
 end
 
 -- The Slice and Dice icon, with the seconds left written on it.
-local SIZE = 30
+local SIZE = 26 -- the cooldown strip's icon size
 local f = CreateFrame("Frame", "SCUI_SliceTimer", UIParent)
 f:SetSize(SIZE, SIZE)
 f:SetFrameStrata("HIGH")
@@ -155,38 +160,28 @@ if f.cd.SetHideCountdownNumbers then f.cd:SetHideCountdownNumbers(true) end
 f.textHolder = CreateFrame("Frame", nil, f)
 f.textHolder:SetAllPoints()
 f.textHolder:SetFrameLevel((f:GetFrameLevel() or 1) + 5)
-f.text = f.textHolder:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
+f.text = f.textHolder:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
 f.text:SetPoint("CENTER", f.icon, "CENTER", 0, 0)
 if f.text.SetShadowOffset then f.text:SetShadowOffset(1, -1) end
 f:Hide()
 ST.frame = f
 
--- A unit's nameplate: the game's quick lookup, or else whichever plate on screen is that unit.
-local function PlateOf(unit)
-    local P = C_NamePlate
-    if not P then return nil end
-    local plate = P.GetNamePlateForUnit and P.GetNamePlateForUnit(unit)
-    if plate then return plate end
-    for _, p in ipairs(P.GetNamePlates and P.GetNamePlates() or {}) do
-        local token = p.namePlateUnitToken
-        if type(token) ~= "string" and type(p.UnitFrame) == "table" then token = p.UnitFrame.unit end
-        if type(token) == "string" then
-            local ok, same = pcall(UnitIsUnit, token, unit)
-            if ok and not ns.IsSecret(same) and same then return p end
-        end
+-- Where it sits: at the start of your cooldown strip (its size), or above your character.
+local function Place()
+    local strip = _G.SCUI_Cooldowns
+    f:ClearAllPoints()
+    if strip and ns.db.cooldowns and ns.db.cooldowns.enabled then
+        f:SetScale(strip:GetScale() or 1)
+        f:SetPoint("RIGHT", strip, "LEFT", -6, 0)
+    else
+        f:SetScale(1)
+        f:SetPoint("BOTTOM", UIParent, "CENTER", 0, 160)
     end
-end
-
--- The mob to show it over: the one under your mouse, or else your target.
-local function Mob()
-    if UnitExists("mouseover") and UnitCanAttack("player", "mouseover") then return "mouseover" end
-    if UnitExists("target") and UnitCanAttack("player", "target") then return "target" end
 end
 
 local pulse = 0
 local function Update(elapsed)
-    local unit = ns.db.sliceTimer and ns.db.sliceTimer.enabled and Mob()
-    if not unit then f:Hide() return end
+    if not (ns.db.sliceTimer and ns.db.sliceTimer.enabled) then f:Hide() return end
     local left, icon, aura = Left()
     local inFight = UnitAffectingCombat("player")
     -- not found among your buffs: timed from your cast if you cast it; and when the game hid
@@ -196,14 +191,7 @@ local function Update(elapsed)
         if not left and ST.hidden then f:Hide() return end
     end
     if not left and not inFight then f:Hide() return end
-    -- where: just above the mob's nameplate; with no nameplate, a fixed spot above your character
-    local plate = PlateOf(unit)
-    f:ClearAllPoints()
-    if plate then
-        f:SetPoint("BOTTOM", plate, "TOP", 0, 2)
-    else
-        f:SetPoint("BOTTOM", UIParent, "CENTER", 0, 160)
-    end
+    Place()
     -- the time hidden: the game's own countdown on the icon, or counted from your cast
     local gameCounts = false
     if left == true then
@@ -255,7 +243,6 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
     Update(acc)
     acc = 0
 end)
-ns.On("PLAYER_TARGET_CHANGED", function() Update(0) end)
-ns.On("UPDATE_MOUSEOVER_UNIT", function() Update(0) end)
+ns.On("UNIT_AURA", function(_, unit) if unit == "player" then Update(0) end end)
 
 end)
