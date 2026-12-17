@@ -1,7 +1,8 @@
 -- StealthCombatUI — Slice and Dice over the mob you hover (rogues)
--- Hover a mob you can attack and how long your Slice and Dice has left shows just above its
--- nameplate (or by your cursor, when it has none): white with plenty left, yellow under 6
--- seconds, red and pulsing under 3. In a fight with it off, it says "SnD off".
+-- Hover a mob you can attack (or with nothing hovered, your target) and the Slice and Dice icon
+-- shows just above its nameplate (or by your cursor, when it has none), with the seconds your buff
+-- has left written on it: white, yellow under 6 seconds, red and pulsing under 3. In a fight
+-- without it, the icon is greyed and says "off".
 
 local _, ns = ...
 ns.Define("SliceTimer", function() -- runs only while this module is on (see Core.lua, MODULES)
@@ -20,54 +21,91 @@ local function SpellName()
     return "Slice and Dice"
 end
 
--- Seconds left on Slice and Dice (nil: it's off; true: it's on but the game hides the time).
+local function IsSnD(id, name, wanted)
+    if not ns.IsSecret(id) and (id == RANKS[1] or id == RANKS[2]) then return true end
+    return not ns.IsSecret(name) and name == wanted
+end
+
+-- Your Slice and Dice buff, checked whichever way this client allows: by spell ID, by name, going
+-- through your buffs one by one, or the old UnitBuff. Returns seconds left (true: it's on but the
+-- game hides the time; nil: it's off), and its icon.
 local function Left()
     local name = SpellName()
     local A = C_UnitAuras
-    local data
-    if A and A.GetAuraDataBySpellName then
-        local ok, d = pcall(A.GetAuraDataBySpellName, "player", name, "HELPFUL")
-        if ok then data = d end
+    local exp, icon, found
+    local function take(d)
+        if d then found, exp, icon = true, d.expirationTime, d.icon end
+        return d ~= nil
     end
-    if not data and A and A.GetAuraDataByIndex then
-        for i = 1, 40 do
-            local ok, d = pcall(A.GetAuraDataByIndex, "player", i, "HELPFUL")
-            if not ok or not d then break end
-            local id = d.spellId
-            if not ns.IsSecret(id) and (id == RANKS[1] or id == RANKS[2]) then data = d break end
+    if A then
+        if A.GetPlayerAuraBySpellID then
+            for _, id in ipairs(RANKS) do
+                local ok, d = pcall(A.GetPlayerAuraBySpellID, id)
+                if ok and take(d) then break end
+            end
+        end
+        if not found and A.GetAuraDataBySpellName then
+            local ok, d = pcall(A.GetAuraDataBySpellName, "player", name, "HELPFUL")
+            if ok then take(d) end
+        end
+        local byIndex = A.GetBuffDataByIndex or A.GetAuraDataByIndex
+        if not found and byIndex then
+            for i = 1, 40 do
+                local ok, d
+                if A.GetBuffDataByIndex then ok, d = pcall(A.GetBuffDataByIndex, "player", i)
+                else ok, d = pcall(A.GetAuraDataByIndex, "player", i, "HELPFUL") end
+                if not ok or not d then break end
+                if IsSnD(d.spellId, d.name, name) then take(d) break end
+            end
         end
     end
-    if not data then return nil end
-    local exp = data.expirationTime
-    if ns.IsSecret(exp) or type(exp) ~= "number" or exp == 0 then return true, data.icon end
-    return math.max(0, exp - GetTime()), data.icon
+    if not found and UnitBuff then
+        for i = 1, 40 do
+            local ok, bName, bIcon, _, _, _, bExp, _, _, _, bID = pcall(UnitBuff, "player", i)
+            if not ok or not bName then break end
+            if IsSnD(bID, bName, name) then found, exp, icon = true, bExp, bIcon break end
+        end
+    end
+    if not found then return nil end
+    if ns.IsSecret(exp) or type(exp) ~= "number" or exp == 0 then return true, icon end
+    return math.max(0, exp - GetTime()), icon
 end
 
+-- The Slice and Dice icon, with the seconds left written on it.
+local SIZE = 30
 local f = CreateFrame("Frame", "SCUI_SliceTimer", UIParent)
-f:SetSize(64, 18)
+f:SetSize(SIZE, SIZE)
 f:SetFrameStrata("HIGH")
 f.icon = f:CreateTexture(nil, "ARTWORK")
-f.icon:SetSize(16, 16)
-f.icon:SetPoint("LEFT")
+f.icon:SetAllPoints()
 f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 f.icon:SetTexture(ICON)
-f.text = f:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-f.text:SetPoint("LEFT", f.icon, "RIGHT", 4, 0)
+f.rim = f:CreateTexture(nil, "OVERLAY", nil, 1)
+f.rim:SetPoint("TOPLEFT", -1, 1)
+f.rim:SetPoint("BOTTOMRIGHT", 1, -1)
+f.rim:SetColorTexture(0, 0, 0, 0.9)
+f.rim:SetDrawLayer("BACKGROUND")
+f.text = f:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
+f.text:SetPoint("CENTER", f.icon, "CENTER", 0, 0)
+if f.text.SetShadowOffset then f.text:SetShadowOffset(1, -1) end
 f:Hide()
 ST.frame = f
 
-local function Hovering()
-    return UnitExists("mouseover") and UnitCanAttack("player", "mouseover")
+-- The mob to show it over: the one under your mouse, or else your target.
+local function Mob()
+    if UnitExists("mouseover") and UnitCanAttack("player", "mouseover") then return "mouseover" end
+    if UnitExists("target") and UnitCanAttack("player", "target") then return "target" end
 end
 
 local pulse = 0
 local function Update(elapsed)
-    if not (ns.db.sliceTimer and ns.db.sliceTimer.enabled) or not Hovering() then f:Hide() return end
+    local unit = ns.db.sliceTimer and ns.db.sliceTimer.enabled and Mob()
+    if not unit then f:Hide() return end
     local left, icon = Left()
     local inFight = UnitAffectingCombat("player")
     if not left and not inFight then f:Hide() return end
     -- where: just above the mob's nameplate, or by the cursor
-    local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit("mouseover")
+    local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
     f:ClearAllPoints()
     if plate then
         f:SetPoint("BOTTOM", plate, "TOP", 0, 2)
@@ -76,14 +114,14 @@ local function Update(elapsed)
         local scale = UIParent:GetEffectiveScale() or 1
         f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x / scale + 14, y / scale + 14)
     end
-    f.icon:SetTexture(icon or ICON)
+    f.icon:SetTexture((not ns.IsSecret(icon) and icon) or ICON)
     f.low = nil
     if not left then
-        f.text:SetText("|cff999999SnD off|r")
+        f.text:SetText("|cffff5050off|r")
         f.icon:SetDesaturated(true)
         f:SetAlpha(1)
     elseif left == true then
-        f.text:SetText("|cffffffffSnD|r")
+        f.text:SetText("")
         f.icon:SetDesaturated(false)
         f:SetAlpha(1)
     else
@@ -110,6 +148,7 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
     Update(acc)
     acc = 0
 end)
+ns.On("PLAYER_TARGET_CHANGED", function() Update(0) end)
 ns.On("UPDATE_MOUSEOVER_UNIT", function() Update(0) end)
 
 end)

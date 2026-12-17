@@ -4986,6 +4986,9 @@ do
     local an = F.anchors[#F.anchors]
     ok(an and an[2] == plate and an[1] == "BOTTOM", "snd: above that mob's nameplate")
     ok(F.text.text:find("14", 1, true), "snd: with the seconds left (" .. tostring(F.text.text) .. ")")
+    local ta = F.text.anchors[#F.text.anchors]
+    ok(ta and ta[1] == "CENTER" and ta[2] == F.icon, "snd: the seconds written on the Slice and Dice icon itself")
+    ok(F.icon.texture == 132306 or F.icon.texture == "Interface\\Icons\\Ability_Rogue_SliceDice", "snd: the Slice and Dice icon")
     -- running low: red, and it says so
     sndLeft = 2.4; tick(0.11)
     ok(F.text.text:find("2", 1, true) and F.low, "snd: under 3 seconds: shown as running out")
@@ -5010,6 +5013,35 @@ do
     hovering = true; UnitCanAttack = function() return false end
     fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
     ok(not F:IsShown(), "snd: only over mobs you can attack")
+    -- read from your buffs whichever way this client allows: by spell ID, by name, one by one,
+    -- or the old UnitBuff
+    UnitCanAttack = function(_, u) return u == "mouseover" and hovering end
+    sndLeft = 8
+    local function Shows(label)
+      fire("UPDATE_MOUSEOVER_UNIT"); tick(0.11)
+      ok(F:IsShown() and F.text.text:find("8", 1, true), "snd: " .. label .. " (" .. tostring(F.text.text) .. ")")
+    end
+    C_UnitAuras = { GetPlayerAuraBySpellID = function(id) if id == 6774 then return { expirationTime = clock + sndLeft, duration = 21, spellId = 6774 } end end }
+    Shows("found by its spell ID (rank 2)")
+    C_UnitAuras = { GetBuffDataByIndex = function(u, i) if u == "player" and i == 2 then return { name = "Slice and Dice", expirationTime = clock + sndLeft, duration = 21, spellId = 5171 } elseif i == 1 then return { name = "Stealth", spellId = 1784 } end end }
+    Shows("found going through your buffs")
+    C_UnitAuras = nil
+    local realUnitBuff = UnitBuff
+    UnitBuff = function(u, i) if u == "player" and i == 1 then return "Slice and Dice", 132306, 0, nil, 21, clock + sndLeft, "player", nil, nil, 5171 end end
+    Shows("found with the old UnitBuff")
+    UnitBuff = realUnitBuff
+    -- no mob under the mouse, but one targeted: over the target
+    hovering = false
+    C_UnitAuras = keep.auras
+    C_UnitAuras = { GetAuraDataBySpellName = function(unit, name) if unit == "player" and name == "Slice and Dice" then return { expirationTime = clock + 8, duration = 21 } end end }
+    local realExists2, tplate = UnitExists, Frame()
+    UnitExists = function(u) return u == "player" or u == "target" end
+    UnitCanAttack = function(_, u) return u == "target" end
+    plateFor = { target = tplate }
+    fire("PLAYER_TARGET_CHANGED"); tick(0.11)
+    an = F.anchors[#F.anchors]
+    ok(F:IsShown() and an[2] == tplate, "snd: nothing hovered: over your target instead")
+    UnitExists = realExists2
     C_UnitAuras, UnitExists, UnitCanAttack, plateFor, UnitAffectingCombat = keep.auras, keep.exists, keep.attack, keep.plates, keep.combat
     C_Spell.GetSpellName = keep.spell
   else
