@@ -630,14 +630,44 @@ local coverCount, coverFor = 0, nil
 for _, f in ipairs(allFrames) do if f.kind == "Button" and f.link and f.shown then coverCount = coverCount + 1; coverFor = f end end
 ok(coverCount == 1 and coverFor.link == carrot, "vendor: protected bag slot is covered, others aren't")
 ok(coverFor.mouse == true, "at the vendor the cover catches clicks")
+-- clicking a locked item asks whether to unlock it (take it out of its sets so it can be sold)
+local popupWhich, popupData, popupText
+local realPopup = StaticPopup_Show
+StaticPopupDialogs = StaticPopupDialogs or {}
+StaticPopup_Show = function(which, a, b, data) popupWhich, popupText, popupData = which, a, data return {} end
 scripts[coverFor].OnClick(coverFor)
-ok(lastError and lastError:find("protected"), "clicking it explains instead of selling")
+ok(popupWhich == "SCUI_WARDROBE_UNLOCK" and popupData and popupData.link == carrot, "clicking a locked item at the vendor asks to unlock it")
+ok(StaticPopupDialogs.SCUI_WARDROBE_UNLOCK and StaticPopupDialogs.SCUI_WARDROBE_UNLOCK.text:find("%s", 1, true), "the question names the item and its sets")
+ok(ns.IsProtectedItem(carrot), "asking doesn't unlock it yet")
 MerchantFrame.shown = false; fire("MERCHANT_CLOSED")
+-- away from a vendor: hold Alt and click it
+popupWhich = nil
+local realAlt = IsAltKeyDown
+IsAltKeyDown = function() return true end
+fire("MODIFIER_STATE_CHANGED")
+ok(coverFor.mouse == true, "away from a vendor, holding Alt lets you click a locked item")
+scripts[coverFor].OnClick(coverFor)
+ok(popupWhich == "SCUI_WARDROBE_UNLOCK", "Alt-click asks to unlock it")
+IsAltKeyDown = function() return false end
+fire("MODIFIER_STATE_CHANGED")
+IsAltKeyDown = realAlt
 ok(coverFor.shown and coverFor.mouse == false, "away from the vendor: still greyed with a lock, but clicks pass through")
 ok(btnSet.icon.desat == true and not btnFree.icon.desat and btnSet.scuiGrey == nil, "only protected items are greyed (nothing written onto Blizzard's buttons)")
 db.wardrobe.greyOut = false; ns.UpdateBagMarks()
 ok(not coverFor.shown and btnSet.icon.desat == false, "grey-out can be turned off")
 db.wardrobe.greyOut = true
+-- say yes: it comes out of every set it's in, and can be sold
+do
+  local saved = {}
+  for k, def in pairs(ns.charDB.wardrobe.sets) do saved[k] = {} for sl, l in pairs(def.items) do saved[k][sl] = l end end
+  ok(ns.WardrobeNeeded(carrot) > 0, "(it's in a set)")
+  StaticPopupDialogs.SCUI_WARDROBE_UNLOCK.OnAccept({}, popupData)
+  ok(ns.WardrobeNeeded(carrot) == 0 and not ns.IsProtectedItem(carrot), "unlocked: out of every set, so it can be sold")
+  ok(table.concat(printed, " "):find("Unlocked", 1, true), "and you're told")
+  for k, items in pairs(saved) do ns.charDB.wardrobe.sets[k].items = items end
+  ns.UpdateBagMarks()
+end
+StaticPopup_Show = realPopup
 -- tooltip line
 local tl = {}
 tooltipPostAll = tooltipPostAll

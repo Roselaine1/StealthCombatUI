@@ -1032,6 +1032,63 @@ local function SetsContaining(key)
     return names
 end
 
+-- === UNLOCKING A PIECE =========================================================
+-- Got an upgrade? Click the locked item at a vendor (or hold Alt and click it anywhere) and say
+-- yes: it comes out of every set it's in, and out of the gear kept for when a set comes off, so
+-- it's yours to sell.
+function ns.WardrobeUnlock(link)
+    local key = ItemKey(link)
+    if not key then return 0 end
+    local data, n = Data(), 0
+    for _, set in ipairs(SETS) do
+        local def = data.sets[set.key]
+        for slot, l in pairs(def and def.items or {}) do
+            if ItemKey(l) == key then def.items[slot] = nil n = n + 1 end
+        end
+    end
+    for slot, l in pairs(data.originals) do
+        if l and ItemKey(l) == key then data.originals[slot] = nil end
+    end
+    waitUntil = 0
+    Print(("Unlocked %s: it's out of your sets, so you can sell it."):format(link))
+    if ns.RefreshWardrobe then ns.RefreshWardrobe() end
+    if ns.UpdateBagMarks then ns.UpdateBagMarks() end
+    return n
+end
+
+local function RegisterUnlockPopup()
+    if not StaticPopupDialogs or StaticPopupDialogs.SCUI_WARDROBE_UNLOCK then return end
+    StaticPopupDialogs.SCUI_WARDROBE_UNLOCK = {
+        text = "Unlock %s?\n\nIt comes out of: %s.\nThen you can sell it.",
+        button1 = "Unlock",
+        button2 = "Cancel",
+        OnAccept = function(_, data) if data and data.link then ns.WardrobeUnlock(data.link) end end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
+end
+
+local function AskUnlock(link)
+    if not link then return end
+    local names = {}
+    local key = ItemKey(link)
+    for _, set in ipairs(SETS) do
+        for _, l in pairs(Data().sets[set.key].items) do
+            if ItemKey(l) == key then table.insert(names, set.name) break end
+        end
+    end
+    if #names == 0 then names[1] = "your gear kept for when a set comes off" end
+    RegisterUnlockPopup()
+    if StaticPopup_Show and StaticPopupDialogs and StaticPopupDialogs.SCUI_WARDROBE_UNLOCK then
+        StaticPopup_Show("SCUI_WARDROBE_UNLOCK", link, table.concat(names, ", "), { link = link })
+    else
+        ns.WardrobeUnlock(link)
+    end
+end
+ns.WardrobeAskUnlock = AskUnlock
+
 -- 1) In Blizzard's bags, protected items are greyed out with a small lock, all the time.
 --    At a vendor the same cover also catches clicks, so the item can't be sold by accident.
 --    (The cover sits on top of Blizzard's button; Blizzard's own button is never changed
@@ -1052,10 +1109,8 @@ local function Cover(button)
         c.tint = c:CreateTexture(nil, "ARTWORK")
         c.tint:SetAllPoints()
         c.tint:SetColorTexture(0.05, 0.05, 0.08, 0.45)
-        c:SetScript("OnClick", function(self)
-            local _, why = ns.IsProtectedItem(self.link)
-            UIErrorsFrame:AddMessage("Wardrobe: protected (" .. (why or "set") .. "). Remove it from the set to sell it.", 1, 0.3, 0.3)
-        end)
+        -- clicking a locked item (at a vendor, or with Alt held) asks whether to unlock it
+        c:SetScript("OnClick", function(self) AskUnlock(self.link) end)
         c:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetBagItem(self.bag, self.slot)
@@ -1105,7 +1160,8 @@ local function UpdateCovers()
             if link and ns.IsProtectedItem(link, bag, slot) then
                 local c = Cover(b)
                 c.bag, c.slot, c.link = bag, slot, link
-                c:EnableMouse(merchantOpen)   -- away from vendors, clicks go straight to your bag
+                -- away from vendors, clicks go straight to your bag (unless Alt is held: then a click unlocks)
+                c:EnableMouse(merchantOpen or (IsAltKeyDown and IsAltKeyDown()) or false)
                 c:Show()
                 local icon = ButtonIcon(b)
                 if icon and icon.SetDesaturated then icon:SetDesaturated(true); greyed[b] = true end
@@ -1166,6 +1222,7 @@ ns.On("MERCHANT_SHOW", function()
     C_Timer.After(0.1, UpdateCovers)
 end)
 ns.On("MERCHANT_CLOSED", function() merchantOpen = false; UpdateCovers() end)
+ns.On("MODIFIER_STATE_CHANGED", function() UpdateCovers() end)
 ns.On("MERCHANT_UPDATE", function() if merchantOpen then RescueSold() end end)
 ns.On("BAG_UPDATE_DELAYED", function() UpdateCovers() end)
 ns.On("PLAYER_EQUIPMENT_CHANGED", function() C_Timer.After(0.2, UpdateCovers) end)
@@ -1190,6 +1247,7 @@ if TooltipDataProcessor and Enum and Enum.TooltipDataType then
                         .. ns.WardrobeNeeded(link) .. ", so this one can be sold)|r")
                 else
                     tooltip:AddLine("|cff66ccffWardrobe:|r " .. table.concat(names, ", ") .. " |cff8c8c8c(won't be sold)|r")
+                    tooltip:AddLine("|cff8c8c8cAlt-click (or click at a vendor) to unlock it|r")
                 end
             end
         end)
