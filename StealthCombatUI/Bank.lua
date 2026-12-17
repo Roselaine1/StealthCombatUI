@@ -56,7 +56,6 @@ local function Snapshot()
     ns.charDB.bank = { t = time(), items = items, slots = slots }
     if ns.RefreshBankView then ns.RefreshBankView() end
 end
-ns.SnapshotBank = Snapshot
 
 -- === BANK LOCKED GEAR =========================================================
 local queue, pending, mover = nil, {}, CreateFrame("Frame")

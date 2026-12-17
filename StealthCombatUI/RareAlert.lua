@@ -27,7 +27,6 @@ local function Announce(key, name, level, elite)
     if db.sound then PlaySound((SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master") end
     if db.flash and FlashClientIcon then FlashClientIcon() end
 end
-ns.AnnounceRare = Announce
 
 local function CheckUnit(unit)
     if not UnitExists(unit) then return end
@@ -41,7 +40,6 @@ local function CheckUnit(unit)
     if seen[name] and GetTime() - seen[name] < AGAIN_AFTER then return end
     Announce(guid, name, Plain(UnitLevel(unit)), class == "rareelite")
 end
-ns.CheckRareUnit = CheckUnit
 
 ns.On("NAME_PLATE_UNIT_ADDED", function(_, unit) CheckUnit(unit) end)
 ns.On("PLAYER_TARGET_CHANGED", function() CheckUnit("target") end)

@@ -242,7 +242,6 @@ local function ShowModule(key)
     end
     pane.widgets = paneWidgets
 end
-ns.ShowModuleSettings = ShowModule
 
 -- === BUILDING =================================================================
 

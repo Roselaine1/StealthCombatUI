@@ -68,5 +68,4 @@ local function CheckBags()
 end
 ns.On("BAG_UPDATE_DELAYED", CheckBags)
 
-ns.WarningsCheck = function() CheckDurability(); CheckBags() end
 end)

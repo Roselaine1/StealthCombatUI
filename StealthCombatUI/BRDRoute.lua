@@ -228,7 +228,6 @@ local function SetBar(on)
     end
     bar:SetShown(on)
 end
-R.SetBar = SetBar
 
 ns.On("PLAYER_REGEN_ENABLED", function() if pendingBar ~= nil then SetBar(pendingBar) end end)
 ns.On("UPDATE_BINDINGS", function() if bar and not (InCombatLockdown and InCombatLockdown()) then SetBar(bar:IsShown()) end end)
@@ -280,7 +279,6 @@ local function NameList(list)
     for _, n in ipairs(order) do parts[#parts + 1] = count[n] > 1 and (count[n] .. " " .. n .. "s") or n end
     return table.concat(parts, ", ")
 end
-R.NameList = NameList
 R.dots = dots
 
 local function Place()
@@ -351,7 +349,6 @@ local function Undock()
     if MinimapCluster and d.alpha then pcall(MinimapCluster.SetAlpha, MinimapCluster, d.alpha) end
     if d.zoom then pcall(Minimap.SetZoom, Minimap, d.zoom) end
 end
-R.Undock = Undock
 
 local function Get(obj, m, ...)
     local fn = obj and obj[m]
@@ -418,7 +415,6 @@ local function ApplyMap()
     if f:IsShown() and R.Live() then Dock() else Undock() end
     R.UpdateLocator()
 end
-R.ApplyMap = ApplyMap
 
 R.MapXY = function(x, y, z) return MapXY(x, y, z) end
 

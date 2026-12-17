@@ -102,7 +102,6 @@ local function Lift(f)
     if a and a < 1 then Call(f, "SetAlpha", 1) end
     lifting = false
 end
-G.Lift = Lift
 
 local function Layout()
     local shown = Shown()
@@ -264,7 +263,6 @@ local function Toggle()
     if panel:IsShown() then panel:Hide() DB().open = false
     else G.Scan() Layout() panel:Show() DB().open = true end
 end
-G.Toggle = Toggle
 
 local function Build()
     button = CreateFrame("Button", "SCUI_MinimapGather", Minimap)

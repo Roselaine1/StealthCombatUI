@@ -36,7 +36,6 @@ local function Apply()
     applying = false
     pending = false
 end
-ns.ApplyUIScale = Apply
 
 -- Put the game's own scale back when you turn this off.
 local function Restore()

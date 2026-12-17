@@ -161,7 +161,6 @@ local function Finish(ok)
         Sound("lock_fail.ogg")
     end
 end
-T.Finish = Finish
 
 f:SetScript("OnUpdate", function(_, elapsed)
     if not cast then return end

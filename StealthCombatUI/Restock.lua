@@ -117,7 +117,6 @@ local function LearnRecipes()
     end
     return learned
 end
-ns.LearnPoisonRecipes = LearnRecipes
 
 local learnPending = false
 local function SoonLearn()
@@ -150,7 +149,6 @@ local function Wants(sold)
     end
     return wants, make
 end
-ns.RestockWants = Wants
 
 -- === ARTISAN LEDGER'S SHOPPING LIST ===========================================
 
@@ -169,7 +167,6 @@ local function SyncShopping()
         if not SoldByVendors(itemID) and not Recipe(itemID) then al.SetShoppingItem(SOURCE, itemID, want) end
     end
 end
-ns.SyncRestockShopping = SyncShopping
 
 -- === BUYING AT VENDORS ========================================================
 
@@ -247,7 +244,6 @@ local function Restock(quiet)
     end
     SyncShopping() -- what this vendor sells now counts as a vendor item
 end
-ns.RestockNow = Restock
 
 ns.On("MERCHANT_SHOW", function() C_Timer.After(0.3, function() Restock(false) end) end)
 ns.On("MERCHANT_CLOSED", function() wipe(queue) end)

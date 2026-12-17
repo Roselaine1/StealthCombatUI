@@ -212,7 +212,6 @@ local function ForMe(tool)
     if tool.classes and not tool.classes[ns.CLASS or ""] then return false end
     return not ns.db.kit.off[tool.key]
 end
-function Kit.Tools() return tools end
 
 -- === THE BAR ==================================================================
 
@@ -249,7 +248,6 @@ end
 local function HideMenu()
     if menu and menu:IsShown() and not InCombatLockdown() then menu:Hide() end
 end
-Kit.HideMenu = HideMenu
 
 local function BuildMenu()
     menu = CreateFrame("Frame", "SCUI_KitMenu", bar, "BackdropTemplate")

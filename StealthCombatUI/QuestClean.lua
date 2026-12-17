@@ -145,7 +145,6 @@ local function Builtin(id)
     end
     return out
 end
-ns.QuestItemBuiltin = Builtin
 
 -- An item seen in your bags under a name we learned: file it under its ID from now on. The answer
 -- merges the built-in data with what's been learned (learned wins for the same quest).
@@ -474,7 +473,6 @@ local function Tell()
         ns.Print(("%d finished quest item%s in your bags: |cffffd100/stealthui questclean|r to clear them out."):format(n, n == 1 and "" or "s"))
     end
 end
-ns.QuestCleanTell = Tell
 local pending = false
 local function Soon()
     if pending then return end

@@ -197,7 +197,6 @@ local function Ready(unit)
     Try(scene, "SetUnit", unit)
     loadedFor = guid
 end
-K.Ready = Ready
 
 local function Sound(file)
     if file and not show.quiet then ns.PlayEffect(file, DB().volume, "SFX") end

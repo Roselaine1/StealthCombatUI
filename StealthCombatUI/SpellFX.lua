@@ -285,8 +285,8 @@ STYLES.shadow = {
         Emit(fx, { tex = "wisp", x = x, y = y, vx = x * 0.4, vy = rand(0.4, 0.8) * W, life = rand(0.8, 1.2), s0 = 0.3 * W, s1 = 0.75 * W, rot = rand(0, PI2),
             vrot = rand(-1, 1), col = pick(fx.style.palette), a = 0.6, fadeIn = 0.25, wobble = rand(0, 6) })
         if math.random() < 0.35 then -- a darker curl of smoke
-            local x, y = EdgePoint(fx, "top")
-            Emit(fx, { tex = "wisp", blend = "BLEND", x = x, y = y,
+            local sx, sy = EdgePoint(fx, "top")
+            Emit(fx, { tex = "wisp", blend = "BLEND", x = sx, y = sy,
                 vy = rand(0.3, 0.6) * W, life = rand(0.9, 1.3), s0 = 0.35 * W, s1 = 0.8 * W, rot = rand(0, PI2),
                 vrot = rand(-0.8, 0.8), col = { 0.08, 0.02, 0.14 }, a = 0.45, fadeIn = 0.3 })
         end
@@ -529,7 +529,6 @@ local function Play(button, school, what)
         fx.holding = false
     end
 end
-ns.PlaySpellFX = Play
 
 -- === FINDING THE ACTION BUTTONS ===============================================
 

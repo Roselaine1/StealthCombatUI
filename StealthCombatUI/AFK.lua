@@ -130,7 +130,6 @@ local function Rows()
     end
     return rows
 end
-ns.AFKRows = Rows
 
 -- === THE SCREEN ===============================================================
 
@@ -369,7 +368,6 @@ local function ClassMusic()
         if FileThere(name) then return name end
     end
 end
-ns.AFKClassMusic = ClassMusic
 
 -- A soundtrack: my_afk_<class>.ogg (or .mp3), then my_afk_<class>_2, _3 ... up to _9, your
 -- own; with none of your own, the addon's afk_<class>, then afk_<class>_2 ... the same way.

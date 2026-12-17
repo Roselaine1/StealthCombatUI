@@ -233,7 +233,6 @@ driver:SetScript("OnUpdate", function(_, frameTime)
     local hasTarget = UnitExists("target")
     local tAlpha = UpdateGroupAlpha(state.target,
         hasTarget and (base or enemyTarget or sensors.target:IsMouseOver() or MouseOver(TargetFrame)), elapsed)
-    ctx.targetAlpha = tAlpha
     ApplyAlpha(TargetFrame, tAlpha)
 
     -- Action bars: fade, never Hide(), so keybinds always work

@@ -386,7 +386,6 @@ local function UpdateBagKey()
         bindingSet = false
     end
 end
-ns.UpdateBagKey = UpdateBagKey
 local function SoonBagKey() C_Timer.After(0, UpdateBagKey) end
 -- You changed your key for Open All Bags: move ours to the new key. (Setting our own override
 -- also announces UPDATE_BINDINGS, so only act when the key really changed.)

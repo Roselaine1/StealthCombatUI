@@ -133,13 +133,7 @@ follower:SetScript("OnUpdate", function(_, elapsed)
     tick = tick + elapsed
     if tick < 0.1 then return end
     tick = 0
-    for b, g in pairs(glows) do
-        if g:IsShown() then
-            local ok, a = pcall(b.GetEffectiveAlpha, b)
-            if not ok or ns.IsSecret(a) or type(a) ~= "number" then a = 1 end
-            if casting.secretLock == nil then g:SetAlpha(b:IsVisible() and a or 0) end
-        end
-    end
+    if casting.secretLock == nil then ns.MatchButtonAlpha(glows) end
 end)
 
 local function TargetEvent(_, unit) if unit == "target" then Check() end end

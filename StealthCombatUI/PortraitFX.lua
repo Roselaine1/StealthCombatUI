@@ -411,7 +411,6 @@ local function FeedCombo(o)
     for _, bar in ipairs(combo.sparks) do pcall(bar.SetValue, bar, cp) end
     pcall(combo.ring.SetValue, combo.ring, cp)
 end
-ns.FeedTargetCombo = function() if overlays.target then FeedCombo(overlays.target) end end
 
 local function Quiet(o)
     o.under:Hide(); o.over:Hide()

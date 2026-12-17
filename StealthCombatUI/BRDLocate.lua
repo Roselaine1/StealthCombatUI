@@ -16,7 +16,7 @@ local _, ns = ...
 local L = {}
 ns.BRDLocate = L
 
-local cos, sin, tan, rad, sqrt, abs, floor = math.cos, math.sin, math.tan, math.rad, math.sqrt, math.abs, math.floor
+local cos, sin, tan, rad, sqrt, abs = math.cos, math.sin, math.tan, math.rad, math.sqrt, math.abs
 local EK = 1415                 -- Eastern Kingdoms (the continent BRD's flight points are on)
 local FOV_SHARE = 0.3           -- half the screen's height spans this share of cameraFov (degrees)
 local WAIT_FRAMES = 2           -- frames for the marker to move after switching what's tracked

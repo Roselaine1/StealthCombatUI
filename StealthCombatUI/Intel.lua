@@ -206,7 +206,6 @@ local function NPCID(unit)
     local kind, id = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)")
     if kind == "Creature" or kind == "Vehicle" then return tonumber(id) end
 end
-ns.IntelNPCID = NPCID
 
 -- === WHAT YOUR QUEST LOG SAYS =================================================
 
@@ -374,10 +373,10 @@ function ns.IntelFor(unit)
 
 
     -- quests: yours first, with progress; then others it's wanted for
-    local yours, others, seen = {}, {}, {}
+    local yours, others, done = {}, {}, {}
     local function quest(qid, what, objective)
-        if seen[qid .. what] or not ForMe(qid) then return end
-        seen[qid .. what] = true
+        if done[qid .. what] or not ForMe(qid) then return end
+        done[qid .. what] = true
         local title, qlevel = QuestName(qid)
         if InLog(qid) then
             local progress, finished = Progress(qid, objective)
@@ -458,7 +457,6 @@ local function NoteLoot()
     -- coin: only when the loot came from one creature (otherwise there's no telling whose it was)
     if count == 1 then open = { kind = kind, npc = firstNpc, money = GetMoney() } else open = nil end
 end
-ns.IntelNoteLoot = NoteLoot
 
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if unit ~= "player" or ns.IsSecret(spellID) or not spellID then return end
@@ -656,7 +654,6 @@ local function Refresh()
     local t4 = Clock()
     ns.IntelTimings = { data = t1 - t0, text = t2 - t1, model = t3 - t2, sound = t4 - t3, total = t4 - t0 }
 end
-ns.IntelRefresh = Refresh
 
 ns.On("PLAYER_TARGET_CHANGED", Refresh)
 -- ForeverDB is big: load it while the loading screen is still up, not on your first target.

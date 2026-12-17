@@ -273,7 +273,6 @@ local function ApplyDefaults(target, defaults)
         end
     end
 end
-ns.ApplyDefaults = ApplyDefaults
 
 -- Modules ask to be told once settings are loaded: ns.OnLoad(function(db, charDB) ... end)
 local loadCallbacks = {}
@@ -318,6 +317,18 @@ end
 
 function ns.Plain(s)
     return not ns.IsSecret(s) and type(s) == "string" and s ~= ""
+end
+
+-- Glows drawn over action buttons ({ [button] = glow }) fade with their button, so a bar the
+-- Fader has hidden shows no glow. Used by the finisher and interrupt glows.
+function ns.MatchButtonAlpha(glows)
+    for b, g in pairs(glows) do
+        if g:IsShown() then
+            local ok, a = pcall(b.GetEffectiveAlpha, b)
+            if not ok or ns.IsSecret(a) or type(a) ~= "number" then a = 1 end
+            g:SetAlpha(b:IsVisible() and a or 0)
+        end
+    end
 end
 
 -- Game settings (CVars): modern client keeps these under C_CVar.

@@ -3,7 +3,6 @@
 -- the minimap button, and the /stealthui command that routes to every module's commands.
 
 local _, ns = ...
-local Print = ns.Print
 
 -- === SETTINGS =================================================================
 -- { section } or { path, label, tooltip, onChange, range }. Sections are only for reading

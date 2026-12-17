@@ -20,8 +20,8 @@ local function SetChatLanguage(name, id)
     for i = 1, (NUM_CHAT_WINDOWS or 10) do
         local editBox = _G["ChatFrame" .. i .. "EditBox"]
         if editBox then
-            editBox.language = name
-            editBox.languageID = id
+            editBox.language = name -- read by the game (the chat box speaks this language)
+            editBox.languageID = id -- read by the game
         end
     end
 end

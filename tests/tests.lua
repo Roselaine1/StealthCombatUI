@@ -1606,6 +1606,26 @@ do
   ok(#buys == 0 and not table.concat(printed, " "):find("To make"), "20 already made: nothing to buy or make")
   MerchantFrame.shown = false; fire("MERCHANT_CLOSED")
   ns.charDB.restock = {}; ns.charDB.poisonRecipes = {}
+  do -- Rose's own list and recipes (from her saved settings): Crippling Poison II's materials get bought
+    ns.charDB.poisonRecipes = {
+      [3776] = { made = 1, r = { { 8923, 3 }, { 8925, 1 } } },
+      [8928] = { made = 1, r = { { 8924, 4 }, { 8925, 1 } } },
+      [8985] = { made = 1, r = { { 5173, 5 }, { 8925, 1 } } },
+      [5530] = { made = 3, r = { { 5173, 1 } } },
+    }
+    ns.charDB.restock = { [5140] = 20, [8928] = 20, [8985] = 20, [3776] = 10, [5530] = 10 }
+    for _, id in ipairs({ 3776, 8923, 8924, 8925, 5173, 5140, 8928, 8985, 5530 }) do itemCounts[id] = 0 end
+    merchant = {}
+    for _, id in ipairs({ 2928, 2930, 3372, 5140, 5173, 8923, 8924, 8925 }) do table.insert(merchant, { id = id, price = 10, stack = 1, avail = -1 }) end
+    buys = {}; MerchantFrame.shown = true; printed = {}
+    fire("MERCHANT_SHOW"); for _ = 1, 20 do runTimers() end
+    local got = {}
+    for _, b in ipairs(buys) do got[merchant[b[1]].id] = (got[merchant[b[1]].id] or 0) + (b[2] or 1) end
+    ok(got[8923] == 30, "10 Crippling Poison II take 30 Essence of Agony: buys 30 (" .. tostring(got[8923]) .. ")")
+    ok(got[8925] == 50, "and a Crystal Vial each for 10 Crippling + 20 Instant + 20 Deadly: 50 (" .. tostring(got[8925]) .. ")")
+    MerchantFrame.shown = false; fire("MERCHANT_CLOSED")
+    ns.charDB.restock = {}; ns.charDB.poisonRecipes = {}
+  end
 
   -- farming tracker
   ns.ToggleFarm(true)

@@ -26,8 +26,6 @@ local function Classes(...)
     return t
 end
 
-local function PlayerLevel() return UnitLevel("player") or 60 end
-
 -- A self-buff reminder: shows when none of `names` is on you (or it has under `early` seconds left).
 -- choose() returns the spell name to cast, or nil if you don't know any.
 local function SelfBuff(names, choose, early)

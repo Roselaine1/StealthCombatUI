@@ -773,7 +773,6 @@ local function Incoming(call)
     if current or not CanShow() then Enqueue(call) return end
     Open(call, Continues(call))
 end
-ns.CodecIncoming = Incoming
 
 ns.On("CHAT_MSG_WHISPER", function(event, ...)
     local text, sender, _, _, _, flags = ...

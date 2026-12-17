@@ -29,7 +29,6 @@ local function Play(which)
         ns.Print(("Couldn't play Sounds\\%s. Put the file in the addon's Sounds folder and restart the game."):format(file))
     end
 end
-ns.PlayPvPSound = Play
 
 -- === HONORABLE KILLS ==========================================================
 

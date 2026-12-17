@@ -136,7 +136,6 @@ local function FileThere(name)
     if ok and handle and StopSound then pcall(StopSound, handle, 0) end
     return ok and willPlay and true or false
 end
-ns.StealthFileThere = FileThere
 
 -- Why you might not hear it: the game's own sound settings.
 local function SoundProblem()
@@ -527,10 +526,8 @@ local function Check()
 end
 -- A fight starting just after stealth ended: decide straight away.
 ns.On("PLAYER_REGEN_DISABLED", function() if brokeAt and GetTime() - brokeAt <= SPOTTED_WINDOW then Decide(false) end end)
-ns.CheckStealthMusic = Check
 -- Something else played music over ours (the AFK screen): start ours again if still stealthed.
 ns.ResumeStealthMusic = function() playing = false; Check() end
-ns.StealthMusicPlaying = function() return playing, alerting, evading end
 
 -- Anything you do yourself (an opener, any spell, starting to swing) counts as you breaking stealth.
 local function OwnAction(_, unit) if unit == nil or unit == "player" then ownActionAt = GetTime() end end

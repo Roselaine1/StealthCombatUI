@@ -98,6 +98,8 @@ python3 tests/run.py StealthCombatUI          # rogue (the full suite)
 python3 tests/run.py StealthCombatUI MAGE     # any class: MAGE, WARLOCK, PRIEST, PALADIN, SHAMAN, HUNTER, WARRIOR, DRUID
 ```
 
+Unused code is checked too (on every push): `luacheck StealthCombatUI` (unused variables and functions, unreachable code; settings in `.luacheckrc`) and `python3 tests/dead_exports.py StealthCombatUI tests` (functions shared between files that nothing calls).
+
 The tests check the addon's logic. They can't show how it behaves in the real game, so changes still need a try in game.
 
 ## Licence

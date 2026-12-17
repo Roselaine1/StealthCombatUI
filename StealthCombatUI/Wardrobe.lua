@@ -126,7 +126,6 @@ local SLOT_FULL_NAME = { [1] = "Head", [2] = "Neck", [3] = "Shoulders", [4] = "S
     [6] = "Waist", [7] = "Legs", [8] = "Feet", [9] = "Wrists", [10] = "Hands", [11] = "Ring 1", [12] = "Ring 2",
     [13] = "Trinket 1", [14] = "Trinket 2", [15] = "Back", [16] = "Main hand", [17] = "Off hand",
     [18] = "Ranged", [19] = "Tabard" }
-local SLOT_TAG = { [11] = "R1", [12] = "R2", [13] = "T1", [14] = "T2", [16] = "MH", [17] = "OH" }
 
 -- Two copies of the same gloves with different enchants are different set pieces, so items
 -- are matched by item ID + enchant.
@@ -136,7 +135,6 @@ local function ItemKey(link)
     if not id then return nil end
     return id .. ":" .. ((enchant and enchant ~= "") and enchant or "0")
 end
-ns.WardrobeItemKey = ItemKey
 
 -- === WHERE THINGS ARE =========================================================
 
@@ -243,7 +241,6 @@ local function CheckZone()
     end
     inScourgeLands = hit
 end
-ns.WardrobeInScourgeLands = function() CheckZone(); return inScourgeLands end
 
 local lastFightEnded = -100
 local AFTER_FIGHT = 10 -- seconds the Running set waits after a fight (more mobs are often near)
@@ -482,7 +479,6 @@ local function Reconcile()
         lastAnnounced = text
     end
 end
-ns.WardrobeReconcile = Reconcile
 
 -- === YOUR TALENTS =============================================================
 -- The Assassination and Combat sets are checked against your talents: the tree with the most
@@ -853,7 +849,6 @@ local function Learn(slot)
     end
     if ns.RefreshWardrobe then ns.RefreshWardrobe() end
 end
-ns.WardrobeLearn = Learn
 ns.On("PLAYER_EQUIPMENT_CHANGED", function(_, slot)
     -- a moment later: a ring or trinket shuffle changes two slots, one after the other
     C_Timer.After(0.2, function() pcall(Learn, slot) end)
@@ -1087,7 +1082,6 @@ local function AskUnlock(link)
         ns.WardrobeUnlock(link)
     end
 end
-ns.WardrobeAskUnlock = AskUnlock
 
 -- 1) In Blizzard's bags, protected items are greyed out with a small lock, all the time.
 --    At a vendor the same cover also catches clicks, so the item can't be sold by accident.
@@ -1417,7 +1411,6 @@ local function Candidates(slot)
     end)
     return list
 end
-ns.WardrobeCandidates = Candidates
 
 local MAX_ROWS, ROW_H = 14, 24
 local WHERE = { worn = "|cff88ff88worn|r", bags = "|cffccccccbags|r", bank = "|cff99aaffbank|r" }
@@ -1721,7 +1714,6 @@ local function BuildWindow()
     -- your character, its slots around it
     local doll = Panel(win, W - LIST_W - GAP, bodyH)
     doll:SetPoint("TOPLEFT", LIST_W + GAP, top)
-    win.doll = doll
     local okM, model = pcall(CreateFrame, "DressUpModel", nil, doll)
     if not okM or not model then model = CreateFrame("PlayerModel", nil, doll) end
     model:SetPoint("TOPLEFT", SLOT + 30, -16)

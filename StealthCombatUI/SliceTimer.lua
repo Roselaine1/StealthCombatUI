@@ -233,7 +233,6 @@ local function Update(elapsed)
     end
     f:Show()
 end
-ST.Update = Update
 
 local watcher = CreateFrame("Frame")
 local acc = 0

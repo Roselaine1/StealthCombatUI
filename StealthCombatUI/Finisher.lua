@@ -94,13 +94,7 @@ driver:SetScript("OnUpdate", function(_, elapsed)
     tick = tick + elapsed
     if tick < 0.1 then return end
     tick = 0
-    for b, g in pairs(glows) do
-        if g:IsShown() then
-            local ok, a = pcall(b.GetEffectiveAlpha, b)
-            if not ok or ns.IsSecret(a) or type(a) ~= "number" then a = 1 end
-            g:SetAlpha(b:IsVisible() and a or 0)
-        end
-    end
+    ns.MatchButtonAlpha(glows)
 end)
 
 ns.On("UNIT_POWER_FREQUENT", function(_, unit) if unit == "player" then Update() end end)
