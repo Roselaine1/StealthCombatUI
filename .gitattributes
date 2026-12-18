@@ -6,3 +6,5 @@
 *.ps1 text eol=crlf
 /CLAUDE.md export-ignore
 *.blp binary
+/.luacheckrc export-ignore
+/.deadexports-allow export-ignore

@@ -98,7 +98,7 @@ python3 tests/run.py StealthCombatUI          # rogue (the full suite)
 python3 tests/run.py StealthCombatUI MAGE     # any class: MAGE, WARLOCK, PRIEST, PALADIN, SHAMAN, HUNTER, WARRIOR, DRUID
 ```
 
-Unused code is checked too (on every push): `luacheck StealthCombatUI` (unused variables and functions, unreachable code; settings in `.luacheckrc`) and `python3 tests/dead_exports.py StealthCombatUI tests` (functions shared between files that nothing calls).
+Every push also runs the code checks (`.github/workflows/checks.yml`): `python3 shared/checks/lua51_check.py StealthCombatUI` (nothing newer than the game's Lua 5.1), `luacheck StealthCombatUI` (unused variables and functions; settings in `.luacheckrc`) and `python3 shared/checks/dead_exports.py StealthCombatUI tests` (functions shared between files that nothing calls). The same checks run in all of Rose's addons: `shared/` holds the one copy, and `python3 shared/sync.py <folder with the repo clones>` copies it into each of them.
 
 The tests check the addon's logic. They can't show how it behaves in the real game, so changes still need a try in game.
 
