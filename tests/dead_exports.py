@@ -6,7 +6,7 @@ Exits 1 if any are unused (a definition line marked "read by the game" is skippe
 own code reads it). A field counts as used if `.X`, `:X`, `"X"` or `'X'` appears anywhere other than its own
 definition line(s). Fields used only by the extra dirs (tests) are listed separately.
 """
-import re, sys, pathlib
+import os, re, sys, pathlib
 
 DEF = re.compile(r'^\s*(?:function\s+([A-Za-z_][\w]*)[.:]([A-Za-z_]\w*)\s*\(|([A-Za-z_][\w]*)\.([A-Za-z_]\w*)\s*=[^=])')
 
@@ -53,7 +53,7 @@ def main():
     for title, rows in (('UNUSED', dead), ('TEST-ONLY', testonly)):
         print(f'== {title}: {len(rows)}')
         for name, where in rows:
-            print(f'  {where[0][2]}.{name:28s} ' + ', '.join(f'{w[0].name}:{w[1]}' for w in where))
+            print(f'  {where[0][2]}.{name:28s} ' + ', '.join(f'{os.path.relpath(w[0], addon)}:{w[1]}' for w in where))
     return 1 if dead else 0
 
 sys.exit(main())
