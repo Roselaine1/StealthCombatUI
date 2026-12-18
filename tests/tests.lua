@@ -1623,6 +1623,15 @@ do
     for _, b in ipairs(buys) do got[merchant[b[1]].id] = (got[merchant[b[1]].id] or 0) + (b[2] or 1) end
     ok(got[8923] == 30, "10 Crippling Poison II take 30 Essence of Agony: buys 30 (" .. tostring(got[8923]) .. ")")
     ok(got[8925] == 50, "and a Crystal Vial each for 10 Crippling + 20 Instant + 20 Deadly: 50 (" .. tostring(got[8925]) .. ")")
+    -- with the vendor still open: 10 made, then keep 20 in the window -> it tops up straight away
+    for id in pairs(got) do itemCounts[id] = got[id] end
+    itemCounts[3776] = 10; itemCounts[8923] = 0; itemCounts[8925] = 40
+    buys = {}
+    SlashCmdList.STEALTHUI("restock add |cffffffff|Hitem:3776::::|h[Crippling Poison II]|h|r 20")
+    for _ = 1, 20 do runTimers() end
+    got = {}
+    for _, b in ipairs(buys) do got[merchant[b[1]].id] = (got[merchant[b[1]].id] or 0) + (b[2] or 1) end
+    ok(got[8923] == 30, "keep 20 at an open vendor: buys the 30 Essence of Agony for 10 more (" .. tostring(got[8923]) .. ")")
     MerchantFrame.shown = false; fire("MERCHANT_CLOSED")
     ns.charDB.restock = {}; ns.charDB.poisonRecipes = {}
   end

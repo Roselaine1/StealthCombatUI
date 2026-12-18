@@ -255,11 +255,25 @@ ns.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(5, SyncShopping) end)
 local win
 local Refresh
 
+-- Changed the list with a vendor open: top up straight away, once the clicking stops (a second
+-- after the change) and anything still being bought has landed (it waits for the queue).
+local topUpPending = false
+local function TopUpSoon()
+    if topUpPending or not (MerchantFrame and MerchantFrame:IsShown()) then return end
+    topUpPending = true
+    C_Timer.After(1, function()
+        topUpPending = false
+        if #queue > 0 then return TopUpSoon() end
+        if MerchantFrame and MerchantFrame:IsShown() then Restock(false) end
+    end)
+end
+
 local function Add(itemID, qty)
     if not itemID then return end
     List()[itemID] = math.max(1, math.floor(qty or List()[itemID] or 20))
     SyncShopping()
     Refresh()
+    TopUpSoon()
 end
 
 local function Remove(itemID)
