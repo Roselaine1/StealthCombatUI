@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy the shared files into each of Rose's addon repos.
+"""Copy the shared files into each addon repo listed below.
 
 usage: python3 shared/sync.py <folder that holds the repo clones> [RepoName ...]
 
@@ -21,17 +21,28 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPOS = {
     "StealthCombatUI": dict(addon="StealthCombatUI", tests=["tests"], checks="shared/checks", exclude=["StealthCombatUI/*Data.lua"]),
     "ArtisanLedger": dict(addon=".", tests=["dev"], checks="dev/checks",
+                          run=["for h in harness harness2 harness3; do lua5.1 dev/$h.lua; done"],
                           exclude=["ForeverDBData.lua", "SourceData.lua", "RepData.lua", "WebData.lua"]),
     "StarsAloft": dict(addon=".", tests=["tests"], checks="tests/checks", exclude=["Data/**", "tools/**"]),
     "TidesAloft": dict(addon=".", tests=["tests"], checks="tests/checks",
                        exclude=["Data/**", "Campaigns.lua", "AIScripts.lua", "CustomCampaigns.lua", "tools/**"]),
     "HallOfLegends": dict(addon=".", tests=["tests"], checks="tests/checks", exclude=["tools/**"]),
     "RosiesLevelingJourney": dict(addon=".", tests=["tests"], checks="tests/checks", skip=["build", "vendor"],
+                                  run=["lua5.1 tests/run.lua"],
                                   exclude=["build/**", "vendor/**", "tools/**", "Data/**", "*Data.lua"]),
-    "ForeverArcade": dict(addon=".", tests=["tests", "snestools"], checks="tests/checks",
+    "ForeverArcade": dict(addon=".", tests=["tests", "snestools", "tools"], checks="tests/checks",
+                          setup=["pip install -q lupa cynes numpy pillow",
+                                 "git clone -q --depth 1 https://github.com/christopherpow/nes-test-roms ../nes-test-roms",
+                                 "git clone -q --depth 1 https://github.com/PeterLemon/SNES ../snes-tests"],
+                          run=["python3 tests/test_nestest.py", "python3 tests/test_packs_wow.py", "python3 tests/test_shelf.py",
+                               "python3 tests/test_mock_layout.py", "python3 tests/test_art.py",
+                               "sh tests/make_wow_pack.sh && python3 tests/test_wow.py /tmp/fa_addons"],
                           exclude=["Core/CPU.lua", "Snes/SPC700.lua", "spike/**", "snestools/**", "tools/**"]),
     "ZoneTitleBanner": dict(addon=".", tests=["dev"], checks="dev/checks", exclude=["dev/**", "Data_*.lua"]),
-    "GuildLingo": dict(addon="addon/GuildLingo", tests=["addon/tests"], checks="addon/tests/checks", exclude=[]),
+    "GuildLingo": dict(addon="addon/GuildLingo", tests=["addon/tests"], checks="addon/tests/checks", exclude=[],
+                       setup=["sudo apt-get install -y -q luajit >/dev/null", "pip install -q numpy mss pytest pillow"],
+                       run=["luajit addon/tests/test_bridge.lua", "luajit addon/tests/test_core.lua",
+                            "cd app && python3 -m pytest -q"]),
 }
 
 WORKFLOW = """# Made by StealthCombatUI/shared/sync.py: edit it there, not here.
@@ -53,7 +64,7 @@ jobs:
         run: luacheck {addon} -q
       - name: No shared functions that nothing calls
         run: python3 {checks}/dead_exports.py {addon} {tests}
-"""
+{runs}"""
 
 LUACHECKRC = """-- Made by StealthCombatUI/shared/sync.py: edit it there, not here.
 -- luacheck finds unused variables and functions, unreachable code and the like.
@@ -97,8 +108,13 @@ def sync(root, name, cfg):
         for f in ("lua51_check.py", "dead_exports.py"):
             write(os.path.join(cfg["checks"], f), open(os.path.join(HERE, "checks", f), encoding="utf-8").read())
     skips = "".join(" " + s for s in cfg.get("skip", []))
+    runs = ""
+    if cfg.get("setup"):
+        runs += "      - name: Set up the tests\n        run: |\n" + "".join(f"          {c}\n" for c in cfg["setup"])
+    for c in cfg.get("run", []):
+        runs += f"      - name: Test ({c})\n        run: {c}\n"
     write(".github/workflows/checks.yml", WORKFLOW.format(checks=cfg["checks"], addon=cfg["addon"], skips=skips,
-                                                           tests=" ".join(cfg["tests"])))
+                                                           tests=" ".join(cfg["tests"]), runs=runs))
     excludes = ", ".join(f'"{e}"' for e in cfg["exclude"] + [t + "/**" for t in cfg["tests"]])
     write(".luacheckrc", LUACHECKRC.format(excludes=excludes))
     # keep the dev files out of the release zip players download
