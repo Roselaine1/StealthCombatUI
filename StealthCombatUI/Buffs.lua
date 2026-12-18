@@ -132,6 +132,9 @@ function ns.NextBuff()
     return first, waiting
 end
 
+-- Your class's buffs (the settings window makes an on/off button for each).
+function Kit.BuffList() return BUFFS[ns.CLASS or ""] or {} end
+
 Kit.Register({ key = "buffs", name = "Buff helper", order = 10,
     classes = { MAGE = true, PRIEST = true, DRUID = true, PALADIN = true },
     help = "buffs whoever is missing yours, at the highest rank they can have",

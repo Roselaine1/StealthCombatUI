@@ -409,6 +409,11 @@ ns.Command("wisp", function(rest)
         Print("Friendly nameplates turned on. Wisps can now appear over your contacts.")
     elseif sub == "model" then
         local choice = string.lower(arg or "")
+        if choice == "next" then -- the settings window's button: the next look in turn
+            local order, at = { "wisp", "forest", "ancient", "summer", "off" }, 0
+            for n, name in ipairs(order) do if (WISP_MODELS[name] or 0) == (w.model or 0) then at = n end end
+            choice = order[at % #order + 1]
+        end
         local id = WISP_MODELS[choice] or tonumber(choice) or (choice == "off" and 0) or nil
         if not id then
             Print("Usage: /stealthui wisp model wisp||forest||ancient||summer||off, or any creature display ID")

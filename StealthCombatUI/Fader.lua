@@ -316,6 +316,10 @@ end, "Lock all UI visible (UI Lock)", 1)
 
 ns.Command("peek", function(rest)
     local key = string.upper(rest or "")
+    if key == "NEXT" then -- the settings window's button: the next key in turn
+        local order = { ALT = "CTRL", CTRL = "SHIFT", SHIFT = "NONE", NONE = "ALT" }
+        key = order[ns.db.peekKey] or "ALT"
+    end
     if key ~= "ALT" and key ~= "CTRL" and key ~= "SHIFT" and key ~= "NONE" then
         ns.Print("Usage: /stealthui peek alt||ctrl||shift||none") return
     end

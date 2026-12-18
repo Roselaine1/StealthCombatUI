@@ -77,22 +77,219 @@ local function SetWanted(key, on)
     Refresh()
 end
 
--- Buttons for a module's own windows and tests.
+-- Buttons for everything a module can do beyond its settings, so nothing needs a typed command.
+-- { label, "command" }            runs that /stealthui command
+-- { label, fn }                   runs fn
+-- ask = "question", default = ... asks for a name or number first ("%s" in the command is the answer)
+-- confirm = "question"            asks yes or no first (for things that can't be undone)
+-- delay = seconds, note = "..."   runs it after a moment (to point the mouse at something first)
+-- A label can be a function (the button then shows the current state); a module's whole list
+-- can be a function (buttons made from what the module has, like the class tools).
+local function Kit() return ns.Kit end
+local function OnOffWord(v) return v and "on" or "off" end
+local function Music(key, default)
+    return function() local db = ns.db.stealthMusic return db and db[key] or default end
+end
+
 local ACTIONS = {
-    Wardrobe = { { "Open the Wardrobe", function() if ns.ToggleWardrobe then ns.ToggleWardrobe() end end } },
-    Ledger = { { "Open the Shadow Ledger", function() if ns.ToggleLedger then ns.ToggleLedger() end end } },
-    Restock = { { "Edit the restock list", "restock" } },
-    FarmTracker = { { "Open the farming tracker", "farm" } },
+    UIScale = {
+        { "Sharpest size for my screen", "scale pixel" },
+        { "Back to the game's own scale", "scale off" },
+    },
+    Fader = {
+        { function() return "Peek key: " .. (ns.db.peekKey or "ALT") end, "peek next" },
+        { "Check my action bars", "bars" },
+    },
+    HUD = {
+        { "Move the HUD (click again to lock)", "hud move" },
+        { "Put the HUD back", "hud reset" },
+    },
     SpellFX = { { "Show every effect", "fx test" } },
-    ClassKit = { { "Show the tools bar", "kit" } },
-    Cooldowns = { { "Move it back", "cooldowns reset" } },
-    UIScale = { { "Sharpest size for my screen", "scale pixel" } },
+    Cooldowns = { { "Put the strip back", "cooldowns reset" } },
+    PvPSounds = {
+        { "Hear the kill sound", "pvpsound test" },
+        { "Hear the death sound", "pvpsound test death" },
+        { "Kill sound file...", "pvpsound honor %s", ask = "Sound file for an honorable kill (in the addon's Sounds folder):",
+            default = function() return ns.db.pvpSounds.honor end },
+        { "Death sound file...", "pvpsound death %s", ask = "Sound file for a PvP death (in the addon's Sounds folder):",
+            default = function() return ns.db.pvpSounds.death end },
+    },
+    ClassKit = function()
+        local list = {
+            { "List my tools in chat", "kit" },
+            { "Put the bar back", "kit reset" },
+            { "Bring back hidden tools", "kit wake" },
+        }
+        local kit = Kit()
+        for _, t in ipairs(kit and kit.Tools and kit.Tools() or {}) do
+            table.insert(list, { function() return ("%s: %s"):format(t.name, OnOffWord(not ns.db.kit.off[t.key])) end,
+                "kit tool " .. t.key, base = "kit tool" })
+        end
+        return list
+    end,
+    Buffs = function()
+        local list = { { "List my buffs in chat", "buffs" } }
+        local kit = Kit()
+        for _, b in ipairs(kit and kit.BuffList and kit.BuffList() or {}) do
+            table.insert(list, { function() return ("%s: %s"):format(b.name, OnOffWord(not ns.db.buffs.skip[b.name])) end,
+                "buffs " .. b.name:lower(), base = "buffs" })
+        end
+        return list
+    end,
+    Ledger = {
+        { "Open the Shadow Ledger", "ledger" },
+        { "Start a new session", "ledger reset" },
+        { "Clear all-time totals", "ledger reset all",
+            confirm = "Clear this character's all-time pickpocket and lockbox totals? This can't be undone." },
+    },
+    Lockpick = { { "What it sees in my bags", "lockpick status" } },
+    Wardrobe = {
+        { "Open the Wardrobe", "wardrobe" },
+        { "Save the gear I'm wearing", "wardrobe save" },
+        { "What's on, and why", "wardrobe status" },
+        { "Check what's under my mouse", "wardrobe check", delay = 3,
+            note = "Point the mouse at the corpse, herb or ore now: checking in 3 seconds." },
+    },
+    QuestClean = {
+        { "Clear out finished quest items", "questclean" },
+        { "List my quest items in chat", "questitems" },
+        { "Show my always-keep list", "questclean keep" },
+        { "Forget my always-keep list", "questclean forget", confirm = "Forget every item you chose to always keep?" },
+    },
+    Bags = { { "Sort my bags now", "sort" } },
+    Narrator = { { "Play a caption now", "narrator" } },
+    BRDRoute = {
+        { "Start the run over", "brd restart" },
+        { "Put the window back", "brd reset" },
+    },
+    Tumblers = { { "Show the lock", "tumblers" } },
+    KillCam = {
+        { "Show it (drag to move)", "killcam" },
+        { "Put it back", "killcam reset" },
+    },
+    Camp = {
+        { "What it sees here", "camp" },
+        { "Put the button back", "camp reset" },
+    },
+    Auction = {
+        { "Scan the auction house now", "ah scan" },
+        { "Price status", "ah" },
+    },
+    Restock = { { "Edit the restock list", "restock" } },
+    RareAlert = {
+        { "Show a test alert", "rare test" },
+        { "Alert again for rares seen", "rare reset" },
+    },
+    TurnIns = {
+        { "Show my turn-ins in chat", "turnin" },
+        { "Add the quest I have open", "turnin add" },
+        { "Remove the quest I have open", "turnin remove" },
+        { "Add a quest by name...", "turnin add %s", ask = "Name of the quest to hand in for you:" },
+        { "Remove a quest by name...", "turnin remove %s", ask = "Name of the quest to take off your list:" },
+    },
+    FarmTracker = {
+        { "Open the farming tracker", "farm" },
+        { "Start a new session", "farm reset" },
+        { "Track experience", "farm xp" },
+        { "Track my watched reputation", "farm rep" },
+    },
+    Wisp = {
+        { "Add my target", "wisp target" },
+        { "Add someone by name...", "wisp add %s", ask = "Name of the person to give a wisp (First Surname):" },
+        { "Remove someone...", "wisp remove %s", ask = "Name of the person to take the wisp from:" },
+        { "List my contacts in chat", "wisp list" },
+        { "Automatic contacts...", "wisp auto %s", ask = "How often you need to group with someone before they get a wisp by themselves (0 = never):",
+            default = function() return ns.db.wisp.autoThreshold end },
+        { "Turn on friendly nameplates", "wisp nameplates" },
+        { function() local m = ns.db.wisp.model or 0 return "Wisp look: " .. (m > 0 and ("model " .. m) or "2D orb") end, "wisp model next" },
+    },
+    AFKScreen = function()
+        local list = { { "See it now (click it to close)", "afk test" } }
+        if ns.IsClass and ns.IsClass("ROGUE") then
+            table.insert(list, { "See the office scene", "afk test office" })
+            table.insert(list, { "See the street scene", "afk test street" })
+            table.insert(list, { function() return "Me painted in: " .. OnOffWord(ns.AFKNoir and ns.AFKNoir.Painted()) end, "afk painted" })
+            table.insert(list, { function() return "Videos: " .. OnOffWord(ns.AFKNoir and ns.AFKNoir.Motion()) end, "afk motion" })
+        end
+        table.insert(list, { "What typing did last time", "afk chat" })
+        return list
+    end,
+    StealthMusic = {
+        { "Play or stop the music", "stealthmusic test" },
+        { "Hear the alert", "stealthmusic testalert" },
+        { "Hear the Evasion theme", "stealthmusic testevasion" },
+        { "Why don't I hear it?", "stealthmusic check" },
+        { "What happened last time", "stealthmusic why" },
+        { "Music file...", "stealthmusic file %s", ask = "Music file to play in stealth (in the addon's Sounds folder):",
+            default = Music("file", "stealth.ogg") },
+        { "Alert sound file...", "stealthmusic alert %s", ask = "Sound file for the alert when you're knocked out of stealth:",
+            default = Music("alertFile") },
+        { "Alert music file...", "stealthmusic alertmusic %s", ask = "Music that plays after the alert (or a number of seconds for the test):",
+            default = Music("alertMusicFile") },
+        { "Evasion theme file...", "stealthmusic evasion %s", ask = "Music file for Evasion:", default = Music("evasionFile") },
+        { "Evasion theme: while Evasion lasts", "stealthmusic evasion buff" },
+        { "Evasion theme: until the fight ends", "stealthmusic evasion fight" },
+    },
+    Intel = {
+        { "Show the briefing now", "intel show" },
+        { "Is the quest database loaded?", "intel" },
+        { "Put the briefing back", "intel reset" },
+    },
+    Codec = {
+        { "Make a test call", "codec test" },
+        { "Put the codec back", "codec reset" },
+    },
 }
+
+local function ActionsFor(key)
+    local list = ACTIONS[key]
+    if type(list) == "function" then list = list() end
+    return list or {}
+end
+
+local function LabelOf(action)
+    return type(action[1]) == "function" and action[1]() or action[1]
+end
+
+-- Every command the window's buttons run ("wisp add" for one that asks a name first): the
+-- tests check that nothing needs typing.
+function ns.ButtonCommands()
+    local set = { minimap = true } -- the minimap button's own button along the bottom
+    for key in pairs(ACTIONS) do
+        for _, a in ipairs(ActionsFor(key)) do
+            if type(a[2]) == "string" then set[(a[2]:gsub("%s*%%s$", ""))] = true end
+            if a.base then set[a.base] = true end
+        end
+    end
+    return set
+end
+
+local function RunCommand(line)
+    local cmd, rest = line:match("^(%S+)%s*(.-)$")
+    if ns.commands[cmd] then ns.commands[cmd].fn(rest) else ns.Print(Label(selected) .. " isn't running right now.") end
+end
+
+local RefreshLabels
 local function Run(action)
     local what = action[2]
-    if type(what) == "function" then what() return end
-    local cmd, rest = what:match("^(%S+)%s*(.-)$")
-    if ns.commands[cmd] then ns.commands[cmd].fn(rest) else ns.Print(Label(selected) .. " isn't running right now.") end
+    if type(what) == "function" then
+        what()
+    elseif action.ask then
+        local default = action.default
+        if type(default) == "function" then default = default() end
+        ns.Ask(action.ask, function(text)
+            RunCommand((what:gsub("%%s", function() return text end)))
+            RefreshLabels()
+        end, default)
+    elseif action.confirm then
+        ns.Confirm(action.confirm, function() RunCommand(what); RefreshLabels() end)
+    elseif action.delay then
+        if action.note then ns.Print(action.note) end
+        C_Timer.After(action.delay, function() RunCommand(what) end)
+    else
+        RunCommand(what)
+    end
+    RefreshLabels()
 end
 
 -- === WIDGETS ==================================================================
@@ -146,6 +343,7 @@ end
 -- A setting with a slider.
 local function SliderSetting(parent, opt, y)
     local range = opt[5]
+    local function Show(v) return range[4] and range[4]:format(v) or Percent(v) end
     local f = CreateFrame("Frame", nil, parent)
     f:SetPoint("TOPLEFT", 0, y)
     f:SetPoint("RIGHT", parent, "RIGHT", 0, 0)
@@ -172,12 +370,12 @@ local function SliderSetting(parent, opt, y)
     local v = tonumber(ns.GetOption(opt[1])) or range[1]
     f.setting = true
     slider:SetValue(v)
-    value:SetText(Percent(v))
+    value:SetText(Show(v))
     f.setting = false
     slider:SetScript("OnValueChanged", function(_, val)
         if f.setting then return end
         val = math.floor(val / range[3] + 0.5) * range[3]
-        value:SetText(Percent(val))
+        value:SetText(Show(val))
         ns.SetOption(opt, val)
     end)
     if opt[3] then
@@ -233,14 +431,27 @@ local function ShowModule(key)
         table.insert(paneWidgets, w)
         y = y - h
     end
-    for i, action in ipairs(ACTIONS[key] or {}) do
-        local b = Button(pane.body, action[1], 190)
+    local actions = ActionsFor(key)
+    for i, action in ipairs(actions) do
+        local b = Button(pane.body, LabelOf(action), 190)
         b:SetPoint("TOPLEFT", ((i - 1) % 2) * 200, y - 6 - math.floor((i - 1) / 2) * 30)
         b:SetScript("OnClick", function() Run(action) end)
         b:SetEnabled(ns.moduleLoaded[key] and true or false)
+        if type(action[1]) == "function" then b.labelFn = action[1] end
         table.insert(paneWidgets, b)
     end
+    y = y - 6 - math.ceil(#actions / 2) * 30
     pane.widgets = paneWidgets
+    -- the pane scrolls when a module has more than fits
+    pane.body.height = -y + 10
+    pane.body:SetHeight(pane.body.height)
+    pane.scroll.offset = 0
+    pane.scroll:SetVerticalScroll(0)
+end
+
+RefreshLabels = function()
+    for _, w in ipairs(paneWidgets) do if w.labelFn then w:SetText(w.labelFn()) end end
+    if win and win.minimapToggle then win.minimapToggle:SetText(win.minimapToggle.labelFn()) end
 end
 
 -- === BUILDING =================================================================
@@ -378,9 +589,19 @@ local function Build()
     sep:SetHeight(1)
     sep:SetPoint("TOPLEFT", pane.status, "BOTTOMLEFT", 0, -10)
     sep:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
-    pane.body = CreateFrame("Frame", nil, pane)
-    pane.body:SetPoint("TOPLEFT", sep, "BOTTOMLEFT", 0, -10)
-    pane.body:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 0, 0)
+    pane.scroll = CreateFrame("ScrollFrame", nil, pane)
+    pane.scroll:SetPoint("TOPLEFT", sep, "BOTTOMLEFT", 0, -10)
+    pane.scroll:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 0, 0)
+    pane.body = CreateFrame("Frame", nil, pane.scroll)
+    pane.body:SetSize(PANE_W, 1)
+    pane.scroll:SetScrollChild(pane.body)
+    pane.scroll:EnableMouseWheel(true)
+    pane.scroll:SetScript("OnMouseWheel", function(self, delta)
+        self.viewHeight = tonumber(self:GetHeight()) or 0
+        local most = math.max(0, (pane.body.height or 0) - self.viewHeight)
+        self.offset = math.max(0, math.min(most, (self.offset or 0) - delta * 40))
+        self:SetVerticalScroll(self.offset)
+    end)
     pane:Hide()
     win.pane = pane
 
@@ -397,6 +618,12 @@ local function Build()
         for _, m in ipairs(ns.MODULE_INFO) do ns.SetModuleWanted(m.key, false) end
         Refresh()
     end)
+    local mm = Button(win, "", 190)
+    mm:SetPoint("LEFT", none, "RIGHT", 8, 0)
+    mm.labelFn = function() return ns.db.mmHidden and "Show the minimap button" or "Hide the minimap button" end
+    mm:SetText(mm.labelFn())
+    mm:SetScript("OnClick", function() RunCommand("minimap"); RefreshLabels() end)
+    win.minimapToggle = mm
     local reload = Button(win, "Reload UI", 120)
     reload:SetPoint("BOTTOMRIGHT", -14, 14)
     reload:SetScript("OnClick", function() ReloadUI() end)

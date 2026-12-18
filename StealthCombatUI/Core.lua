@@ -638,3 +638,70 @@ ns.On("ADDON_LOADED", function(_, loaded)
         if not ok then geterrorhandler()(err) end
     end
 end)
+
+-- === ASKING ===================================================================
+-- A small box in the middle of the screen, so a setting that needs a name or a number never
+-- needs a typed command: ns.Ask(question, onAccept(text), default) shows a text box;
+-- ns.Confirm(question, onYes) asks yes or no (for things that can't be undone).
+
+local ask
+local function AskButton(text)
+    local b = CreateFrame("Button", nil, ask, "UIPanelButtonTemplate")
+    b:SetSize(110, 24)
+    b:SetText(text)
+    return b
+end
+
+local function BuildAsk()
+    ask = CreateFrame("Frame", "SCUI_Ask", UIParent, "BackdropTemplate")
+    ask:SetSize(400, 150)
+    ask:SetPoint("CENTER", 0, 140)
+    ask:SetFrameStrata("FULLSCREEN_DIALOG")
+    ask:SetToplevel(true)
+    ask:EnableMouse(true)
+    if ask.SetBackdrop then
+        ask:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        ask:SetBackdropColor(0.06, 0.06, 0.08, 0.97)
+        ask:SetBackdropBorderColor(0.6, 0.5, 0.25, 1)
+    end
+    ask.question = ask:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    ask.question:SetPoint("TOP", 0, -18)
+    ask.question:SetWidth(360)
+    ask.question:SetJustifyH("CENTER")
+    ask.edit = CreateFrame("EditBox", nil, ask, "InputBoxTemplate")
+    ask.edit:SetSize(320, 24)
+    ask.edit:SetPoint("BOTTOM", 0, 52)
+    ask.edit:SetAutoFocus(false)
+    ask.ok = AskButton("OK")
+    ask.ok:SetPoint("BOTTOMRIGHT", ask, "BOTTOM", -6, 16)
+    ask.cancel = AskButton("Cancel")
+    ask.cancel:SetPoint("BOTTOMLEFT", ask, "BOTTOM", 6, 16)
+    local function Accept()
+        local fn, text = ask.onAccept, strtrim(ask.edit:GetText() or "")
+        ask.edit:ClearFocus()
+        ask:Hide()
+        if fn and (ask.yesNo or text ~= "") then fn(text) end
+    end
+    local function Cancel() ask.edit:ClearFocus(); ask:Hide() end
+    ask.ok:SetScript("OnClick", Accept)
+    ask.cancel:SetScript("OnClick", Cancel)
+    ask.edit:SetScript("OnEnterPressed", Accept)
+    ask.edit:SetScript("OnEscapePressed", Cancel)
+    table.insert(UISpecialFrames, "SCUI_Ask") -- Esc closes it
+end
+
+local function ShowAsk(question, onAccept, default, yesNo)
+    if not ask then BuildAsk() end
+    ask.onAccept, ask.yesNo = onAccept, yesNo
+    ask.question:SetText(question)
+    ask.ok:SetText(yesNo and "Yes" or "OK")
+    ask.cancel:SetText(yesNo and "No" or "Cancel")
+    ask.edit:SetText(default and tostring(default) or "")
+    ask.edit:SetShown(not yesNo)
+    ask:Show()
+    if not yesNo then ask.edit:SetFocus(); ask.edit:HighlightText() end
+end
+
+function ns.Ask(question, onAccept, default) ShowAsk(question, onAccept, default, false) end
+function ns.Confirm(question, onYes) ShowAsk(question, onYes, nil, true) end

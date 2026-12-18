@@ -218,7 +218,8 @@ local function Lines()
             end
             local al = ns.ArtisanLedger and ns.ArtisanLedger()
             if al and al.KnowsSpots and al.KnowsSpots(t.id) then table.insert(tip, "Ctrl-click: Artisan Ledger farm route") end
-            table.insert(out, { icon = Icon(t.id), text = text, tip = tip, target = i, itemID = t.id })
+            table.insert(tip, "Click: set a goal")
+            table.insert(out, { icon = Icon(t.id), text = text, tip = tip, target = i, itemID = t.id, kind = "item" })
         elseif t.type == "rep" then
             local name, value = Faction(t.id)
             if name and type(value) == "number" then
@@ -253,7 +254,8 @@ local function Lines()
                         text = text .. ("  %s%s|r"):format(GRAY, Duration(rate > 0 and left / rate * 3600 or math.huge))
                     end
                 end
-                table.insert(out, { icon = "Interface\\Icons\\Achievement_Reputation_01", text = text, tip = tip, target = i })
+                table.insert(tip, "Click: set the turn-in · drop an item here: the item you hand in")
+                table.insert(out, { icon = "Interface\\Icons\\Achievement_Reputation_01", text = text, tip = tip, target = i, kind = "rep" })
                 if sub then
                     table.insert(out, { icon = Icon(t.turnin.item), text = GRAY .. sub .. "|r", tip = tip, target = i, itemID = t.turnin.item })
                 end
@@ -317,6 +319,30 @@ local function AddRep(factionID)
     ns.RefreshFarm()
 end
 
+-- A goal for an item, and the turn-in for a reputation, asked in a small box (no command to type).
+local function AskGoal(t)
+    if not t then return end
+    ns.Ask(("How many %s do you want? (0 = no goal)"):format(Name(t.id)), function(text)
+        local n = tonumber(text)
+        if not n then return end
+        t.goal = n > 0 and math.floor(n) or nil
+        ns.RefreshFarm()
+    end, t.goal or "")
+end
+
+local function AskTurnIn(t, itemID)
+    if not t then return end
+    local ti = type(t.turnin) == "table" and t.turnin or nil
+    itemID = itemID or (ti and ti.item) or RUNECLOTH
+    ns.Ask(("Turn-in with %s: items per turn-in, then rep per turn-in (\"off\" for none)"):format(Name(itemID)), function(text)
+        if text:lower() == "off" then t.turnin = false ns.RefreshFarm() return end
+        local per, rep = text:match("(%d+)%D+(%d+)")
+        if not per then return end
+        t.turnin = { item = itemID, per = tonumber(per), rep = tonumber(rep) }
+        ns.RefreshFarm()
+    end, ti and ("%d %d"):format(ti.per, ti.rep) or "20 50")
+end
+
 local function FromCursor()
     local kind, itemID = GetCursorInfo()
     if kind == "item" and itemID then ClearCursor(); AddItem(itemID) return true end
@@ -360,9 +386,23 @@ local function LineButton(i)
         elseif IsControlKeyDown() and line.itemID then
             local al = ns.ArtisanLedger and ns.ArtisanLedger()
             if al and al.StartFarm then al.StartFarm(line.itemID) end
+        elseif line.kind == "item" then
+            AskGoal(F().targets[line.target])
+        elseif line.kind == "rep" then
+            AskTurnIn(F().targets[line.target])
         end
     end)
-    b:SetScript("OnReceiveDrag", FromCursor)
+    b:SetScript("OnReceiveDrag", function(self)
+        local line = self.line
+        local t = line and line.kind == "rep" and F().targets[line.target]
+        local kind, itemID = GetCursorInfo()
+        if t and kind == "item" and itemID then -- an item dropped on a reputation: the one you hand in
+            ClearCursor()
+            AskTurnIn(t, itemID)
+        else
+            FromCursor()
+        end
+    end)
     panel.lines[i] = b
     return b
 end

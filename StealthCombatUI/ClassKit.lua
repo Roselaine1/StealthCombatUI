@@ -202,6 +202,12 @@ function Kit.Recall(key) return ns.charDB.kitMemory[key] end
 -- the macro and Shift-click opens the menu to choose something else.
 
 local tools = {}
+-- This class's tools, in order (the settings window makes an on/off button for each).
+function Kit.Tools()
+    local out = {}
+    for _, t in ipairs(tools) do if not t.classes or t.classes[ns.CLASS or ""] then table.insert(out, t) end end
+    return out
+end
 function Kit.Register(tool)
     tool.order = tool.order or (#tools + 1)
     table.insert(tools, tool)

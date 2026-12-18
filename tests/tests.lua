@@ -5168,5 +5168,129 @@ do
   ns.ToggleRestock()
   ContainerFrameCombinedBags = nil
 end
+-- No typing needed: every command has a button (or a setting) in the settings window
+do
+  local function buttonIn(pane, label)
+    for _, w in ipairs(pane.widgets) do if w.text and w.text:find(label, 1, true) then return w end end
+  end
+  local reach = ns.ButtonCommands()
+  local settings = {}
+  for _, opt in ipairs(ns.OPTION_LIST) do if #opt > 1 then settings[opt[1]] = true end end
+  local BUTTONS = {
+    "scale pixel", "scale off", "peek next", "bars", "minimap", "hud move", "hud reset", "fx test", "cooldowns reset",
+    "pvpsound test", "pvpsound test death", "pvpsound honor", "pvpsound death", "kit", "kit reset", "kit wake", "kit tool",
+    "buffs", "ledger", "ledger reset", "ledger reset all", "lockpick status", "wardrobe", "wardrobe save", "wardrobe status",
+    "wardrobe check", "questclean", "questitems", "questclean keep", "questclean forget", "sort", "narrator", "brd restart",
+    "brd reset", "tumblers", "killcam", "killcam reset", "camp", "camp reset", "ah scan", "ah", "restock", "rare test",
+    "rare reset", "turnin", "turnin add", "turnin remove", "farm", "farm reset", "farm xp", "farm rep", "wisp target",
+    "wisp add", "wisp remove", "wisp list", "wisp auto", "wisp nameplates", "wisp model next", "afk test", "afk test office",
+    "afk test street", "afk painted", "afk motion", "afk chat", "stealthmusic test", "stealthmusic testalert",
+    "stealthmusic testevasion", "stealthmusic check", "stealthmusic why", "stealthmusic file", "stealthmusic alert",
+    "stealthmusic alertmusic", "stealthmusic evasion", "stealthmusic evasion buff", "stealthmusic evasion fight",
+    "intel", "intel show", "intel reset", "codec test", "codec reset",
+  }
+  local SETTINGS = {
+    "alwaysShow", "chat.fade", "cursorTooltip", "autoDarnassian", "linger", "interrupt.enabled", "lure.enabled",
+    "toasts.enabled", "toasts.quietChat", "merchant.sellJunk", "merchant.repair", "merchant.guildRepair",
+    "sparkles.hover", "sparkles.npcs", "portraitFX.effects", "portraitFX.stealth", "portraitFX.target", "portraitFX.party",
+    "portraitFX.strength", "buffs.strangers", "wisp.friends", "wisp.guild", "wisp.quietPlates", "afkScreen.spin",
+    "afkScreen.noirRain", "codec.sound", "codec.autoAnswer", "rareAlert.sound", "intel.stealthOnly", "auction.autoScan",
+    "auction.tooltip", "bags.autoSort", "bags.openReagentBag", "hud.vignette", "hud.pickMarks", "spellFX.size",
+    "pvpSounds.duels", "wardrobe.enabled", "restock.enabled", "kit.waterTarget", "kit.foodTarget",
+  }
+  local missing = {}
+  for _, c in ipairs(BUTTONS) do if not reach[c] then missing[#missing + 1] = c end end
+  for _, p in ipairs(SETTINGS) do if not settings[p] then missing[#missing + 1] = p end end
+  for name in pairs(ns.commands) do
+    local any = false
+    for c in pairs(reach) do if c == name or c:sub(1, #name + 1) == name .. " " then any = true end end
+    if not any and not ({ tooltip = 1, toggle = 1, chat = 1, darnassian = 1, interrupt = 1, lure = 1, toasts = 1,
+        vendor = 1, sparkle = 1, portraits = 1, linger = 1, peek = 1,
+        modules = 1, size = 1 })[name] then missing[#missing + 1] = name end -- modules: the window; size: sliders
+  end
+  ok(#missing == 0, "every command and option has a button or a setting: missing " .. table.concat(missing, ", "))
+
+  ns.OpenSettings("Wisp")
+  local pane = SCUI_ModulesWindow.pane
+  local add = buttonIn(pane, "Add someone by name")
+  ok(add, "Wisps: a button to add someone by name")
+  scripts[add].OnClick(add)
+  local ask = SCUI_Ask
+  ok(ask and ask:IsShown() and ask.edit, "it asks for the name in a box")
+  ask.edit:SetText("Ana Torres")
+  scripts[ask.ok].OnClick(ask.ok)
+  ok(not ask:IsShown() and db.wisp.contacts["ana torres"] and db.wisp.contacts["ana torres"].manual, "OK adds them as a contact")
+  scripts[add].OnClick(add)
+  ask.edit:SetText("Someone Else")
+  scripts[ask.cancel].OnClick(ask.cancel)
+  ok(not ask:IsShown() and not db.wisp.contacts["someone else"], "Cancel adds nobody")
+
+  ns.OpenSettings("Ledger")
+  local clear = buttonIn(pane, "Clear all-time totals")
+  ns.charDB.ledger.pick.picks = 9
+  scripts[clear].OnClick(clear)
+  ok(ask:IsShown() and not ask.edit:IsShown(), "clearing the totals asks first (yes or no, no box)")
+  scripts[ask.cancel].OnClick(ask.cancel)
+  ok(ns.charDB.ledger.pick.picks == 9, "No keeps them")
+  scripts[clear].OnClick(clear); scripts[ask.ok].OnClick(ask.ok)
+  ok(ns.charDB.ledger.pick.picks == 0, "Yes clears them")
+
+  ns.OpenSettings("Fader")
+  db.peekKey = "ALT"
+  local peek = buttonIn(pane, "Peek key: ALT")
+  ok(peek, "Fader: a button showing the peek key")
+  scripts[peek].OnClick(peek)
+  ok(db.peekKey == "CTRL" and buttonIn(pane, "Peek key: CTRL"), "clicking it moves on to the next key, and the button says so")
+  db.peekKey = "ALT"
+  local linger
+  for _, w in ipairs(pane.widgets) do if w.path == "linger" then linger = w end end
+  ok(linger and linger.slider and linger.value.text == "4 s", "a slider for how long the UI stays after combat: " .. tostring(linger and linger.value.text))
+
+  local mm = SCUI_ModulesWindow.minimapToggle
+  local was = db.mmHidden
+  ok(mm and mm.text and mm.text:find("minimap button"), "a button in the window shows or hides the minimap button")
+  scripts[mm].OnClick(mm)
+  ok(db.mmHidden == not was, "and it works")
+  scripts[mm].OnClick(mm)
+
+  ns.OpenSettings("StealthMusic")
+  ok(pane.scroll and pane.body.height and pane.body.height > 0, "the settings pane scrolls when a module has a lot in it")
+  scripts[pane.scroll].OnMouseWheel(pane.scroll, -1)
+  ok((pane.scroll.offset or 0) > 0 or pane.body.height <= (pane.scroll.viewHeight or 0), "the mouse wheel scrolls it")
+  SCUI_ModulesWindow:Hide()
+
+  -- the farming tracker: a goal and a turn-in without typing a command
+  ns.ToggleFarm(true)
+  ns.charDB.farm.targets = { { type = "item", id = 14047 } }
+  ns.RefreshFarm()
+  local line
+  for i = 1, 12 do local b = SCUI_Farm.lines[i]; if b and b.shown and b.line and b.line.itemID == 14047 and b.line.target then line = b end end
+  scripts[line].OnClick(line, "LeftButton")
+  ok(ask:IsShown() and ask.edit:IsShown(), "clicking a tracked item asks for a goal")
+  ask.edit:SetText("300"); scripts[ask.ok].OnClick(ask.ok)
+  ok(ns.charDB.farm.targets[1].goal == 300, "the goal is set")
+  ns.ToggleFarm(false)
+  ns.charDB.farm = { targets = {}, session = { banked = 0, items = {}, money = 0, xp = 0, rep = {} } }
+end
+-- every button in every module's pane runs without an error
+do
+  local saved = {}
+  for k, v in pairs(db) do saved[k] = v end
+  local clicked = 0
+  for _, m in ipairs(ns.MODULE_INFO) do
+    ns.OpenSettings(m.key)
+    local pane = SCUI_ModulesWindow.pane
+    for _, w in ipairs(pane.widgets) do
+      if w.kind == "Button" and scripts[w] and scripts[w].OnClick then
+        scripts[w].OnClick(w); clicked = clicked + 1
+        if SCUI_Ask and SCUI_Ask:IsShown() then scripts[SCUI_Ask.cancel].OnClick(SCUI_Ask.cancel) end
+      end
+    end
+  end
+  runTimers()
+  if ns.AFKScreenShown and ns.AFKScreenShown() then SlashCmdList.STEALTHUI("afk test") end
+  SCUI_ModulesWindow:Hide()
+  ok(clicked > 60 and #errors == 0, ("every button clicked (%d) without errors %s"):format(clicked, table.concat(errors, " | ")))
+end
 ok(#errors == 0, "no errors anywhere " .. table.concat(errors, " | "))
 return table.concat(results, "\n") .. "\n\nLEDGER WINDOW:\n" .. ledgerText
