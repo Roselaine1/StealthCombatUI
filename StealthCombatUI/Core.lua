@@ -295,6 +295,27 @@ function ns.Print(msg)
     print("|cff66ccffStealthCombatUI:|r " .. msg)
 end
 
+-- The item buttons a bag or bank window shows. The bags list them as (index, button); the bank
+-- window lists them from a pool, as (button, true): take whichever is the button.
+function ns.ItemButtons(frame)
+    local list = {}
+    if not (type(frame) == "table" and frame.EnumerateValidItems and frame.IsShown and frame:IsShown()) then return list end
+    local iter, state, start = frame:EnumerateValidItems()
+    if type(iter) ~= "function" then return list end
+    for k, v in iter, state, start do
+        local b = type(v) == "table" and v or type(k) == "table" and k or nil
+        if b then list[#list + 1] = b end
+    end
+    return list
+end
+
+-- An item button's bag and slot. Bank buttons name their tab and slot their own way.
+function ns.ButtonSlot(b)
+    local bag = (b.GetBankTabID and b:GetBankTabID()) or (b.GetBagID and b:GetBagID())
+    local slot = (b.GetContainerSlotID and b:GetContainerSlotID()) or (b.GetID and b:GetID())
+    return bag, slot
+end
+
 -- A line of typed-command help: only when the command was typed, not run by a settings button.
 function ns.Help(text) if not ns.fromButton then print(text) end end
 

@@ -1119,12 +1119,7 @@ end
 local function BagButtons()
     local list = {}
     local function add(frame)
-        if frame and frame:IsShown() and frame.EnumerateValidItems then
-            local iter, state, start = frame:EnumerateValidItems()
-            if type(iter) == "function" then
-                for _, b in iter, state, start do table.insert(list, b) end
-            end
-        end
+        for _, b in ipairs(ns.ItemButtons(frame)) do table.insert(list, b) end
     end
     add(ContainerFrameCombinedBags)
     -- the bank's own window too, so locked gear shows its lock in the bank
@@ -1148,8 +1143,7 @@ local function UpdateCovers()
     local marked = {}
     if showAlways or merchantOpen then
         for _, b in ipairs(BagButtons()) do
-            local bag = b.GetBagID and b:GetBagID()
-            local slot = b.GetID and b:GetID()
+            local bag, slot = ns.ButtonSlot(b)
             local link = bag and slot and C_Container.GetContainerItemLink(bag, slot)
             if link and ns.IsProtectedItem(link, bag, slot) then
                 local c = Cover(b)

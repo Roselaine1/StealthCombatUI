@@ -1242,6 +1242,38 @@ do
   local seq = table.concat(order, " ")
   ok(seq:match("^100 200 300 300 %- %- %- %- %- %- %- %- %- %- %- 500$"), "bank: sorted like your bags when you open it: " .. seq)
   ok(not ns.IsSortingBank(), "bank: and the sort's done")
+  -- the modern bank window lists its buttons from a pool: (button, true) pairs, and its buttons
+  -- name their tab and slot (GetBankTabID, GetContainerSlotID)
+  do
+    local pool = {}
+    for _, b in ipairs({ -1, 6 }) do
+      for sl = 1, 8 do
+        local btn = Frame("ItemButton")
+        btn.GetBankTabID = function() return b end
+        btn.GetContainerSlotID = function() return sl end
+        btn.GetID = function() return 0 end
+        btn.GetTop = function() return 500 - (b == -1 and 0 or 100) - math.floor((sl - 1) / 4) * 40 end
+        btn.GetLeft = function() return ((sl - 1) % 4) * 40 end
+        pool[btn] = true
+      end
+    end
+    BankPanel = Frame(); BankPanel:Show()
+    BankPanel.EnumerateValidItems = function() return pairs(pool) end
+    local before = #errors
+    ns.SortBank(true)
+    for _ = 1, 60 do tick(0.11) end
+    runTimers()
+    ok(#errors == before, "bank: the modern bank window's (button, true) list doesn't break the sort " .. table.concat(errors, " | ", before + 1))
+    local seq2 = {}
+    for _, b in ipairs({ -1, 6 }) do for sl = 1, 8 do local it = model[b][sl]; seq2[#seq2 + 1] = it and it.id or "-" end end
+    ok(table.concat(seq2, " "):match("^100 200 300 300 %- %- %- %- %- %- %- %- %- %- %- 500$"), "bank: still sorted: " .. table.concat(seq2, " "))
+    local wasGrey = db.wardrobe.greyOut
+    db.wardrobe.greyOut = true
+    fire("BAG_UPDATE_DELAYED"); runTimers()
+    db.wardrobe.greyOut = wasGrey
+    ok(#errors == before, "wardrobe: locked-gear marks read the modern bank window too " .. table.concat(errors, " | ", before + 1))
+    BankPanel:Hide(); BankPanel = nil
+  end
   -- the bank's own buttons
   local sortBtn, depositBtn = _G.SCUI_BankSort, _G.SCUI_BankDeposit
   ok(sortBtn and depositBtn and sortBtn:IsShown() and depositBtn:IsShown(), "bank: Sort and Bank locked gear buttons on the bank")

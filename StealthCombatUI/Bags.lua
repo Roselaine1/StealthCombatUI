@@ -78,10 +78,7 @@ end
 local function CombinedButtons()
     local f = ContainerFrameCombinedBags
     if not (f and f:IsShown() and f.EnumerateValidItems) then return nil end
-    local list = {}
-    local iter, state, start = f:EnumerateValidItems()
-    if type(iter) ~= "function" then return nil end
-    for _, b in iter, state, start do list[#list + 1] = b end
+    local list = ns.ItemButtons(f)
     return #list > 0 and list or nil
 end
 
@@ -128,14 +125,10 @@ local function BankSlotsInOrder()
     local isBank = {}
     for _, bag in ipairs(ns.BankBags and ns.BankBags() or {}) do isBank[bag] = true end
     for _, name in ipairs({ "BankPanel", "BankFrame" }) do
-        local f = _G[name]
-        local iter, state, start
-        if #slots == 0 and type(f) == "table" and f.EnumerateValidItems and f.IsShown and f:IsShown() then
-            iter, state, start = f:EnumerateValidItems()
-        end
-        if type(iter) == "function" then
-            for _, b in iter, state, start do
-                local bag, slot = b.GetBagID and b:GetBagID(), b.GetID and b:GetID()
+        local buttons = #slots == 0 and ns.ItemButtons(_G[name]) or {}
+        if #buttons > 0 then
+            for _, b in ipairs(buttons) do
+                local bag, slot = ns.ButtonSlot(b)
                 local top, left = b:GetTop(), b:GetLeft()
                 if bag and slot and top and left and isBank[bag] and IsNormalBag(bag) then
                     slots[#slots + 1] = { bag = bag, slot = slot, top = math.floor(top + 0.5), left = left }
