@@ -56,6 +56,14 @@ local function AL()
 end
 ns.ArtisanLedger = AL
 
+-- With Artisan Ledger doing the scanning, our own prices are never read or updated: drop the
+-- copy left from before (a week of daily prices for every item: most of this addon's saved file).
+ns.On("PLAYER_LOGIN", function()
+    if AL() and ns.db and ns.db.auction and next(ns.db.auction.prices or {}) then
+        ns.db.auction.prices = {}
+    end
+end)
+
 -- Auction value of one item, plus how many days old the newest price is.
 function ns.AuctionPrice(itemID)
     if not itemID then return nil end

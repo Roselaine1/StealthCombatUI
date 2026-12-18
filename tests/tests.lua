@@ -1522,6 +1522,11 @@ do
     KnowsSpots = function(id) return id == 14047 end, StartFarm = function(id) farmStarted = id end,
     OnPricesChanged = function() end,
   }
+  do -- prices kept from before Artisan Ledger did the scanning: a duplicate, dropped at login
+    db.auction.prices = { ["-Alliance"] = { [14047] = { m = 1, d = 1, h = { { 1, 1 } } } } }
+    fire("PLAYER_LOGIN")
+    ok(next(db.auction.prices) == nil, "with Artisan Ledger, our own old price copy is dropped")
+  end
   local price, age = ns.AuctionPrice(14047)
   ok(price == 1200 and age == 1, "auction prices come from Artisan Ledger")
   local v, way = ns.ItemValue(14047)
