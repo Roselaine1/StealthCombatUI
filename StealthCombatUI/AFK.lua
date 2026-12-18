@@ -160,6 +160,8 @@ local function Gradient(t, orientation, a1, a2, col)
     end
 end
 
+local LeavePreview -- set once Leave is defined (further down)
+
 local function Build()
     local cc, acc = ClassColor(), Accent()
     screen = CreateFrame("Frame", "SCUI_AFKScreen", WorldFrame)
@@ -272,8 +274,8 @@ local function Build()
     end
 
     screen:SetScript("OnMouseDown", function()
-        -- clicking ends AFK the same way typing /afk again does
-        if UnitIsAFK("player") then SendChatMessage("", "AFK") end
+        -- clicking ends AFK the same way typing /afk again does; clicking a preview closes it
+        if UnitIsAFK("player") then SendChatMessage("", "AFK") elseif LeavePreview then LeavePreview() end
     end)
 
     -- one driver while it's showing: the timer, the quotes, the effect (30 updates a second). A
@@ -672,6 +674,7 @@ local function Check()
     if UnitIsAFK("player") and not fighting then Enter() else Leave(fighting) end
 end
 local function LeaveNow() Leave(true) end
+LeavePreview = function() Leave() end
 
 ns.On("PLAYER_FLAGS_CHANGED", function(_, unit) if unit == "player" then Check() end end)
 ns.On("PLAYER_REGEN_DISABLED", LeaveNow)
@@ -694,7 +697,7 @@ ns.Command("afk", function(rest)
         if ns.AFKScreenShown() then Leave() else
             if scene == "office" or scene == "street" then forcedScene = scene end
             local was = db.enabled; db.enabled = true; Enter(); db.enabled = was
-            ns.Print("AFK screen preview. /stealthui afk test again to close it.")
+            ns.Print("AFK screen preview. Click it to close it.")
         end
     elseif arg == "spin" then db.spin = not db.spin; ns.Print("Camera circles while AFK: " .. ns.OnOff(db.spin) .. ".")
     elseif arg == "painted" then
@@ -702,7 +705,7 @@ ns.Command("afk", function(rest)
         ns.Print("Noir scenes with you painted in (this character): " .. ns.OnOff(ns.charDB.noirPainted) .. ".")
     elseif arg == "chat" then
         if #chatLog == 0 then
-            ns.Print("No typing seen during the last AFK screen. Go AFK (or /stealthui afk test), press Enter,"
+            ns.Print("No typing seen during the last AFK screen. Go AFK (or use See it now in its settings), press Enter,"
                 .. " type a little, come back and run this again.")
         else
             ns.Print("What the typing boxes did during the last AFK screen:")
@@ -724,15 +727,15 @@ ns.Command("afk", function(rest)
             .. (ns.charDB.noirMotion and "." or ". The painted stills show instead."))
     else
         ns.Print(("AFK screen: %s, camera spin %s."):format(ns.OnOff(db.enabled), ns.OnOff(db.spin)))
-        print("  |cffffd100/stealthui afk test|r — see it now (again to close)")
+        ns.Help("  |cffffd100/stealthui afk test|r — see it now (again to close)")
         if ns.CLASS == "ROGUE" then
-            print("  |cffffd100/stealthui afk test office|r or |cffffd100street|r — a noir scene, wherever you are")
-            print("  |cffffd100/stealthui afk painted|r — you painted into the scenes, or your 3D self (this character)")
-            print("  |cffffd100/stealthui afk motion|r — the painted scenes as your videos, or as stills (this character)")
-            print("  |cffffd100/stealthui afk rain|r — the rain's patter in the noir scenes on or off")
+            ns.Help("  |cffffd100/stealthui afk test office|r or |cffffd100street|r — a noir scene, wherever you are")
+            ns.Help("  |cffffd100/stealthui afk painted|r — you painted into the scenes, or your 3D self (this character)")
+            ns.Help("  |cffffd100/stealthui afk motion|r — the painted scenes as your videos, or as stills (this character)")
+            ns.Help("  |cffffd100/stealthui afk rain|r — the rain's patter in the noir scenes on or off")
         end
-        print("  |cffffd100/stealthui afk spin|r — the camera circling on or off")
-        print("  |cffffd100/stealthui afk chat|r — what chat's typing box did during the last AFK screen")
+        ns.Help("  |cffffd100/stealthui afk spin|r — the camera circling on or off")
+        ns.Help("  |cffffd100/stealthui afk chat|r — what chat's typing box did during the last AFK screen")
     end
 end, "a screen in your class's style while you're AFK", 6)
 

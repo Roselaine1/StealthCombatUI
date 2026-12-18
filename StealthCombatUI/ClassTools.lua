@@ -121,7 +121,7 @@ local function Conjure(spells, items, target, what)
     local name = Kit.SpellName(spells[i]) or ("Conjure " .. what)
     return { icon = Kit.ItemIcon(items[i]) or Kit.SpellIcon(spells[i]), macro = "/cast " .. name, badge = have,
         tip = { ("You have %d %s; keeps conjuring up to %d."):format(have, what, target),
-                "Change it: /stealthui kit " .. (what == "water" and "water" or "food") .. " <number>" } }
+                "Change it in the Class tools bar settings (right-click the minimap button)." } }
 end
 
 Register({ key = "armor", name = "Mage armor", classes = Classes("MAGE"), order = 20,

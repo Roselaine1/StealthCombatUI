@@ -171,8 +171,8 @@ ns.Command("sparkle", function(rest)
         ns.Print("Glints over friendly NPCs: " .. ns.OnOff(s.npcs) .. ".")
     else
         ns.Print("Sparkle commands:")
-        print("  |cffffd100/stealthui sparkle hover|r — sparkles over chests, quest objects, herbs, ore...: " .. ns.OnOff(s.hover))
-        print("  |cffffd100/stealthui sparkle npcs|r — glints over friendly NPCs (hides their nameplate bars): " .. ns.OnOff(s.npcs))
+        ns.Help("  |cffffd100/stealthui sparkle hover|r — sparkles over chests, quest objects, herbs, ore...: " .. ns.OnOff(s.hover))
+        ns.Help("  |cffffd100/stealthui sparkle npcs|r — glints over friendly NPCs (hides their nameplate bars): " .. ns.OnOff(s.npcs))
     end
 end, "hover||npcs — sparkles on objects on the ground", 21)
 end)

@@ -832,10 +832,10 @@ ns.Command("codec", function(rest)
     else
         ns.Print(("Codec calls for whispers: %s. Sounds: %s. Answer by themselves: %s."):format(
             ns.OnOff(db.enabled), ns.OnOff(db.sound), ns.OnOff(db.autoAnswer)))
-        print("  |cffffd100/stealthui codec test|r — a test call (from your target if it's a player)")
-        print("  |cffffd100/stealthui codec sound|r — sounds on or off (your own: Sounds\\my_codec, my_codec_open, my_codec_close)")
-        print("  |cffffd100/stealthui codec answer|r — calls answer by themselves, or wait for your click")
-        print("  |cffffd100/stealthui codec reset|r — put the window back in its place")
+        ns.Help("  |cffffd100/stealthui codec test|r — a test call (from your target if it's a player)")
+        ns.Help("  |cffffd100/stealthui codec sound|r — sounds on or off (your own: Sounds\\my_codec, my_codec_open, my_codec_close)")
+        ns.Help("  |cffffd100/stealthui codec answer|r — calls answer by themselves, or wait for your click")
+        ns.Help("  |cffffd100/stealthui codec reset|r — put the window back in its place")
     end
 end, "whispers arrive as a codec call", 6)
 

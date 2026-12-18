@@ -178,7 +178,7 @@ ns.Command("buffs", function(rest)
         if not list then ns.Print("Your class has no buffs for other people.") return end
         ns.Print("Buff helper: " .. ns.OnOff(db.enabled) .. ". Your buffs:")
         for _, b in ipairs(list) do print(("  %s %s"):format(ns.OnOff(not db.skip[b.name]), b.name)) end
-        print("  |cffffd100/stealthui buffs <name>|r turns one on or off · |cffffd100buffs strangers|r (now "
+        ns.Help("  |cffffd100/stealthui buffs <name>|r turns one on or off · |cffffd100buffs strangers|r (now "
             .. ns.OnOff(db.strangers) .. ") · |cffffd100buffs on||off|r")
     end
     Kit.Refresh()

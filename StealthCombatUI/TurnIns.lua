@@ -124,7 +124,7 @@ ns.Command("turnin", function(rest)
     cmd = cmd:lower()
     if cmd == "add" then
         local t = arg ~= "" and arg or OpenQuestTitle()
-        if not t then ns.Print("Open the quest at its quest giver first, or type /stealthui turnin add Quest Name.") return end
+        if not t then ns.Print("Open the quest at its quest giver first, or use Add a quest by name (Turn-ins settings).") return end
         db.extra[t] = true
         ns.Print(("%s will be turned in for you."):format(t))
     elseif cmd == "remove" then
@@ -138,8 +138,8 @@ ns.Command("turnin", function(rest)
         for t in pairs(db.extra) do table.insert(list, t) end
         table.sort(list)
         if #list > 0 then print("  Your own: " .. table.concat(list, ", ")) end
-        print("  |cffffd100/stealthui turnin add|r — with a quest open, turn it in for you from now on")
-        print("  |cffffd100/stealthui turnin remove|r — stop turning it in")
+        ns.Help("  |cffffd100/stealthui turnin add|r — with a quest open, turn it in for you from now on")
+        ns.Help("  |cffffd100/stealthui turnin remove|r — stop turning it in")
         print("  Hold Shift while talking to an NPC to do it by hand.")
     end
 end, "reputation turn-ins (runecloth, motes, your own)", 3)

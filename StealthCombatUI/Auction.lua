@@ -144,7 +144,7 @@ worker:SetScript("OnUpdate", function(_, elapsed)
             -- our own lock: you can try again whenever you like.
             ns.db.auction.lastScan = scan.previousRequest or 0
             Stop("The auction house didn't answer the scan request (another auction addon may have used the "
-                .. "15-minute full-scan allowance). No prices saved; /stealthui ah scan to try again later.")
+                .. "15-minute full-scan allowance). No prices saved; try Scan the auction house now (Auction prices settings) later.")
         end
         return
     end
@@ -345,9 +345,9 @@ ns.Command("ah", function(rest)
         else
             print("  A full scan is available now.")
         end
-        print("  |cffffd100/stealthui ah scan|r — scan now (at the auction house)")
-        print("  |cffffd100/stealthui ah auto|r — scan when the auction house opens: " .. ns.OnOff(a.autoScan))
-        print("  |cffffd100/stealthui ah tooltip|r — prices in item tooltips: " .. ns.OnOff(a.tooltip))
+        ns.Help("  |cffffd100/stealthui ah scan|r — scan now (at the auction house)")
+        ns.Help("  |cffffd100/stealthui ah auto|r — scan when the auction house opens: " .. ns.OnOff(a.autoScan))
+        ns.Help("  |cffffd100/stealthui ah tooltip|r — prices in item tooltips: " .. ns.OnOff(a.tooltip))
     end
 end, "Auction house prices (scan, auto, tooltip)", 60)
 end)

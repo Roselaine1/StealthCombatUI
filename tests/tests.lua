@@ -2114,8 +2114,11 @@ do
   ok(not s:IsShown(), "switched off: nothing")
   SlashCmdList.STEALTHUI("afk test")
   ok(s:IsShown(), "/stealthui afk test previews it even when off")
-  SlashCmdList.STEALTHUI("afk test"); fadeOut()
-  ok(not s:IsShown() and UIParent:GetAlpha() == uiBefore, "and closes")
+  chatSent = {}
+  afkFlag = false
+  scripts[s].OnMouseDown(s); fadeOut()
+  ok(not s:IsShown() and chatSent[1] == nil and UIParent:GetAlpha() == uiBefore,
+    "clicking the preview closes it (the settings window's button is hidden behind it)")
   afkFlag = false; db.afkScreen.enabled = true
   -- music: your class's track while AFK, the zone music back after
   local oldPSF = PlaySoundFile

@@ -88,9 +88,9 @@ ns.Command("scale", function(rest)
         else
             ns.Print(("UI scale: %s, %d%%. Pixel perfect for your screen: %d%%."):format(
                 ns.OnOff(s.enabled), math.floor((s.value or 0.5) * 100 + 0.5), math.floor(ns.PixelPerfectScale() * 100 + 0.5)))
-            print("  |cffffd100/stealthui scale 45|r — set 45% (30–100)")
-            print("  |cffffd100/stealthui scale pixel|r — sharpest size for your screen")
-            print("  |cffffd100/stealthui scale off|r — back to the game's own scale")
+            ns.Help("  |cffffd100/stealthui scale 45|r — set 45% (30–100)")
+            ns.Help("  |cffffd100/stealthui scale pixel|r — sharpest size for your screen")
+            ns.Help("  |cffffd100/stealthui scale off|r — back to the game's own scale")
         end
     end
 end, "<30-100>||pixel||off — UI scale below the game's 64% limit", 5)
@@ -111,6 +111,6 @@ ns.Command("size", function(rest)
             print(("  |cffffd100%s|r %s — %d%%"):format(k, ns.SEGMENT_LABELS[k], math.floor(ns.SegmentScale(k) * 100 + 0.5)))
         end
     end
-    print("  |cffffd100/stealthui size kit 130|r — set one (50–200)")
+    ns.Help("  |cffffd100/stealthui size kit 130|r — set one (50–200)")
 end, "<window> <50-200> — resize one of the addon's windows", 5)
 end)

@@ -1477,7 +1477,7 @@ ns.Command("brd", function(rest)
         R.Restart()
         ns.Print("BRD route: from the start.")
     else
-        ns.Print("BRD route: opens by itself in Blackrock Depths. /stealthui brd restart starts the run over; /stealthui brd reset puts the window back.")
+        ns.Print("BRD route: opens by itself in Blackrock Depths. Its settings have Start the run over and Put the window back.")
     end
 end, "BRD pickpocket route: restart the run, or reset the window's place", 59)
 

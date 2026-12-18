@@ -142,7 +142,7 @@ local function SoundProblem()
     if not GetCVar then return nil end
     if GetCVar("Sound_EnableAllSound") == "0" then return "all sound is off in the game's Sound settings" end
     if GetCVar("Sound_EnableMusic") == "0" then return "Music is off in the game's Sound settings" end
-    if tonumber(DB().volume) == 0 then return "the volume slider for these sounds is at 0 (/stealthui options)" end
+    if tonumber(DB().volume) == 0 then return "the volume slider for these sounds is at 0 (Stealth soundtrack settings)" end
     if not tonumber(DB().volume) and tonumber(GetCVar("Sound_MusicVolume") or "1") == 0 then return "the Music volume is at 0 in the game's Sound settings" end
     return nil
 end
@@ -156,7 +156,7 @@ local function Start()
         local fallback = file ~= "stealth.ogg" and FileThere("stealth.ogg") and "stealth.ogg" or nil
         if not checked[file] then
             checked[file] = true
-            ns.Print(("Stealth music: can't find Sounds\\%s%s. Check the file's name, and fully restart the game after adding files (/stealthui stealthmusic check)."):format(
+            ns.Print(("Stealth music: can't find Sounds\\%s%s. Check the file's name, and fully restart the game after adding files (Why don't I hear it?, in its settings, checks)."):format(
                 file, fallback and ", so the included track plays instead" or ""))
         end
         if not fallback then return end
@@ -565,7 +565,7 @@ ns.Command("stealthmusic", function(rest)
         elseif a == "fight" then db.evasionUntil, db.evasionUntilChosen = "fight", true; ns.Print("Evasion theme: from Evasion until the fight ends.")
         else db.evasionFile = arg; db.evasion = true; ns.Print(("Evasion theme: Sounds\\%s."):format(arg)) end
     elseif cmd == "testevasion" then
-        if evading then StopEvasion(); ns.Print("Stopped.") else StartEvasion(5277); ns.Print("Playing your Evasion theme (15 seconds, or /stealthui stealthmusic testevasion again to stop).") end
+        if evading then StopEvasion(); ns.Print("Stopped.") else StartEvasion(5277); ns.Print("Playing your Evasion theme (15 seconds, or click Hear the Evasion theme again to stop).") end
     elseif cmd == "check" then
         FindYourFiles()
         local file = db.file or "stealth.ogg"
@@ -573,7 +573,7 @@ ns.Command("stealthmusic", function(rest)
         local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("StealthCombatUI", "Version")
             or (GetAddOnMetadata and GetAddOnMetadata("StealthCombatUI", "Version"))
         ns.Print(("Stealth music check (Version %s):"):format(version or "?"))
-        print(("  Module: %s"):format(db.enabled and (yes .. "on|r") or (no .. "off|r (turn it on in /stealthui options)")))
+        print(("  Module: %s"):format(db.enabled and (yes .. "on|r") or (no .. "off|r (turn it on in the settings window)")))
         print(("  Music file: Sounds\\%s — %s"):format(file, FileThere(file) and (yes .. "found|r")
             or (no .. "not found|r: check the name; new files need a full game restart")))
         local problem = SoundProblem()
@@ -598,16 +598,16 @@ ns.Command("stealthmusic", function(rest)
         Spotted()
         Alert()
     elseif cmd == "test" then
-        if playing then Stop(); ns.Print("Stopped.") else Start(); ns.Print("Playing the stealth music. /stealthui stealthmusic test again to stop.") end
+        if playing then Stop(); ns.Print("Stopped.") else Start(); ns.Print("Playing the stealth music. Click Play or stop the music again to stop.") end
     else
         ns.Print(("Stealth soundtrack: %s. Music: Sounds\\%s."):format(ns.OnOff(db.enabled), db.file or "stealth.ogg"))
-        print("  |cffffd100/stealthui stealthmusic check|r — find out why you don't hear it")
-        print("  |cffffd100/stealthui stealthmusic why|r — what happened the last time you left stealth")
-        print("  |cffffd100/stealthui stealthmusic test|r — hear it now (again to stop)")
-        print("  |cffffd100/stealthui stealthmusic file <name>|r — your own music from the Sounds folder (name it my_...)")
+        ns.Help("  |cffffd100/stealthui stealthmusic check|r — find out why you don't hear it")
+        ns.Help("  |cffffd100/stealthui stealthmusic why|r — what happened the last time you left stealth")
+        ns.Help("  |cffffd100/stealthui stealthmusic test|r — hear it now (again to stop)")
+        ns.Help("  |cffffd100/stealthui stealthmusic file <name>|r — your own music from the Sounds folder (name it my_...)")
         print(("  Alert: %s, sound Sounds\\%s, then Sounds\\%s until the fight ends."):format(ns.OnOff(db.alert), db.alertFile or "?",
             db.alertMusicFile or "?"))
-        print("  |cffffd100/stealthui stealthmusic alert <name>||on||off|r, |cffffd100alertmusic <name>||<seconds>||on||off|r, |cffffd100testalert|r")
+        ns.Help("  |cffffd100/stealthui stealthmusic alert <name>||on||off|r, |cffffd100alertmusic <name>||<seconds>||on||off|r, |cffffd100testalert|r")
         print(("  Evasion theme: %s, Sounds\\%s, %s. |cffffd100evasion <name>||on||off||fight||buff|r, |cffffd100testevasion|r"):format(
             ns.OnOff(db.evasion), db.evasionFile or "?", db.evasionUntil == "buff" and "while Evasion lasts" or "until the fight ends"))
     end

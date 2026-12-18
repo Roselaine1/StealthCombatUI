@@ -380,7 +380,7 @@ ns.Command("wisp", function(rest)
         if not key then Print("Usage: /stealthui wisp remove <name>") return end
         w.contacts[key] = nil
         w.blocked[key] = true
-        Print("Your wisp will ignore |cff66ccff" .. arg .. "|r. (/stealthui wisp add " .. arg .. " to undo)")
+        Print("Your wisp will ignore |cff66ccff" .. arg .. "|r. (Add someone by name, in Wisps settings, undoes it.)")
     elseif sub == "list" then
         local names = {}
         for key, c in pairs(w.contacts) do
@@ -427,15 +427,15 @@ ns.Command("wisp", function(rest)
         Print("Wisp orbs: " .. ns.OnOff(w.enabled))
     else
         Print("Wisp commands:")
-        print("  |cffffd100/stealthui wisp target|r — follow the player you're targeting")
-        print("  |cffffd100/stealthui wisp add <name>|r / |cffffd100remove <name>|r / |cffffd100list|r")
-        print("  |cffffd100/stealthui wisp friends|r / |cffffd100guild|r — toggle whether they count")
-        print("  |cffffd100/stealthui wisp auto <n>|r — contact after n occasions (now " .. w.autoThreshold .. ")")
-        print("  |cffffd100/stealthui wisp quiet|r — toggle hiding other friendly nameplates")
-        print("  |cffffd100/stealthui wisp nameplates|r — turn on friendly nameplates (required)")
-        print("  |cffffd100/stealthui wisp model wisp||forest||ancient||summer||off|r — the wisp's look (now "
+        ns.Help("  |cffffd100/stealthui wisp target|r — follow the player you're targeting")
+        ns.Help("  |cffffd100/stealthui wisp add <name>|r / |cffffd100remove <name>|r / |cffffd100list|r")
+        ns.Help("  |cffffd100/stealthui wisp friends|r / |cffffd100guild|r — toggle whether they count")
+        ns.Help("  |cffffd100/stealthui wisp auto <n>|r — contact after n occasions (now " .. w.autoThreshold .. ")")
+        ns.Help("  |cffffd100/stealthui wisp quiet|r — toggle hiding other friendly nameplates")
+        ns.Help("  |cffffd100/stealthui wisp nameplates|r — turn on friendly nameplates (required)")
+        ns.Help("  |cffffd100/stealthui wisp model wisp||forest||ancient||summer||off|r — the wisp's look (now "
             .. (w.model > 0 and w.model or "2D orb") .. ")")
-        print("  |cffffd100/stealthui wisp on|r / |cffffd100off|r")
+        ns.Help("  |cffffd100/stealthui wisp on|r / |cffffd100off|r")
         return
     end
     RefreshAllPlates()

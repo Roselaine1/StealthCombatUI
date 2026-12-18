@@ -315,7 +315,7 @@ ns.Command("camp", function(rest)
     local state = here.full and "the game said it's full" or here.placed and "you put one down"
         or here.dismissed and "you closed it (right-click)" or nil
     if state then print("  This fire: " .. state .. ". The button comes back at the next fire.") end
-    print("  |cffffd100/stealthui camp reset|r — put the button back in its place")
+    ns.Help("  |cffffd100/stealthui camp reset|r — put the button back in its place")
 end, "the camp button at campfires", 6)
 
 end)

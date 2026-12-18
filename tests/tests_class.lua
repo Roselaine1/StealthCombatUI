@@ -228,5 +228,27 @@ elseif MOCK_CLASS == "DRUID" then
   ok(b and b.macro == "/cast [@player] Mark of the Wild(Rank 7)", "mark of the wild on yourself")
 end
 
+-- every settings button for this class runs without an error (buffs, tools, conjure amounts)
+do
+  local clicked, buffButtons = 0, 0
+  for _, m in ipairs(ns.MODULE_INFO) do
+    ns.OpenSettings(m.key)
+    for _, w in ipairs(SCUI_ModulesWindow.pane.widgets) do
+      if w.kind == "Button" and scripts[w] and scripts[w].OnClick then
+        if m.key == "Buffs" and w.labelFn then buffButtons = buffButtons + 1 end
+        scripts[w].OnClick(w); clicked = clicked + 1
+        if SCUI_Ask and SCUI_Ask:IsShown() then scripts[SCUI_Ask.cancel].OnClick(SCUI_Ask.cancel) end
+      end
+    end
+  end
+  runTimers()
+  if ns.AFKScreenShown and ns.AFKScreenShown() then SlashCmdList.STEALTHUI("afk test") end
+  SCUI_ModulesWindow:Hide()
+  ok(clicked > 30, ("%d settings buttons clicked"):format(clicked))
+  if ns.CLASS == "MAGE" or ns.CLASS == "PRIEST" or ns.CLASS == "DRUID" or ns.CLASS == "PALADIN" then
+    ok(buffButtons > 0, ("an on/off button for each of your buffs (%d)"):format(buffButtons))
+  end
+end
+
 ok(#errors == 0, "no errors " .. table.concat(errors, " | "))
 return table.concat(results, "\n")

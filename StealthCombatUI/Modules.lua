@@ -266,7 +266,12 @@ end
 
 local function RunCommand(line)
     local cmd, rest = line:match("^(%S+)%s*(.-)$")
-    if ns.commands[cmd] then ns.commands[cmd].fn(rest) else ns.Print(Label(selected) .. " isn't running right now.") end
+    if ns.commands[cmd] then
+        ns.fromButton = true -- (no typed-command help after a button)
+        local ok, err = pcall(ns.commands[cmd].fn, rest)
+        ns.fromButton = nil
+        if not ok then geterrorhandler()(err) end
+    else ns.Print(Label(selected) .. " isn't running right now.") end
 end
 
 local RefreshLabels

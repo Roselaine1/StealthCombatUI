@@ -665,9 +665,9 @@ ns.Command("portraits", function(rest)
     else
         ns.Print("Portrait effects: class effects " .. ns.OnOff(db.effects) .. ", stealth " .. ns.OnOff(db.stealth)
             .. ", on the target " .. ns.OnOff(db.target) .. ", party " .. ns.OnOff(db.party) .. ".")
-        print("  |cffffd100/stealthui portraits effects||stealth||target||party|r — switch each on or off")
-        print("  |cffffd100/stealthui portraits strength 50-200|r — how strong the effects are")
-        print("  To turn them all off, use the modules window (/stealthui modules).")
+        ns.Help("  |cffffd100/stealthui portraits effects||stealth||target||party|r — switch each on or off")
+        ns.Help("  |cffffd100/stealthui portraits strength 50-200|r — how strong the effects are")
+        print("  To turn them all off, untick Portrait effects in the settings window (right-click the minimap button).")
     end
 end, "effects around Blizzard's portraits (effects, stealth, target, party, strength)", 6)
 

@@ -63,9 +63,9 @@ ns.Command("rare", function(rest)
     elseif arg == "reset" then wipe(seen); ns.Print("Rare alerts reset: every rare alerts again.")
     else
         ns.Print(("Rare alerts: %s, sound %s."):format(ns.OnOff(db.enabled), ns.OnOff(db.sound)))
-        print("  |cffffd100/stealthui rare test|r — see and hear one now")
-        print("  |cffffd100/stealthui rare sound|r — sound on or off")
-        print("  |cffffd100/stealthui rare reset|r — forget which rares you've seen")
+        ns.Help("  |cffffd100/stealthui rare test|r — see and hear one now")
+        ns.Help("  |cffffd100/stealthui rare sound|r — sound on or off")
+        ns.Help("  |cffffd100/stealthui rare reset|r — forget which rares you've seen")
         print("  Turn on enemy nameplates (V) so rares are seen as soon as they're on screen.")
     end
 end, "an alert when a rare or rare elite shows up", 6)

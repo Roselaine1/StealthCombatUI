@@ -25,7 +25,7 @@ local OPTIONS = {
     { "Screen" },
     { "uiScale.enabled", "Custom UI scale", "Use the size below instead of the game's own UI scale. It can go smaller than the game's 64% limit, and it stays put after relogs.",
         function(value) if ns.SetUIScale then ns.SetUIScale(nil, value) end end },
-    { "uiScale.value", "UI size", "How big the whole interface is. Type /stealthui scale pixel for the sharpest size for your screen.",
+    { "uiScale.value", "UI size", "How big the whole interface is. Sharpest size for my screen (below) picks it for you.",
         function(value) if ns.SetUIScale then ns.SetUIScale(value) end end, { 0.30, 1.00, 0.01 } },
 
     { "Portraits" },
@@ -44,7 +44,7 @@ local OPTIONS = {
         function() if ns.UpdateCooldownStrip then ns.UpdateCooldownStrip() end end },
     { "hud.timers", "Poison timers", "Thin bars under the HUD for the poison (or imbue) on each weapon.", function() if ns.UpdateHUDTimers then ns.UpdateHUDTimers() end end, nil, classes = { ROGUE = true, SHAMAN = true } },
     { "hud.finisher", "Finishers glow at full combo points", "Eviscerate, Slice and Dice, Rupture and your other finishers glow gold on your bars at 5 combo points.", function() if ns.RebuildFinisherGlow then ns.RebuildFinisherGlow() end end, nil, classes = { ROGUE = true, DRUID = true } },
-    { "spellFX.enabled", "Glowing spell presses", "Pressing an action button lights it up in the spell's element: fire, frost, arcane, shadow, holy, nature, lightning, or sparks for physical attacks. Try /stealthui fx test." },
+    { "spellFX.enabled", "Glowing spell presses", "Pressing an action button lights it up in the spell's element: fire, frost, arcane, shadow, holy, nature, lightning, or sparks for physical attacks. Try Show every effect (below)." },
     { "spellFX.size", "Spell effect size", "How big and busy the spell effects are.", nil, { 0.50, 1.50, 0.05 } },
     { "kit.enabled", "Class tools bar", "One-click buttons for your class's chores that only appear when needed: conjuring, healthstones, poisons, pets, armor, resurrecting... Right-click one to hide it for 15 minutes. Turn single tools on or off with the buttons below.",
         function() if ns.KitRefresh then ns.KitRefresh() end end },
@@ -68,26 +68,26 @@ local OPTIONS = {
     { "wisp.guild", "Guildmates are contacts", "Everyone in your guild gets a wisp.", Refresh },
     { "wisp.quietPlates", "Hide other friendly nameplates", "Only your contacts keep anything over their heads.", Refresh },
 
-    { "afkScreen.enabled", "AFK screen", "A screen in your class's style while you're AFK. Move or click to return. Preview it with /stealthui afk test." },
+    { "afkScreen.enabled", "AFK screen", "A screen in your class's style while you're AFK. Move or click to return. Preview it with See it now (below)." },
     { "afkScreen.music", "AFK music", "Plays your class's track while the AFK screen is up. Included for every class but warlock; your own Sounds\\my_afk_<class>.ogg (or .mp3) takes its place. A class without one stays quiet." },
     { "afkScreen.spin", "Camera circles", "The camera slowly circles your character while you're AFK." },
-    { "afkScreen.noir", "Noir scenes", "A gray film-noir scene instead: in a rested area she sits smoking at a desk by the fire; anywhere else she leans on a lamppost in the rain. Preview with /stealthui afk test office (or street).", nil, nil, classes = { ROGUE = true } },
+    { "afkScreen.noir", "Noir scenes", "A gray film-noir scene instead: in a rested area she sits smoking at a desk by the fire; anywhere else she leans on a lamppost in the rain. Preview with See the office scene (or street) below.", nil, nil, classes = { ROGUE = true } },
     { "afkScreen.cheapWorld", "Draw the world cheaply behind the scene", "While a painted noir scene covers the screen, the game still draws the world behind it, and the scene waits on that every frame. With this on, the world is drawn at the lowest render scale while you're away (the scene stays sharp), so the scene plays smoothly; your render scale comes back when you return. Off by default: changing render scale makes the screen flash (a quick minimize and maximize) as you come back.", nil, nil, classes = { ROGUE = true } },
     { "afkScreen.rainVolume", "Noir rain volume", "How loud the rain is in the noir scenes (the game's Ambience volume counts too).", nil, { 0, 1, 0.25 }, classes = { ROGUE = true } },
     { "afkScreen.noirRain", "Noir rain sound", "The rain's patter in the noir scenes (from the street video): muffled through the window in the office, all around you on the street. It plays on the game's Ambience channel, so the Ambience volume sets how loud.", nil, nil, classes = { ROGUE = true } },
     { "afkScreen.noirOutfit", "Noir outfit", "In the noir scenes she wears a tuxedo (jacket, shirt, pants and dress shoes) instead of her gear. Off: her own gear, weapons still out of sight.", nil, nil, classes = { ROGUE = true } },
-    { "stealthMusic.enabled", "Stealth soundtrack", "Music while you're stealthed (Sounds\\stealth.ogg, or your own: /stealthui stealthmusic). Music must be on in the game's Sound settings; set how loud below." },
+    { "stealthMusic.enabled", "Stealth soundtrack", "Music while you're stealthed (Sounds\\stealth.ogg, or your own: Music file... below). Music must be on in the game's Sound settings; set how loud below." },
     { "stealthMusic.alert", "Alert when knocked out of stealth", "Your alert sound (Sounds\\my_alert.ogg) when something knocks you out of stealth into a fight. Opening on a mob yourself plays nothing. Without the file, nothing plays." },
     { "stealthMusic.alertMusic", "Alert music", "Then your alert music (Sounds\\my_alertphase.ogg) until you drop combat, then the zone music." },
-    { "stealthMusic.exclaim", "Red \"!\" when you're spotted", "Knocked out of stealth into a fight: a red ! pops over each mob that has you targeted (needs enemy nameplates: V), or over you if there are none. /stealthui stealthmusic testalert shows it." },
-    { "stealthMusic.evasion", "Evasion theme", "Use Evasion and your theme (Sounds\\my_evasion.ogg) plays, looping, until Evasion wears off; it takes over from the alert music. Until the fight ends instead: /stealthui stealthmusic evasion fight. Hear it: /stealthui stealthmusic testevasion" },
-    { "stealthMusic.volume", "Volume of these sounds", "The stealth music, the alert and the AFK music. While one plays, the game's Music volume is set to this, and put back when it stops. Hear it with /stealthui stealthmusic test.",
+    { "stealthMusic.exclaim", "Red \"!\" when you're spotted", "Knocked out of stealth into a fight: a red ! pops over each mob that has you targeted (needs enemy nameplates: V), or over you if there are none. Hear the alert (below) shows it." },
+    { "stealthMusic.evasion", "Evasion theme", "Use Evasion and your theme (Sounds\\my_evasion.ogg) plays, looping, until Evasion wears off; it takes over from the alert music. Until the fight ends instead: the button below. Hear it: Hear the Evasion theme (below)." },
+    { "stealthMusic.volume", "Volume of these sounds", "The stealth music, the alert and the AFK music. While one plays, the game's Music volume is set to this, and put back when it stops. Hear it with Play or stop the music (below).",
         function() if ns.ApplyOurVolume then ns.ApplyOurVolume() end end, { 0.00, 1.00, 0.05 } },
     { "intel.enabled", "Intel call on your target", "A briefing on the enemy you target: Sap and Pick Pocket, caster, level range, where it lives, the quests it's part of and your progress. Right-click to close; Shift-drag to move." },
     { "intel.stealthOnly", "Only while stealthed", "Off: the briefing also appears when you target an enemy out of stealth (never in a fight)." },
     { "intel.sound", "Intel sounds", "The codec opening sound when the briefing appears and the hang-up sound when it goes away (your my_codec_open and my_codec_close files in Sounds; a soft click without them). Never the ring, and no hang-up when a fight starts." },
     { "intel.foreverDB", "Use ForeverDB if installed", "ForeverDB is a free data addon for WoW: Forever (CurseForge, or github.com/foreverfraddons/forever-db). With it, the briefing shows Forever's own coin per kill, drop and skinning chances counted on Forever, respawn times and tips. It's loaded the first time a briefing needs it, never in a fight." },
-    { "codec.enabled", "Codec calls for whispers", "Whispers arrive as a codec call: left-click to reply, right-click to hang up, Shift-drag to move. Try it: /stealthui codec test" },
+    { "codec.enabled", "Codec calls for whispers", "Whispers arrive as a codec call: left-click to reply, right-click to hang up, Shift-drag to move. Try it: Make a test call (below)." },
     { "codec.sound", "Codec sounds", "The ring when a call comes in (Sounds\\codec.ogg, or your own my_codec.ogg), and your own my_codec_open.ogg when it opens and my_codec_close.ogg when you hang up." },
     { "codec.silhouette", "Silhouettes for faraway callers", "Someone nearby or in your group shows their real face. Anyone else shows their race and sex as a black silhouette that talks; turn this off to see their race in full colour." },
     { "codec.autoAnswer", "Answer calls by themselves", "On: the CALL sign blinks, then the codec opens. Off: it waits for you to click the CALL sign (right-click declines)." },
@@ -98,7 +98,7 @@ local OPTIONS = {
     { "pvpSounds.duels", "Duel sounds", "Winning a duel plays the kill sound; losing plays the death sound." },
 
     { "wardrobe.greyOut", "Grey out protected items in bags", "Set pieces, and your gear while a set is on, look greyed out with a lock. They can't be sold." },
-    { "wardrobe.enabled", "Automatic gear swapping (Wardrobe)", "Travel, pickpocket and gathering sets swap on by themselves. Set them up with /stealthui wardrobe." },
+    { "wardrobe.enabled", "Automatic gear swapping (Wardrobe)", "Travel, pickpocket and gathering sets swap on by themselves. Set them up in the Wardrobe (Open the Wardrobe, below, or Shift-click the minimap button)." },
 
     { "Bags" },
     { "bags.autoSort", "Keep bags in order", "Consumables at the top, gear in the middle, quest items and sellable grays at the bottom. Sorts when you open your bags, and after the broom." },
@@ -108,21 +108,21 @@ local OPTIONS = {
     { "toasts.enabled", "Loot pop-ups", "Loot and coins appear briefly beside your character." },
     { "toasts.quietChat", "Keep loot out of chat", "Loot and coin lines are left out of the chat window." },
     { "lure.enabled", "One-click lure button", "While a fishing pole is equipped, one click puts your best lure on it, with a timer." },
-    { "narrator.enabled", "Narrator captions", "Now and then, a line in a noir detective's voice at the bottom of the screen after something worth one. /stealthui narrator for a line now." },
+    { "narrator.enabled", "Narrator captions", "Now and then, a line in a noir detective's voice at the bottom of the screen after something worth one. Play a caption now (below) for a line now." },
     { "narrator.clean", "Clean language", "The narrator's clean lines instead of the salty ones." },
-    { "tumblers.enabled", "Lockpicking tumblers", "While Pick Lock casts, a lock's pins click up one by one above the cast bar. /stealthui tumblers for a look.", nil, nil, classes = { ROGUE = true } },
+    { "tumblers.enabled", "Lockpicking tumblers", "While Pick Lock casts, a lock's pins click up one by one above the cast bar. Show the lock (below) for a look.", nil, nil, classes = { ROGUE = true } },
     { "tumblers.volume", "Tumbler volume", "How loud the pins' clicks, the plug turning and the pins dropping are. All the way down: silent.", nil, { 0, 1, 0.25 }, classes = { ROGUE = true } },
-    { "killcam.enabled", "Kill-cam", "When your Eviscerate is the killing blow, the target's last look plays in a small window: its face drained gray, a slash, CASE CLOSED. /stealthui killcam to see it and drag it where you want it.", nil, nil, classes = { ROGUE = true } },
+    { "killcam.enabled", "Kill-cam", "When your Eviscerate is the killing blow, the target's last look plays in a small window: its face drained gray, a slash, CASE CLOSED. Show it (below) to see it and drag it where you want it.", nil, nil, classes = { ROGUE = true } },
     { "killcam.volume", "Kill-cam volume", "How loud the kill-cam's slash and stamp sounds are. All the way down: silent. When the kill is a player's and your PvP kill sound is on, they stay quiet so your kill sound plays alone.", nil, { 0, 1, 0.25 }, classes = { ROGUE = true } },
     { "camp.enabled", "Camp button", "At a campfire with room, a button opens a ring of your camp items: click one to put it down. Right-click the button: not at this fire." },
     { "lockpick.enabled", "One-click lockpicking window", "When a lockbox is in your bags, one button picks it, then opens it.", only = "ROGUE" },
-    { "restock.enabled", "Restock at vendors", "Buys what's missing from your restock list when you open a vendor that sells it. Edit the list with /stealthui restock." },
+    { "restock.enabled", "Restock at vendors", "Buys what's missing from your restock list when you open a vendor that sells it. Edit the list with the button below, or the Restock button on your bags and vendor windows." },
     { "warnings.durability", "Warn when gear durability is low", "A pop-up once when your gear drops below 25% (and again below 10%)." },
     { "warnings.bags", "Warn when bags are nearly full", "A pop-up once at 2 free slots, and again when they're full." },
     { "rareAlert.enabled", "Rare alerts", "A pop-up, chat line and sound when a rare or rare elite shows up. Turn on enemy nameplates (V) so they're seen as soon as they're on screen." },
     { "rareAlert.sound", "Rare alert sound", "Play a warning sound with the alert." },
     { "rareAlert.flash", "Flash the taskbar", "Flash the game's taskbar icon when a rare shows up while you're tabbed out." },
-    { "questClean.enabled", "Quest items", "What each quest item is for, and clearing out finished ones (/stealthui questclean, /stealthui questitems). Never deletes on its own." },
+    { "questClean.enabled", "Quest items", "What each quest item is for, and clearing out finished ones (the buttons below). Never deletes on its own." },
     { "questClean.tooltips", "Quest item tooltips", "A quest item's tooltip says which quest it's for, who takes it and where (zone and coordinates), learned as you play." },
     { "questClean.notify", "Tell me about finished items", "After you turn in or abandon a quest, a line in chat says if quest items whose quests are finished are waiting." },
     { "turnIns.enabled", "Auto turn-ins", "Hands in reputation turn-ins at quest givers. Hold Shift while talking to do it by hand." },
@@ -224,7 +224,7 @@ local function BuildBlizzardPage()
     text:SetWidth(520)
     text:SetJustifyH("LEFT")
     text:SetText("All of StealthCombatUI's settings are in its own window, sorted by module: switch any part " ..
-        "on or off and change its settings in one place. Also: /stealthui options, or right-click the minimap button.")
+        "on or off and change its settings in one place. Open it by right-clicking the minimap button.")
     local open = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
     open:SetSize(220, 26)
     open:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -14)
@@ -254,9 +254,9 @@ local function PrintHelp()
     for name, c in pairs(ns.commands) do table.insert(list, { name = name, c = c }) end
     table.sort(list, function(a, b) return a.c.order < b.c.order end)
     for _, e in ipairs(list) do
-        print("  |cffffd100/stealthui " .. e.name .. "|r — " .. e.c.help)
+        ns.Help("  |cffffd100/stealthui " .. e.name .. "|r — " .. e.c.help)
     end
-    print("  |cffffd100/stealthui options|r — the settings window")
+    ns.Help("  |cffffd100/stealthui options|r — the settings window")
     print("  |cffffd100/leave|r — leave your party or raid")
     print("  |cffaaaaaaMinimap button: Left UI Lock · Right settings · " .. (ns.IsClass("ROGUE") and "Middle ledger · " or "")
         .. "Shift wardrobe · Drag to move|r")
@@ -335,7 +335,7 @@ if Minimap.HookScript then Minimap:HookScript("OnSizeChanged", function() PlaceB
 ns.Command("minimap", function()
     ns.db.mmHidden = not ns.db.mmHidden
     PlaceButton()
-    print("|cff66ccffStealthCombatUI|r: minimap button " .. (ns.db.mmHidden and "hidden (settings: /stealthui options)" or "shown"))
+    print("|cff66ccffStealthCombatUI|r: minimap button " .. (ns.db.mmHidden and "hidden (show it again from Esc > Options > AddOns > StealthCombatUI)" or "shown"))
 end, "show or hide the minimap button", 90)
 
 btn:SetScript("OnDragStart", function(self)
@@ -358,7 +358,7 @@ btn:SetScript("OnEnter", function(self)
     GameTooltip:AddLine("Shift-Click: Wardrobe (gear sets)", 0.7, 0.85, 1.0)
     GameTooltip:AddLine("Ctrl-Click: Modules (switch parts on or off)", 0.7, 0.85, 1.0)
     GameTooltip:AddLine("Hold " .. (ns.db and ns.db.peekKey or "ALT") .. ": peek at the whole UI", 0.7, 0.85, 1.0)
-    GameTooltip:AddLine("/stealthui for all commands", 0.6, 0.6, 0.6)
+    GameTooltip:AddLine("Everything else: right-click for the settings", 0.6, 0.6, 0.6)
     -- the last action the game blocked because of StealthCombatUI, and where it came from
     local last = ns.db and ns.db.blockedLast
     local info = last and ns.db.blockedLog and ns.db.blockedLog[last]

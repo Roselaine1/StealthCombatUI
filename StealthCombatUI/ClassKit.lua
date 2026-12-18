@@ -371,7 +371,7 @@ local function Build()
     grip:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine(ns.ClassName() .. " tools", 1, 0.82, 0.2)
-        GameTooltip:AddLine("Drag to move. /stealthui kit for options.", 0.8, 0.8, 0.8)
+        GameTooltip:AddLine("Drag to move. Options: right-click the minimap button > Class tools bar.", 0.8, 0.8, 0.8)
         GameTooltip:Show()
     end)
     grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -421,7 +421,7 @@ local function Build()
             if down then return end -- clicks arrive as press + release; act once
             if mouse == "RightButton" and self.tool then
                 snoozed[self.tool.key] = GetTime() + SNOOZE
-                ns.Print(self.tool.name .. ": hidden for 15 minutes. (/stealthui kit wake brings it back)")
+                ns.Print(self.tool.name .. ": hidden for 15 minutes. (Bring back hidden tools, in the Class tools bar settings, brings it back.)")
                 Kit.Refresh()
             elseif mouse == "LeftButton" and self.job and self.job.menu and (not self.job.macro or IsShiftKeyDown()) then
                 OpenMenu(self)
@@ -566,8 +566,8 @@ ns.Command("kit", function(rest)
                 print(("  |cffffd100%s|r %s — %s"):format(t.key, ns.OnOff(not db.off[t.key]), t.name .. (t.help and (": " .. t.help) or "")))
             end
         end
-        print("  |cffffd100/stealthui kit tool <name>|r turns one on or off · |cffffd100kit on||off|r · |cffffd100kit reset|r · |cffffd100kit wake|r")
-        if Kit.extraHelp then for _, line in ipairs(Kit.extraHelp) do print(line) end end
+        ns.Help("  |cffffd100/stealthui kit tool <name>|r turns one on or off · |cffffd100kit on||off|r · |cffffd100kit reset|r · |cffffd100kit wake|r")
+        if Kit.extraHelp then for _, line in ipairs(Kit.extraHelp) do ns.Help(line) end end
     end
 end, "your class's one-click tools bar (on/off, tool <name>, reset)", 7)
 Kit.commands = {}

@@ -214,7 +214,7 @@ ns.Command("cooldowns", function(rest)
     end
     ns.db.cooldowns.enabled = not ns.db.cooldowns.enabled
     Layout(); Update()
-    ns.Print("Cooldown strip: " .. ns.OnOff(ns.db.cooldowns.enabled) .. ". (/stealthui cooldowns reset moves it back; Alt-drag to move)")
+    ns.Print("Cooldown strip: " .. ns.OnOff(ns.db.cooldowns.enabled) .. ". (Alt-drag to move it; Put the strip back is in its settings.)")
 end, "your big cooldowns in a row under your character (reset)", 8)
 
 end)

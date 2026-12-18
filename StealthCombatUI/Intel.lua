@@ -133,7 +133,7 @@ local function ForeverData()
             ns.Print("Intel: ForeverDB is installed but didn't load: " .. WhyNotLoaded(why or a.reason) .. ".")
         elseif a then
             fdbWrong = true
-            ns.Print("Intel: the addon installed as ForeverDB isn't the ForeverDB data library (it may be foreverdb.net's quest helper, which has the same name). /stealthui intel says more.")
+            ns.Print("Intel: the addon installed as ForeverDB isn't the ForeverDB data library (it may be foreverdb.net's quest helper, which has the same name). Is the quest database loaded? (Intel call settings) says more.")
         end
         return nil
     end
@@ -711,9 +711,9 @@ ns.Command("intel", function(rest)
             end
         end
         print("  ForeverDB: " .. state)
-        print("  |cffffd100/stealthui intel show|r — brief me on my target now")
-        print("  |cffffd100/stealthui intel always|r — also when you're not stealthed (or back to stealth only)")
-        print("  |cffffd100/stealthui intel reset|r — put the panel back in its place")
+        ns.Help("  |cffffd100/stealthui intel show|r — brief me on my target now")
+        ns.Help("  |cffffd100/stealthui intel always|r — also when you're not stealthed (or back to stealth only)")
+        ns.Help("  |cffffd100/stealthui intel reset|r — put the panel back in its place")
     end
 end, "a briefing on the enemy you target", 6)
 

@@ -316,7 +316,7 @@ ns.Command("hud", function(rest)
     local db = ns.db.hud
     if sub == "move" then
         moving = not moving
-        ns.Print(moving and "Drag the HUD where you want it, then /stealthui hud move again to lock it. "
+        ns.Print(moving and "Drag the HUD where you want it, then click Move the HUD again to lock it. "
             .. "(Tip: you can also just hold " .. ns.db.peekKey .. " and drag it any time.)"
             or "HUD locked in place.")
     elseif sub == "reset" then

@@ -404,7 +404,7 @@ local function Build()
     win.none:SetPoint("TOPLEFT", 14, -54)
     win.none:SetPoint("RIGHT", -14, 0)
     win.none:SetJustifyH("LEFT")
-    win.none:SetText("Nothing known to be finished. Hover a quest item to see what it's for, or type /stealthui questitems.")
+    win.none:SetText("Nothing known to be finished. Hover a quest item to see what it's for, or click List my quest items in chat (Quest items settings).")
     win:Hide()
 end
 
@@ -470,7 +470,7 @@ local function Tell()
     local n = #Leftovers()
     if n > 0 and GetTime() - lastTold > 60 then
         lastTold = GetTime()
-        ns.Print(("%d finished quest item%s in your bags: |cffffd100/stealthui questclean|r to clear them out."):format(n, n == 1 and "" or "s"))
+        ns.Print(("%d finished quest item%s in your bags: Clear out finished quest items (Quest items settings) clears them out."):format(n, n == 1 and "" or "s"))
     end
 end
 local pending = false
@@ -502,7 +502,7 @@ ns.Command("questclean", function(rest)
         local names = {}
         for id in pairs(Keep()) do table.insert(names, ItemName(id) or ("item " .. id)) end
         table.sort(names)
-        ns.Print(#names > 0 and ("Always kept: " .. table.concat(names, ", ") .. ". (/stealthui questclean forget to clear)") or "Nothing on your always-keep list.")
+        ns.Print(#names > 0 and ("Always kept: " .. table.concat(names, ", ") .. ". (Forget my always-keep list, in its settings, clears it.)") or "Nothing on your always-keep list.")
     elseif arg == "forget" then
         wipe(Keep()); ns.Print("Always-keep list cleared.")
     else

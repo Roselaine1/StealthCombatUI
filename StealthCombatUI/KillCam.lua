@@ -334,7 +334,7 @@ ns.Command("killcam", function(rest)
     local unit = UnitExists("target") and "target" or "player"
     Start(unit, PREVIEW_HOLD, "Eviscerate")
     f:EnableMouse(true)
-    ns.Print("Kill-cam: drag it where you want it; Ctrl-scroll on it to size it. /stealthui killcam reset puts it back.")
+    ns.Print("Kill-cam: drag it where you want it; Ctrl-scroll on it to size it. Put it back (Kill-cam settings) puts it back.")
 end, "kill-cam: a look at it (drag it to move it; reset puts it back)", 58)
 
 end)
