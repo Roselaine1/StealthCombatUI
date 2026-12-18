@@ -19,8 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # checked); checks: where the check scripts go; skip: more folders to leave out; exclude: luacheck
 # globs for generated files; kit: where the Lua kit goes (None = not used)
 REPOS = {
-    "StealthCombatUI": dict(addon="StealthCombatUI", tests=["tests"], checks="shared/checks", exclude=["StealthCombatUI/*Data.lua"]),
-    "ArtisanLedger": dict(addon=".", tests=["dev"], checks="dev/checks",
+    "StealthCombatUI": dict(addon="StealthCombatUI", kit="StealthCombatUI",  tests=["tests"], checks="shared/checks", exclude=["StealthCombatUI/*Data.lua"]),
+    "ArtisanLedger": dict(addon=".", kit=".",  tests=["dev"], checks="dev/checks",
                           run=["for h in harness harness2 harness3; do lua5.1 dev/$h.lua; done"],
                           exclude=["ForeverDBData.lua", "SourceData.lua", "RepData.lua", "WebData.lua"]),
     "StarsAloft": dict(addon=".", tests=["tests"], checks="tests/checks", exclude=["Data/**", "tools/**"],
@@ -28,8 +28,8 @@ REPOS = {
     "TidesAloft": dict(addon=".", tests=["tests"], checks="tests/checks",
                        setup=["pip install -q lupa"], run=["python3 tests/run.py"],
                        exclude=["Data/**", "Campaigns.lua", "AIScripts.lua", "CustomCampaigns.lua", "tools/**"]),
-    "HallOfLegends": dict(addon=".", tests=["tests"], checks="tests/checks", exclude=["tools/**"]),
-    "RosiesLevelingJourney": dict(addon=".", tests=["tests"], checks="tests/checks", skip=["build", "vendor"],
+    "HallOfLegends": dict(addon=".", kit=".",  tests=["tests"], checks="tests/checks", exclude=["tools/**"]),
+    "RosiesLevelingJourney": dict(addon=".", kit=".",  tests=["tests"], checks="tests/checks", skip=["build", "vendor"],
                                   run=["lua5.1 tests/run.lua"],
                                   exclude=["build/**", "vendor/**", "tools/**", "Data/**", "*Data.lua"]),
     "ForeverArcade": dict(addon=".", tests=["tests", "snestools", "tools"], checks="tests/checks",
@@ -42,7 +42,7 @@ REPOS = {
                           exclude=["Core/CPU.lua", "Snes/SPC700.lua", "spike/**", "snestools/**", "tools/**"]),
     "ZoneTitleBanner": dict(addon=".", tests=["dev"], checks="dev/checks", exclude=["dev/**", "Data_Lore.lua", "Data_Looks.lua"],
                             setup=["pip install -q lupa"], run=["python3 dev/tests/run.py"]),
-    "GuildLingo": dict(addon="addon/GuildLingo", tests=["addon/tests"], checks="addon/tests/checks", exclude=[],
+    "GuildLingo": dict(addon="addon/GuildLingo", kit="addon/GuildLingo",  tests=["addon/tests"], checks="addon/tests/checks", exclude=[],
                        setup=["sudo apt-get install -y -q luajit >/dev/null", "pip install -q numpy mss pytest pillow"],
                        run=["luajit addon/tests/test_bridge.lua", "luajit addon/tests/test_core.lua",
                             "cd app && python3 -m pytest -q"]),
@@ -102,9 +102,9 @@ def sync(root, name, cfg):
     def write(rel, text):
         path = os.path.join(repo, rel)
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        old = open(path, encoding="utf-8").read() if os.path.exists(path) else None
+        old = open(path, encoding="utf-8", newline="").read() if os.path.exists(path) else None
         if old != text:
-            open(path, "w", encoding="utf-8", newline="\n").write(text)
+            open(path, "w", encoding="utf-8", newline="").write(text)
             changed.append(rel)
 
     if cfg["checks"] != "shared/checks":
@@ -131,9 +131,22 @@ def sync(root, name, cfg):
                 write(".gitattributes", text.rstrip("\n") + "\n" + "\n".join(add) + "\n")
     kit = os.path.join(HERE, "kit")
     if cfg.get("kit") and os.path.isdir(kit):
-        for f in sorted(os.listdir(kit)):
-            if f.endswith(".lua"):
-                write(os.path.join(cfg["kit"], f), open(os.path.join(kit, f), encoding="utf-8").read())
+        names = sorted(f for f in os.listdir(kit) if f.endswith(".lua"))
+        for f in names:
+            write(os.path.join(cfg["kit"], f), open(os.path.join(kit, f), encoding="utf-8").read())
+        # the kit loads before everything else: listed first in each .toc
+        folder = os.path.join(repo, cfg["kit"])
+        for toc in sorted(t for t in os.listdir(folder) if t.endswith(".toc")):
+            path = os.path.join(folder, toc)
+            raw = open(path, encoding="utf-8", newline="").read()
+            nl = "\r\n" if "\r\n" in raw else "\n"
+            lines = raw.split(nl)
+            have = {l.strip() for l in lines}
+            missing = [f for f in names if f not in have]
+            if missing:
+                first = next(i for i, l in enumerate(lines) if l.strip() and not l.startswith("#"))
+                lines[first:first] = missing
+                write(os.path.relpath(path, repo), nl.join(lines))
     print(f"{name}: " + (", ".join(changed) if changed else "up to date"))
 
 

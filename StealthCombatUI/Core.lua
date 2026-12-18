@@ -311,9 +311,7 @@ end
 -- SECRET VALUES. Forever runs on the modern (Midnight) client: in combat and in instances
 -- the game can hand addons "secret" values (names, health, casts...) that addon code may
 -- display but not compare, do maths on, or test with if/and/or. Check before touching.
-function ns.IsSecret(v)
-    return issecretvalue ~= nil and issecretvalue(v) == true
-end
+ns.IsSecret = ns.Hidden.Is   -- (Hidden.lua: shared with the other addons)
 
 function ns.Plain(s)
     return not ns.IsSecret(s) and type(s) == "string" and s ~= ""

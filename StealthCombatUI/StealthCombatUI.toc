@@ -12,6 +12,7 @@
 # OptionalDeps on purpose: that would load all of it at every login, even with the intel call switched off.
 ## SavedVariablesPerCharacter: StealthCombatUICharDB
 
+Hidden.lua
 Core.lua
 UIScale.lua
 Fader.lua
