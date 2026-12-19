@@ -31,7 +31,6 @@ Narrator.lua
 Tumblers.lua
 TrainingData.lua
 Training.lua
-Footprints.lua
 BRDRouteData.lua
 BRDTileData.lua
 BRDLocate.lua

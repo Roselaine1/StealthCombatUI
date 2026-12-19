@@ -5222,7 +5222,7 @@ do
     "afk test street", "afk painted", "afk motion", "afk chat", "stealthmusic test", "stealthmusic testalert",
     "stealthmusic testevasion", "stealthmusic check", "stealthmusic why", "stealthmusic file", "stealthmusic alert",
     "stealthmusic alertmusic", "stealthmusic evasion", "stealthmusic evasion buff", "stealthmusic evasion fight",
-    "intel", "intel show", "intel reset", "codec test", "codec reset", "footprints test", "footprints colour",
+    "intel", "intel show", "intel reset", "codec test", "codec reset",
   }
   local SETTINGS = {
     "alwaysShow", "chat.fade", "cursorTooltip", "autoDarnassian", "linger", "interrupt.enabled", "lure.enabled",
@@ -5232,7 +5232,6 @@ do
     "afkScreen.noirRain", "codec.sound", "codec.autoAnswer", "rareAlert.sound", "intel.stealthOnly", "auction.autoScan",
     "auction.tooltip", "bags.autoSort", "bags.openReagentBag", "hud.vignette", "hud.pickMarks", "spellFX.size",
     "pvpSounds.duels", "wardrobe.enabled", "restock.enabled", "kit.waterTarget", "kit.foodTarget",
-    "footprints.strength", "footprints.life", "footprints.glow",
   }
   local missing = {}
   for _, c in ipairs(BUTTONS) do if not reach[c] then missing[#missing + 1] = c end end
@@ -5453,67 +5452,6 @@ do
 
   UnitLevel, C_SpellBook = savedLevel, savedSB
   db.training.trainer = {}
-end
--- Shadow footprints: glowing prints trail behind you in stealth, then fade
-do
-  local Fp = ns.Footprints
-  local layer = _G.SCUI_Footprints
-  local saved = { IsStealthed = IsStealthed, GetPlayerFacing = GetPlayerFacing, GetUnitSpeed = GetUnitSpeed,
-    UnitPosition = UnitPosition, GetCameraZoom = GetCameraZoom }
-  local stealthed, px, speed = true, 0, 7
-  clock = clock + 100 -- well past any earlier "Try it now"
-  IsStealthed = function() return stealthed end
-  GetPlayerFacing = function() return 0 end            -- facing north (+x)
-  GetUnitSpeed = function() return speed end
-  UnitPosition = function() return px, 0, 0, 0 end
-  GetCameraZoom = function() return 10 end
-  local oldH = WorldFrame.GetHeight
-  WorldFrame.GetHeight = function() return 1080 end
-  fire("UPDATE_STEALTH")
-  ok(layer:IsShown(), "footprints: wake up when you stealth")
-  local up = scripts[layer].OnUpdate
-  for _ = 1, 40 do px = px + speed * 0.05; clock = clock + 0.05; up(layer, 0.05) end   -- two seconds walking north
-  local prints = Fp.Prints()
-  ok(#prints >= 15 and #prints <= 19, "footprints: about one print per stride (" .. #prints .. " over 14 yards)")
-  ok(prints[1].left and not prints[2].left and prints[3].left, "footprints: left, right, left")
-  ok(prints[1].y > 0 and prints[2].y < 0, "footprints: the left foot to your left (west, facing north), the right to your right")
-  local newest, older = prints[#prints], prints[#prints - 4]
-  ok(newest.tex:IsShown() and newest.tex.texture:find("footprint"), "footprints: drawn on screen")
-  local function at(p) local a = p.tex.anchors[#p.tex.anchors] return a[4], a[5] end
-  local nx, ny = at(newest)
-  local ox, oy = at(older)
-  ok(ny < 0 and oy < ny, "footprints: below the middle of the screen, older ones nearer the camera, lower down: " .. ny .. " " .. oy)
-  ok(older.tex.h > newest.tex.h, "footprints: and bigger, as they're closer")
-  ok(math.abs(newest.tex.rotation or 9) < 0.15, "footprints: pointing the way you walked: " .. tostring(newest.tex.rotation))
-  ok((nx < 0) == newest.left, "footprints: a left print sits left of your line on screen")
-  -- they fade, and stop when you leave stealth
-  stealthed = false
-  local count = #prints
-  for _ = 1, 20 do px = px + speed * 0.05; clock = clock + 0.05; up(layer, 0.05) end
-  ok(#Fp.Prints() <= count, "footprints: none dropped out of stealth")
-  clock = clock + db.footprints.life + 1
-  up(layer, 0.05)
-  ok(#Fp.Prints() == 0 and not layer:IsShown(), "footprints: they fade away, and the layer sleeps")
-  -- in a dungeon the game hides your position: walked from speed and facing instead
-  UnitPosition = function() return nil end
-  stealthed = true
-  fire("UPDATE_STEALTH")
-  for _ = 1, 20 do clock = clock + 0.05; up(layer, 0.05) end
-  ok(#Fp.Prints() >= 7, "footprints: in dungeons too, worked out from speed and facing (" .. #Fp.Prints() .. ")")
-  -- try it without stealth, from the settings
-  stealthed = false
-  clock = clock + 60; up(layer, 0.05)
-  SlashCmdList.STEALTHUI("footprints test")
-  ok(layer:IsShown(), "footprints: Try it now shows them without stealth")
-  for _ = 1, 20 do clock = clock + 0.05; up(layer, 0.05) end
-  ok(#Fp.Prints() >= 7, "footprints: and drops prints as you walk")
-  local before = db.footprints.colour
-  SlashCmdList.STEALTHUI("footprints colour")
-  ok(db.footprints.colour ~= before, "footprints: the colour button picks the next colour")
-  db.footprints.colour = before
-  clock = clock + 60; up(layer, 0.05)
-  for k, v in pairs(saved) do _G[k] = v end
-  WorldFrame.GetHeight = oldH
 end
 ok(#errors == 0, "no errors anywhere " .. table.concat(errors, " | "))
 return table.concat(results, "\n") .. "\n\nLEDGER WINDOW:\n" .. ledgerText

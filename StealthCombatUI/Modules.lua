@@ -163,10 +163,6 @@ local ACTIONS = {
         { "Put the window back", "brd reset" },
     },
     Tumblers = { { "Show the lock", "tumblers" } },
-    Footprints = {
-        { "Try it now (walk around)", "footprints test" },
-        { function() return "Colour: " .. (ns.Footprints and ns.Footprints.ColourName() or "Shadow violet") end, "footprints colour" },
-    },
     KillCam = {
         { "Show it (drag to move)", "killcam" },
         { "Put it back", "killcam reset" },
