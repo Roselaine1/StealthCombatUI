@@ -3341,6 +3341,28 @@ do
   ok(allAbove(ldb, back) and allAbove(holder, back), "minimap gatherer: lowered again by their addon: lifted straight back")
   ok(not above(back, G.panel) and (RANK[back.strata] or 9) <= RANK.DIALOG, "minimap gatherer: the background stays below the panel")
   scripts[G.button].OnClick(G.button, "LeftButton")
+  ok(not G.panel:IsShown(), "minimap gatherer: (test setup: closed)")
+  -- closed, nothing is lifted (an addon fading its button every frame costs nothing); opening lifts
+  ldb:SetFrameStrata("LOW")
+  ldb:SetAlpha(0.3)
+  ok(ldb.strata == "LOW", "minimap gatherer: closed: their addon's changes aren't chased")
+  scripts[G.button].OnClick(G.button, "LeftButton")
+  ok(allAbove(ldb, back), "minimap gatherer: opened: lifted again")
+  scripts[G.button].OnClick(G.button, "LeftButton")
+  -- a secure frame inside a button isn't touched in a fight, only after it
+  local secureKid = Real("Button", "SecureKidMinimapButton", Minimap)
+  local secureInner = Real("Button", nil, secureKid)
+  secureInner.IsProtected = function() return true end
+  secureInner.strata = "LOW"; secureInner:SetFixedFrameStrata(true)
+  table.insert(kids, secureKid)
+  combat = true
+  G.Scan()
+  scripts[G.button].OnClick(G.button, "LeftButton")
+  ok(secureKid.parent == G.panel and secureInner.strata == "LOW", "minimap gatherer: in a fight, a secure frame inside a button is left alone")
+  combat = false
+  fire("PLAYER_REGEN_ENABLED")
+  ok(allAbove(secureKid, back), "minimap gatherer: and lifted once the fight ends")
+  scripts[G.button].OnClick(G.button, "LeftButton")
   Minimap.GetChildren = realKids
   issecurevariable = realSecure
 
@@ -3368,12 +3390,22 @@ do
   local modern = { { "MiniMapMailFrame", 140 }, { "MiniMapInstanceDifficulty", 120 }, { "ExpansionLandingPageMinimapButton", 200 },
     { "QueueStatusButton", 228 }, { "MinimapZoomIn", 305 }, { "MinimapZoomOut", 320 }, { "GameTimeFrame", 45 },
     { "StealthCombatUI_MinimapBtn", 185 } }
+  local db = ns.db.minimapGather
+  local saved, moved = db.angle, db.moved
+  -- you drag it to exactly the old default spot yourself: it stays there
+  local realCursor = GetCursorPosition
+  GetCursorPosition = function() return 100 + math.cos(math.rad(225)) * 80, 100 + math.sin(math.rad(225)) * 80 end
+  db.moved = nil
+  scripts[G.button].OnDragStart(G.button)
+  scripts[G.button].OnUpdate(G.button, 0.02)
+  scripts[G.button].OnDragStop(G.button)
+  GetCursorPosition = realCursor
+  G.Place()
+  ok(math.abs(angleNow() - 225) < 0.5 and math.abs(db.angle - 225) < 0.5 and db.moved, "minimap gatherer: dragged to 225° on purpose: kept there")
   local made = {}
   local realOurs = StealthCombatUI_MinimapBtn
   for _, m in ipairs(modern) do made[#made + 1] = GameButton(m[1], m[2]) end
   local queue = QueueStatusButton
-  local db = ns.db.minimapGather
-  local saved, moved = db.angle, db.moved
   db.angle, db.moved = 225, nil
   G.Place()
   local free = true
@@ -3388,17 +3420,51 @@ do
   ok(db.angle == 228, "minimap gatherer: your own spot is kept")
   queue:Hide()
   if scripts[queue] and scripts[queue].OnHide then scripts[queue].OnHide(queue) end
+  runTimers()
   ok(math.abs(angleNow() - 228) < 0.5, "minimap gatherer: the queue button hides: it goes back to your spot")
   queue:Show()
   if scripts[queue] and scripts[queue].OnShow then scripts[queue].OnShow(queue) end
+  runTimers()
   ok(clearOf(queue), "minimap gatherer: you queue again: it slides off again")
   -- a spot you chose that's clear stays exactly there
   db.angle = 270
   G.Place()
   ok(math.abs(angleNow() - 270) < 0.5, "minimap gatherer: a spot of yours that's clear is kept as it is")
-  -- above the game's minimap buttons, so nothing covers it
-  ok((RANK[G.button.strata] or 0) > RANK.MEDIUM, "minimap gatherer: it draws above the game's minimap buttons")
+  -- the game's minimap buttons' own strata, high in it: never over a game button it couldn't find
+  ok(G.button.strata == "MEDIUM" and (G.button.frameLevel or 0) >= 20, "minimap gatherer: MEDIUM strata, a high level")
   for _, m in ipairs(modern) do _G[m[1]] = nil end
+  -- a queue button with no name, nested under the minimap cluster's indicator frame (the modern layout)
+  local realCluster, realSecure2 = MinimapCluster, issecurevariable
+  local function At(deg, f)
+    local r = 140 / 2 + 10
+    local cx, cy = 100 + math.cos(math.rad(deg)) * r, 100 + math.sin(math.rad(deg)) * r
+    f.GetRect = function() return cx - 16, cy - 16, 32, 32 end
+    return f
+  end
+  local cluster, indicator, eye = Frame(), Frame(), At(270, Frame("Button"))
+  cluster.GetChildren = function() return indicator end
+  indicator.GetChildren = function() return eye end
+  indicator.GetRect = function() return 0, 0, 300, 300 end
+  cluster.IndicatorFrame, indicator.QueueButton = indicator, eye
+  -- and an addon's unnamed map pin (HandyNotes-style) right on the spot: not the game's, never in the way
+  local pin = At(250, Frame("Frame"))
+  pin.GetRect = function() local l, b = 100 + math.cos(math.rad(250)) * 80 - 8, 100 + math.sin(math.rad(250)) * 80 - 8 return l, b, 16, 16 end
+  Minimap.GetChildren = function() return pin end
+  MinimapCluster = cluster
+  issecurevariable = function(t, k)
+    if (t == cluster and k == "IndicatorFrame") or (t == indicator and k == "QueueButton") then return true end
+    return false, "SomeAddon"
+  end
+  db.angle = 270
+  G.Place()
+  ok(clearOf(eye), "minimap gatherer: a nameless queue button nested in the minimap cluster: it slides clear")
+  eye:Hide(); G.Place()
+  ok(math.abs(angleNow() - 270) < 0.5, "minimap gatherer: (and back once it hides)")
+  db.angle = 250
+  G.Place()
+  ok(math.abs(angleNow() - 250) < 0.5, "minimap gatherer: an addon's own frame on the spot doesn't move it")
+  MinimapCluster, issecurevariable = realCluster, realSecure2
+  Minimap.GetChildren = realKids
   StealthCombatUI_MinimapBtn = realOurs
   db.angle, db.moved = saved, moved
   G.Place()

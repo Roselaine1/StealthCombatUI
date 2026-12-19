@@ -139,18 +139,24 @@ end
 local function LiftTree(f, level, root, depth, budget)
     if budget <= 0 or Call(f, "IsForbidden") then return 0 end
     -- a secure frame inside an addon's button can't be changed in a fight: left for after it
+    -- (the panel is laid out again when the fight ends, see PLAYER_REGEN_ENABLED)
     if InCombatLockdown and InCombatLockdown() and Call(f, "IsProtected") then return 0 end
     Watch(f, root)
     -- the children's places before the parent moves (the client shifts unfixed ones itself)
     local kids, was = Kids(f), Num(Call(f, "GetFrameLevel")) or 0
     local before = {}
     for i, k in ipairs(kids) do before[i] = Num(Call(k, "GetFrameLevel")) end
-    Call(f, "SetFixedFrameStrata", false)
-    Call(f, "SetFixedFrameLevel", false)
+    -- only what's below is unfixed and moved (a frame already above is left as its addon made it)
     local r = Rank(f)
-    if not r or r < STRATA.DIALOG then Call(f, "SetFrameStrata", "DIALOG") end
+    if not r or r < STRATA.DIALOG then
+        Call(f, "SetFixedFrameStrata", false)
+        Call(f, "SetFrameStrata", "DIALOG")
+    end
     local cur = Num(Call(f, "GetFrameLevel"))
-    if not cur or cur < level then Call(f, "SetFrameLevel", level) end
+    if not cur or cur < level then
+        Call(f, "SetFixedFrameLevel", false)
+        Call(f, "SetFrameLevel", level)
+    end
     r = Rank(f)
     if r and r < STRATA.DIALOG and (not stuck or r < stuck) then stuck = r end
     local now = Num(Call(f, "GetFrameLevel")) or level
@@ -176,15 +182,23 @@ local function SinkBackdrop()
     Call(backdrop, "SetFrameLevel", 0)
 end
 
-function Lift(f)
-    if lifting or not panel then return end
-    lifting = true
-    pcall(LiftTree, f, (Call(panel, "GetFrameLevel") or 1) + 3, f, 0, 200)
-    if stuck then SinkBackdrop() end
-    -- shown in full: stop a fade its addon started, and undo one it already applied
+-- Shown in full: stop a fade its addon started, and undo one it already applied. Cheap: this is
+-- all an addon's own fading (SetAlpha, maybe every frame) ever runs.
+local function Unfade(f)
+    if not (panel and Call(panel, "IsShown")) then return end
     if type(f.fadeOut) == "table" and f.fadeOut.Stop then pcall(f.fadeOut.Stop, f.fadeOut) end
     local a = Num(Call(f, "GetAlpha"))
     if a and a < 1 then Call(f, "SetAlpha", 1) end
+end
+
+-- Only while the panel is open: closed, the buttons are hidden with it, and opening lays them out
+-- (and lifts them) again.
+function Lift(f)
+    if lifting or not panel or not Call(panel, "IsShown") then return end
+    lifting = true
+    pcall(LiftTree, f, (Call(panel, "GetFrameLevel") or 1) + 3, f, 0, 200)
+    if stuck then SinkBackdrop() end
+    Unfade(f)
     lifting = false
 end
 
@@ -237,8 +251,8 @@ local function Gather(f)
     Call(f, "SetParent", panel)
     Lift(f)
     pcall(hooksecurefunc, f, "SetPoint", KeepInPanel)
-    pcall(hooksecurefunc, f, "SetAlpha", Lift)
-    if type(f.fadeOut) == "table" then pcall(hooksecurefunc, f.fadeOut, "Play", function() Lift(f) end) end
+    pcall(hooksecurefunc, f, "SetAlpha", Unfade)
+    if type(f.fadeOut) == "table" then pcall(hooksecurefunc, f.fadeOut, "Play", function() Unfade(f) end) end
     if f.HookScript then
         pcall(f.HookScript, f, "OnShow", function() if not placing then Layout() end end)
         pcall(f.HookScript, f, "OnHide", function() if not placing then Layout() end end)
@@ -335,29 +349,66 @@ function G.Count() return #Shown() end
 
 -- === THE BUTTON ===============================================================
 
--- The game's own minimap buttons it must keep clear of: the named ones above, and any other named
--- frame the game hung on the minimap (Forever adds its own). Only their places are read; they are
--- never moved or changed.
+-- The game's own minimap buttons it must keep clear of: the named ones above, and every frame the
+-- game made up to 3 levels under the minimap and its cluster (Forever's own buttons, and the modern
+-- layout's nameless ones such as the queue button inside MinimapCluster.IndicatorFrame). Addons'
+-- frames (map pins, their buttons) never move it. Only places are read; game frames are never changed.
 local watched = {}
 local Place
+
+-- Made by the game: a name the game's code set, or (no name) a key on its parent the game's code set.
+local function GameMade(f, parent)
+    local name = Call(f, "GetName")
+    if name ~= nil then
+        if ns.IsSecret(name) or type(name) ~= "string" then return false end
+        if name:match("^SCUI_") or name:match("^StealthCombatUI") then return false end
+        return issecurevariable ~= nil and not MadeByAddon(name)
+    end
+    if not (issecurevariable and parent) then return false end
+    local game = false
+    pcall(function()
+        for k, v in pairs(parent) do
+            if type(k) == "string" and rawequal(v, f) then
+                local ok, secure = pcall(issecurevariable, parent, k)
+                game = ok and secure and true or false
+                return
+            end
+        end
+    end)
+    return game
+end
+
+local cache, cacheSig, dirty = nil, nil, true
+local function Signature()
+    local a = Num(Call(Minimap, "GetNumChildren"))
+    local b = MinimapCluster and Num(Call(MinimapCluster, "GetNumChildren")) or 0
+    if not (a and b) then return nil end
+    return a * 10000 + b
+end
+
 local function Obstacles()
+    local sig = Signature()
+    if cache and not dirty and sig and sig == cacheSig then return cache end
     local list, seen = {}, {}
     local function add(f)
-        if type(f) ~= "table" or seen[f] or f == button or gathered[f] then return end
+        if type(f) ~= "table" or seen[f] or f == button or f == panel or gathered[f] then return end
         seen[f] = true
         list[#list + 1] = f
     end
     for name in pairs(BLIZZARD) do
-        if name ~= "SCUI_MinimapGather" then add(_G[name]) end
+        if not (name:match("^SCUI_") or name:match("^StealthCombatUI")) then add(_G[name]) end
     end
-    for _, parent in ipairs({ Minimap, MinimapCluster or false }) do
-        if parent then
-            for _, f in ipairs(Kids(parent)) do
-                local name = Call(f, "GetName")
-                if type(name) == "string" and not ns.IsSecret(name) and not MadeByAddon(name) then add(f) end
+    local function walk(parent, depth)
+        for _, f in ipairs(Kids(parent)) do
+            if type(f) == "table" and f ~= button and f ~= panel and not gathered[f] and GameMade(f, parent) then
+                add(f)
+                if depth < 3 then walk(f, depth + 1) end
             end
         end
     end
+    walk(Minimap, 1)
+    if MinimapCluster then walk(MinimapCluster, 1) end
+    cache, cacheSig, dirty = list, sig, false
     return list
 end
 
@@ -366,7 +417,7 @@ local function Box(f)
     if not (Call(f, "IsVisible") or (f.IsVisible == nil and Call(f, "IsShown"))) then return nil end
     local l, b, w, h = Call(f, "GetRect")
     l, b, w, h = Num(l), Num(b), Num(w), Num(h)
-    if not (l and b and w and h) or w < 4 or h < 4 or w > 64 or h > 64 then return nil end -- not a button (the cluster, the border)
+    if not (l and b and w and h) or w < 10 or h < 10 or w > 64 or h > 64 then return nil end -- not a button (the cluster, the border, a dot)
     local s = Num(Call(f, "GetEffectiveScale")) or 1
     return l * s, b * s, (l + w) * s, (b + h) * s
 end
@@ -377,9 +428,8 @@ local function WatchObstacle(f)
     if watched[f] or not f.HookScript then return end
     if InCombatLockdown and InCombatLockdown() then return end
     watched[f] = true
-    local again = function() if button then Place() end end
-    pcall(f.HookScript, f, "OnShow", again)
-    pcall(f.HookScript, f, "OnHide", again)
+    pcall(f.HookScript, f, "OnShow", G.Soon)
+    pcall(f.HookScript, f, "OnHide", G.Soon)
 end
 
 local function Spot(deg, r)
@@ -430,19 +480,27 @@ function Place()
     button:ClearAllPoints()
     button:SetPoint("CENTER", Minimap, "CENTER", x, y)
 end
-G.Place = function() if button then Place() end end
+-- From outside (log-in, a queue event, the minimap resized): look for the game's buttons again.
+G.Place = function() dirty = true if button then Place() end end
+-- Once, on the next frame, however many shows, hides and events arrive together.
+local pending = false
+function G.Soon()
+    if pending then return end
+    pending = true
+    C_Timer.After(0, function() pending = false if button then Place() end end)
+end
 
 local function Toggle()
     if panel:IsShown() then panel:Hide() DB().open = false
-    else G.Scan() Layout() panel:Show() DB().open = true end
+    else panel:Show() G.Scan() Layout() DB().open = true end
 end
 
 local function Build()
     button = CreateFrame("Button", "SCUI_MinimapGather", Minimap)
     button:SetSize(31, 31)
-    -- above the game's minimap buttons (MEDIUM), so the queue button can never cover it
-    button:SetFrameStrata("HIGH")
-    button:SetFrameLevel(20)
+    -- the game's minimap buttons' own strata, high in it: it slides off them rather than covering them
+    button:SetFrameStrata("MEDIUM")
+    button:SetFrameLevel(40)
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:RegisterForDrag("LeftButton")
     local border = button:CreateTexture(nil, "OVERLAY")
@@ -463,7 +521,7 @@ local function Build()
             local mx, my = Minimap:GetCenter()
             local cx, cy = GetCursorPosition()
             local scale = Minimap:GetEffectiveScale()
-            DB().angle = math.deg(Atan2(cy / scale - my, cx / scale - mx))
+            DB().angle = (math.deg(Atan2(cy / scale - my, cx / scale - mx)) + 360) % 360
             DB().moved = true
             Place()
         end)
@@ -483,6 +541,10 @@ local function Build()
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- hidden mid-drag (the minimap hidden, a loading screen): the drag ends there
+    button:SetScript("OnHide", function(self)
+        if dragging then dragging = false self:SetScript("OnUpdate", nil) end
+    end)
     G.button = button
 
     panel = CreateFrame("Frame", "SCUI_MinimapGatherPanel", UIParent)
@@ -528,7 +590,7 @@ end
 ns.OnLoad(function()
     Build()
     G.Scan()
-    if DB().open then Layout() panel:Show() end
+    if DB().open then panel:Show() Layout() end
 end)
 
 -- Addons make their minimap buttons at different times: look again a few times after logging in,
@@ -536,7 +598,7 @@ end)
 local hooked
 ns.On("PLAYER_ENTERING_WORLD", function()
     if not panel then return end
-    Place()
+    G.Place()
     G.Scan()
     for _, t in ipairs({ 1, 3, 6, 12 }) do C_Timer.After(t, function() G.Scan() end) end
     if not hooked and LibStub then
@@ -547,10 +609,12 @@ ns.On("PLAYER_ENTERING_WORLD", function()
         end
     end
 end)
-if Minimap.HookScript then Minimap:HookScript("OnSizeChanged", function() if button then Place() end end) end
+if Minimap.HookScript then Minimap:HookScript("OnSizeChanged", function() G.Place() end) end
+-- a secure frame inside an addon's button is left alone in a fight: lift it once the fight ends
+ns.On("PLAYER_REGEN_ENABLED", function() if panel and panel:IsShown() then Layout() end end)
 -- queueing (dungeon finder, battlegrounds) shows and hides the game's queue button by the minimap
 for _, ev in ipairs({ "LFG_UPDATE", "LFG_QUEUE_STATUS_UPDATE", "UPDATE_BATTLEFIELD_STATUS" }) do
-    ns.On(ev, function() if button then Place() C_Timer.After(0, G.Place) end end)
+    ns.On(ev, function() dirty = true G.Soon() end)
 end
 
 end)
