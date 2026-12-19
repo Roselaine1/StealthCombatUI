@@ -89,6 +89,16 @@ local function Bar()
   return jobs
 end
 local function Find(key) for _, j in ipairs(Bar()) do if j.key == key then return j end end end
+-- a fight: the bar arms itself just before the lockdown, and is left alone during it
+local function KitButton(key)
+  for i = 1, 10 do
+    local b = _G["SCUI_KitButton" .. i]
+    if b and b.tool and b.tool.key == key and (b.shown or (stateDrivers[b] and stateDrivers[b].visibility)) then return b end
+  end
+end
+local function Lock(on) combat = on; InCombatLockdown = function() return combat end end
+local function FightStart() Lock(false); fire("PLAYER_REGEN_DISABLED"); if SCUI_ClassKit then guardKitFrames() end; Lock(true) end
+local function FightEnd() Lock(false); fire("PLAYER_REGEN_ENABLED"); runTimers() end
 ok(#Bar() == 0, "nothing to do: no bar")
 ok(not SCUI_ClassKit or not SCUI_ClassKit.shown, "bar hidden when empty")
 
@@ -169,6 +179,36 @@ elseif MOCK_CLASS == "WARLOCK" then
   itemCounts[6265] = 0; itemCounts[9421] = 0
   ok(not Find("healthstone"), "no shards: no healthstone button")
   ok(Find("demon").macro == "/cast Summon Imp" and not Find("demon").menu, "no shards: only the imp, cast straight away")
+  -- demons in combat: the button is armed before the fight, and the game shows it when the demon dies
+  itemCounts[6265] = 3
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 697)
+  units.pet = { name = "Vox", level = 60, auras = {} }
+  ok(not Find("demon"), "demon out: no demon button")
+  FightStart()
+  local b = KitButton("demon")
+  ok(b and b.attrs.macrotext == "/cast Summon Voidwalker" and b.attrs.type == "macro",
+    "fight starts: demon button armed with your Voidwalker: " .. tostring(b and b.attrs.macrotext))
+  ok(b and stateDrivers[b] and stateDrivers[b].visibility == "[nopet] show; [@pet,dead] show; hide", "the game shows it when you have no demon or it's dead")
+  ok(b and not (attrDrivers[b] and attrDrivers[b].type), "armed: not switched off in combat")
+  ok(b and b.alpha == 1 and SCUI_ClassKit.alpha == 1, "armed button at full strength in combat")
+  local hs = KitButton("healthstone")
+  ok(hs and hs.alpha < 0.5 and attrDrivers[hs].type == "[combat] none; macro", "other buttons still step back and do nothing in combat")
+  ok(not (stateDrivers[SCUI_ClassKit] and stateDrivers[SCUI_ClassKit].visibility), "bar has other buttons: it stays shown")
+  units.pet.dead = true
+  fire("UNIT_PET", "player"); fire("UNIT_HEALTH", "pet"); fire("BAG_UPDATE_DELAYED"); runTimers(); runTickers(1)
+  scripts[b].PostClick(b, "LeftButton", false); scripts[b].PostClick(b, "RightButton", false)
+  ok(#errors == 0, "demon dies mid-fight: nothing protected touched in combat " .. table.concat(errors, " | "))
+  FightEnd()
+  ok(activeStateDrivers() == 0, "fight over: drivers removed")
+  ok(attrDrivers[b].type == "[combat] none; macro", "and the button back to its usual combat switch")
+  SlashCmdList.STEALTHUI("kit wake") -- (the right-click above snoozed it)
+  ok(Find("demon") and Find("demon").menu, "out of combat the demon button is back to normal (with its choices)")
+  units.pet.dead = false; itemCounts[6265] = 0
+  FightStart()
+  b = KitButton("demon")
+  ok(b and b.attrs.macrotext == "/cast Summon Imp", "no shards: the Imp is armed: " .. tostring(b and b.attrs.macrotext))
+  FightEnd()
+  units.pet = nil
 elseif MOCK_CLASS == "PRIEST" then
   for i, id in ipairs({ 1243, 1244, 1245, 2791, 10937, 10938 }) do learn(id, "Power Word: Fortitude", "Rank " .. i) end
   learn(10952, "Inner Fire", "Rank 6"); learn(20770, "Resurrection", "Rank 5")
@@ -216,6 +256,23 @@ elseif MOCK_CLASS == "HUNTER" then
   units.pet = { name = "Kitty", level = 60, auras = {} }
   UnitHealth = function(u) return u == "pet" and 30 or 50 end; UnitHealthMax = function() return 100 end
   ok(Find("pet") and Find("pet").macro == "/cast Mend Pet", "mend hurt pet")
+  -- the pet in combat: call it, or revive it if it died
+  UnitHealth = function() return 100 end
+  units.player.auras[1] = aura("Aspect of the Hawk", 13165, nil, true)
+  Bar()
+  ok(not SCUI_ClassKit.shown, "pet out and healthy, aspect on: nothing to do, no bar")
+  FightStart()
+  local b = KitButton("pet")
+  ok(b and b.attrs.macrotext == "/cast [@pet,dead] Revive Pet; [nopet] Call Pet\n/cast [nopet] Revive Pet",
+    "fight starts: pet button armed (revive a dead pet, else call it): " .. tostring(b and b.attrs.macrotext))
+  ok(b and stateDrivers[b].visibility == "[nopet] show; [@pet,dead] show; hide", "shown only when the pet is gone or dead")
+  ok(stateDrivers[SCUI_ClassKit] and stateDrivers[SCUI_ClassKit].visibility == "[nopet] show; [@pet,dead] show; hide",
+    "nothing else on the bar: the bar shows with it")
+  units.pet.dead = true; fire("UNIT_PET", "player"); runTimers(); runTickers(1)
+  ok(#errors == 0, "pet dies mid-fight: nothing protected touched " .. table.concat(errors, " | "))
+  FightEnd()
+  ok(activeStateDrivers() == 0 and Find("pet"), "fight over: drivers gone, the normal pet button back")
+  units.pet = nil
 elseif MOCK_CLASS == "WARRIOR" then
   learn(6673, "Battle Shout", "Rank 1")
   UnitPower = function() return 5 end
@@ -226,6 +283,13 @@ elseif MOCK_CLASS == "DRUID" then
   for i, id in ipairs({ 1126, 5232, 6756, 5234, 8907, 9884, 9885 }) do learn(id, "Mark of the Wild", "Rank " .. i) end
   local b = Find("buffs")
   ok(b and b.macro == "/cast [@player] Mark of the Wild(Rank 7)", "mark of the wild on yourself")
+end
+
+-- classes without combat buttons: a fight changes nothing on the bar
+if MOCK_CLASS ~= "WARLOCK" and MOCK_CLASS ~= "HUNTER" then
+  FightStart()
+  ok(activeStateDrivers() == 0, "no " .. ns.ClassName() .. " button is armed for combat")
+  FightEnd()
 end
 
 -- every settings button for this class runs without an error (buffs, tools, conjure amounts)

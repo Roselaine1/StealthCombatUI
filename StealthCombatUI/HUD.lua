@@ -97,6 +97,8 @@ local function UpdateTimers()
     local full = rogue and POISON_FULL or 300
     if GetWeaponEnchantInfo then
         local hasMain, mainMs, _, _, hasOff, offMs = GetWeaponEnchantInfo()
+        -- hidden by the game (in a fight): keep the bars as they are until it can be read
+        if ns.IsSecret(hasMain) or ns.IsSecret(mainMs) or ns.IsSecret(hasOff) or ns.IsSecret(offMs) then return end
         SetTimer(mhBar, hasMain and (mainMs or 0) / 1000 or 0, full)
         SetTimer(ohBar, hasOff and (offMs or 0) / 1000 or 0, full)
     end

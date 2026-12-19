@@ -1536,6 +1536,49 @@ do
   itemCounts[8928], itemCounts[20844], itemCounts[3776] = nil, nil, nil
   db.kit.poisonOH, db.kit.poisonMH = "instant", "instant"
 end
+-- Rogue poisons in combat: armed before the fight, dimmed while the poison is still on
+do
+  local oldInstant, oldEquip16, oldEquip17, oldLure, oldEnchant = C_Item.GetItemInfoInstant, equipped[16], equipped[17], lureLeftMs, GetWeaponEnchantInfo
+  C_Item.GetItemInfoInstant = function(id) if id == 7010 or id == 7011 then return id, "Weapon", "Dagger", "INVTYPE_WEAPON", 1, 2, 15 end return oldInstant(id) end
+  equipped[16] = "|cffffffff|Hitem:7010::::|h[Dagger]|h|r"
+  equipped[17] = "|cffffffff|Hitem:7011::::|h[Dagger]|h|r"
+  local mhOn, ohOn = true, false
+  GetWeaponEnchantInfo = function() return mhOn, mhOn and 1700000 or nil, nil, nil, ohOn, ohOn and 1700000 or nil end
+  local function Lock(on) combat = on; InCombatLockdown = function() return combat end end
+  local function button(key)
+    for i = 1, 10 do local b = _G["SCUI_KitButton" .. i]
+      if b and b.tool and b.tool.key == key and (b.shown or (stateDrivers[b] and stateDrivers[b].visibility)) then return b end end
+  end
+  -- no poison in the bags: nothing to arm
+  ns.KitRefresh()
+  Lock(false); fire("PLAYER_REGEN_DISABLED"); guardKitFrames(); Lock(true)
+  ok(activeStateDrivers() == 0, "no poisons in your bags: nothing armed for the fight")
+  Lock(false); fire("PLAYER_REGEN_ENABLED"); runTimers()
+  itemCounts[8928] = 12
+  ns.KitRefresh()
+  Lock(false); fire("PLAYER_REGEN_DISABLED"); Lock(true)
+  local mh, oh = button("poisonmh"), button("poisonoh")
+  ok(mh and mh.attrs.macrotext == "/use item:8928\n/use 16" and mh.attrs.type == "macro" and stateDrivers[mh].visibility == "[combat] show; hide",
+    "fight starts: main-hand poison armed even though it's still on " .. tostring(mh and mh.attrs.macrotext))
+  ok(oh and oh.attrs.macrotext == "/use item:8928\n/use 17" and stateDrivers[oh].visibility == "[combat] show; hide", "off hand armed too")
+  ok(mh and not (attrDrivers[mh] and attrDrivers[mh].type), "armed poison buttons work in combat")
+  ok(SCUI_ClassKit.alpha == 1, "bar at full strength with armed buttons")
+  ok(mh.alpha < 0.6 and not mh.alert:IsShown(), "main hand still poisoned: its button dimmed")
+  ok(oh.alpha == 1 and oh.alert:IsShown(), "off hand has no poison: bright, glowing")
+  mhOn = false; fire("UNIT_INVENTORY_CHANGED", "player"); runTimers()
+  ok(mh.alpha == 1 and mh.alert:IsShown(), "main-hand poison wears off mid-fight: its button lights up")
+  GetWeaponEnchantInfo = function() return SECRET, SECRET, SECRET, SECRET, SECRET, SECRET end
+  fire("UNIT_INVENTORY_CHANGED", "player"); runTimers()
+  ok(mh.alpha == 1 and not mh.alert:IsShown() and oh.alpha == 1, "enchants hidden by the game: buttons left normal")
+  scripts[mh].PostClick(mh, "LeftButton", false)
+  ok(#errors == 0, "nothing protected touched in combat " .. table.concat(errors, " | "))
+  Lock(false); fire("PLAYER_REGEN_ENABLED"); runTimers()
+  ok(activeStateDrivers() == 0 and attrDrivers[mh].type == "[combat] none; macro", "fight over: drivers removed")
+  ok(mh.alpha == 1, "alpha back to normal")
+  C_Item.GetItemInfoInstant, equipped[16], equipped[17], lureLeftMs, GetWeaponEnchantInfo = oldInstant, oldEquip16, oldEquip17, oldLure, oldEnchant
+  itemCounts[8928] = nil
+  ns.KitRefresh()
+end
 -- Artisan Ledger, restock and the farming tracker
 do
   -- without Artisan Ledger: our own prices

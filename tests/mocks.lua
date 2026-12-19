@@ -336,7 +336,12 @@ lockedSlots = {}
 C_TooltipInfo = { GetBagItem = function(bag, slot)
   return { lines = { { leftText = "Box" }, lockedSlots[slot] and { leftText = "Locked" } or { leftText = "x" } } } end }
 IsPlayerSpell = function(id) return id == 1804 end
-RegisterAttributeDriver = function(f, attr, val) driverSet = val; driverAttr = attr end
+attrDrivers, stateDrivers = {}, {}
+RegisterAttributeDriver = function(f, attr, val) driverSet = val; driverAttr = attr
+  attrDrivers[f] = attrDrivers[f] or {}; attrDrivers[f][attr] = val end
+UnregisterAttributeDriver = function(f, attr) if attrDrivers[f] then attrDrivers[f][attr] = nil end end
+RegisterStateDriver = function(f, state, val) stateDrivers[f] = stateDrivers[f] or {}; stateDrivers[f][state] = val end
+UnregisterStateDriver = function(f, state) if stateDrivers[f] then stateDrivers[f][state] = nil end end
 combat = false
 InCombatLockdown = function() return combat end
 sectionTitles = {}
@@ -374,4 +379,31 @@ function EventRegistry:TriggerEvent(name, ...) for _, fn in ipairs(self.callback
 GameTooltip_SetDefaultAnchor = GameTooltip_SetDefaultAnchor or function() end
 RAID_CLASS_COLORS = RAID_CLASS_COLORS or { ROGUE = { r = 1, g = 0.96, b = 0.41 }, MAGE = { r = 0.25, g = 0.78, b = 0.92 } }
 UnitPowerMax = UnitPowerMax or function() return 100 end
+-- In combat the game blocks changes to secure frames: the class tools bar's frames error here
+-- if they are changed while InCombatLockdown() is true (call after the bar exists).
+function guardKitFrames()
+  local frames = { SCUI_ClassKit, SCUI_KitMenu }
+  for i = 1, 10 do table.insert(frames, _G["SCUI_KitButton" .. i]); table.insert(frames, _G["SCUI_KitMenuButton" .. i]) end
+  for _, f in pairs(frames) do
+    if f and not f.guarded then
+      f.guarded = true
+      for _, m in ipairs({ "SetAttribute", "Show", "Hide", "SetShown", "SetPoint", "ClearAllPoints", "SetWidth", "SetSize" }) do
+        local orig = f[m]
+        f[m] = function(...) if InCombatLockdown() then error("protected change in combat: " .. m) end return orig(...) end
+      end
+    end
+  end
+  if not driversGuarded then
+    driversGuarded = true
+    for _, n in ipairs({ "RegisterStateDriver", "UnregisterStateDriver", "RegisterAttributeDriver", "UnregisterAttributeDriver" }) do
+      local orig = _G[n]
+      _G[n] = function(...) if InCombatLockdown() then error(n .. " in combat") end return orig(...) end
+    end
+  end
+end
+function activeStateDrivers()
+  local n = 0
+  for _, t in pairs(stateDrivers) do for _ in pairs(t) do n = n + 1 end end
+  return n
+end
 return true

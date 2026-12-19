@@ -190,6 +190,20 @@ Remembers("demon", DEMONS)
 
 local function Shards() return Kit.Count(SHARD) end
 
+-- The demon a click would bring: your choice, or the Imp when that needs a shard you don't have.
+local function DemonToSummon()
+    local want = Preferred("demon", DEMONS)
+    if not want then return nil end
+    -- Everything but the Imp costs a shard.
+    for _, d in ipairs(DEMONS) do
+        if d[1] == want and d[3] and Shards() == 0 then want = KnowsAny({ 688 }) and "Summon Imp" or nil end
+    end
+    return want
+end
+
+-- Macro conditions under which a pet button is needed in combat: no pet, or a dead one.
+local PET_GONE = { "[nopet]", "[@pet,dead]" }
+
 Register({ key = "demonarmor", name = "Demon Armor", classes = Classes("WARLOCK"), order = 20,
     check = function()
         return SelfBuff({ "Demon Armor", "Demon Skin" }, function() return FirstKnown(DEMON_ARMOR) end, 180)
@@ -200,16 +214,18 @@ Register({ key = "demon", name = "Summon your demon", classes = Classes("WARLOCK
     check = function()
         if UnitExists("pet") and not UnitIsDead("pet") then return nil end
         if IsMounted() or UnitIsDeadOrGhost("player") then return nil end
-        local want = Preferred("demon", DEMONS)
-        if not want then return nil end
-        -- Everything but the Imp costs a shard.
-        for _, d in ipairs(DEMONS) do
-            if d[1] == want and d[3] and Shards() == 0 then want = KnowsAny({ 688 }) and "Summon Imp" or nil end
-        end
+        local want = DemonToSummon()
         if not want then return nil end
         local shards = Shards()
         return WithChoices({ icon = Kit.SpellIcon(want), macro = "/cast " .. want, spell = want,
             tip = { "No demon out." } }, "demon", DEMONS, function(d) return not d[3] or shards > 0 end)
+    end,
+    -- In a fight: armed with that demon, shown by the game if your demon dies or is gone.
+    combat = function()
+        local want = DemonToSummon()
+        if not want then return nil end
+        return { icon = Kit.SpellIcon(want), macro = "/cast " .. want, when = PET_GONE,
+            tip = { "Your demon is gone.", "Click: " .. want } }
     end })
 
 Register({ key = "healthstone", name = "Create Healthstone", classes = Classes("WARLOCK"), order = 30,
@@ -352,6 +368,10 @@ end
 local function WeaponEnchants()
     if not GetWeaponEnchantInfo then return false, 0, false, 0 end
     local hasMain, mainMs, _, _, hasOff, offMs = GetWeaponEnchantInfo()
+    -- hidden by the game: treat as "still on" (not yet known) rather than nag
+    if ns.IsSecret(hasMain) or ns.IsSecret(mainMs) or ns.IsSecret(hasOff) or ns.IsSecret(offMs) then
+        return true, math.huge, true, math.huge
+    end
     return hasMain, (mainMs or 0) / 1000, hasOff, (offMs or 0) / 1000
 end
 
@@ -394,6 +414,15 @@ Register({ key = "pet", name = "Your pet", classes = Classes("HUNTER"), order = 
             return { icon = Kit.SpellIcon(136), macro = "/cast Mend Pet",
                 tip = { ("Your pet is at %d%% health."):format(math.floor(hp / max * 100)) } }
         end
+    end,
+    -- In a fight: shown by the game when your pet dies or is gone. A dead pet is revived; with
+    -- no pet, Call Pet, and Revive Pet as a fallback (a dead pet that has left the world).
+    combat = function()
+        if not Kit.Known(883) then return nil end
+        local revive = Kit.Known(982)
+        return { icon = Kit.SpellIcon(revive and 982 or 883), when = PET_GONE,
+            macro = revive and "/cast [@pet,dead] Revive Pet; [nopet] Call Pet\n/cast [nopet] Revive Pet" or "/cast [nopet] Call Pet",
+            tip = { "Your pet is gone.", revive and "Click: revives it, or calls it." or "Click: calls it." } }
     end })
 
 Register({ key = "aspect", name = "Aspect", classes = Classes("HUNTER"), order = 21,
@@ -430,8 +459,27 @@ local KIND_ORDER = { "instant", "deadly", "wound", "crippling", "mind" }
 -- The weapon's own picture is the button (hover it to see which weapon). One click puts your
 -- chosen poison on it (or, if you haven't chosen or have none of it left, the first poison you
 -- have). Shift-click opens the poisons in your bags to choose another; that choice is kept.
-local function PoisonTool(slot, hand)
+-- The poisons in your bags for this weapon (your choice first), and the one a click puts on.
+local function PoisonChoices(slot, hand)
     local prefKey = slot == 16 and "poisonMH" or "poisonOH"
+    local pref = ns.db.kit[prefKey]
+    local entries = {}
+    for _, kind in ipairs(KIND_ORDER) do
+        local item = Kit.FirstOwned(POISONS[kind])
+        if item then
+            local entry = { icon = Kit.ItemIcon(item), name = Kit.ItemName(item), count = Kit.Count(item),
+                macro = ("/use item:%d\n/use %d"):format(item, slot), current = kind == pref,
+                pick = function() ns.db.kit[prefKey] = kind end,
+                tip = { "Puts it on your " .. hand .. "." } }
+            if entry.current then table.insert(entries, 1, entry) else table.insert(entries, entry) end
+        end
+    end
+    if #entries == 0 then return nil end
+    local chosen = entries[1].current and entries[1] or nil
+    return entries, chosen or entries[1] -- (what one click puts on)
+end
+
+local function PoisonTool(slot, hand)
     return function()
         if UnitIsDeadOrGhost("player") or IsMounted() then return nil end
         local isWeapon, link = IsWeapon(slot)
@@ -440,21 +488,8 @@ local function PoisonTool(slot, hand)
         local has, left = hasMain, mainLeft
         if slot == 17 then has, left = hasOff, offLeft end
         if has and left > 180 then return nil end
-        local pref = ns.db.kit[prefKey]
-        local entries = {}
-        for _, kind in ipairs(KIND_ORDER) do
-            local item = Kit.FirstOwned(POISONS[kind])
-            if item then
-                local entry = { icon = Kit.ItemIcon(item), name = Kit.ItemName(item), count = Kit.Count(item),
-                    macro = ("/use item:%d\n/use %d"):format(item, slot), current = kind == pref,
-                    pick = function() ns.db.kit[prefKey] = kind end,
-                    tip = { "Puts it on your " .. hand .. "." } }
-                if entry.current then table.insert(entries, 1, entry) else table.insert(entries, entry) end
-            end
-        end
-        if #entries == 0 then return nil end
-        local chosen = entries[1].current and entries[1] or nil
-        local quick = chosen or entries[1] -- what one click puts on
+        local entries, quick = PoisonChoices(slot, hand)
+        if not entries then return nil end
         return { icon = GetInventoryItemTexture("player", slot) or "Interface\\Icons\\INV_Sword_04",
             corner = quick.icon, menu = entries, macro = quick.macro, after = quick.pick,
             alert = not has and { 0.25, 1, 0.3 } or nil, -- no poison at all: a green glow you'll notice
@@ -464,10 +499,31 @@ local function PoisonTool(slot, hand)
     end
 end
 
+-- In a fight: armed whenever you have a poison for the weapon (no macro condition can tell a
+-- missing poison), dimmed while the weapon still has one and lit when it has none.
+local function PoisonCombat(slot, hand)
+    return function()
+        if not IsWeapon(slot) then return nil end
+        local _, quick = PoisonChoices(slot, hand)
+        if not quick then return nil end
+        return { icon = GetInventoryItemTexture("player", slot) or "Interface\\Icons\\INV_Sword_04",
+            corner = quick.icon, macro = quick.macro, after = quick.pick, when = { "[combat]" },
+            tip = { "Click: put on " .. quick.name .. " (" .. hand .. ")" },
+            shade = function() -- "on", "off", or nil when the game hides it
+                local ok, hasMain, _, _, _, hasOff = pcall(GetWeaponEnchantInfo)
+                if not ok then return nil end
+                local has = hasMain
+                if slot == 17 then has = hasOff end
+                if ns.IsSecret(has) then return nil end
+                return has and "on" or "off"
+            end }
+    end
+end
+
 Register({ key = "poisonmh", name = "Main-hand poison", classes = Classes("ROGUE"), order = 20,
-    check = PoisonTool(16, "main hand") })
+    check = PoisonTool(16, "main hand"), combat = PoisonCombat(16, "main hand") })
 Register({ key = "poisonoh", name = "Off-hand poison", classes = Classes("ROGUE"), order = 21,
-    check = PoisonTool(17, "off hand") })
+    check = PoisonTool(17, "off hand"), combat = PoisonCombat(17, "off hand") })
 
 -- === SETTINGS COMMANDS ========================================================
 

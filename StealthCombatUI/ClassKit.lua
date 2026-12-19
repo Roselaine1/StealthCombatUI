@@ -8,7 +8,9 @@
 --   drag the grip on the left to move the bar
 --
 -- The buttons are secure macro buttons (the game runs the cast on your click), so they can
--- only be changed out of combat. In combat the bar dims and the buttons do nothing.
+-- only be changed out of combat. In combat the bar dims and the buttons do nothing, except
+-- the ones a fight can need (your demon or pet, poisons): those are armed just before the
+-- fight starts, and the game itself shows them when they're needed (see Arm below).
 --
 -- The tools themselves live in ClassTools.lua and Buffs.lua; this file is the bar plus the
 -- small helpers they share (ns.Kit).
@@ -200,6 +202,10 @@ function Kit.Recall(key) return ns.charDB.kitMemory[key] end
 -- { icon, macro, name, count, current, pick = function() remember it end, tip }. With only a
 -- menu, clicking the button opens it. With a menu and a macro too (the poisons), one click does
 -- the macro and Shift-click opens the menu to choose something else.
+-- A tool a fight can need also has combat = function() returning nil or { icon, macro, corner,
+-- tip, after, when = { macro conditions under which the game shows it, e.g. "[nopet]" },
+-- shade = function() return "on" (dim it), "off" (light it up) or nil end }. It's read out of
+-- combat, just before the fight, since nothing secure can change during one.
 
 local tools = {}
 -- This class's tools, in order (the settings window makes an on/off button for each).
@@ -436,8 +442,26 @@ local function Build()
     bar:Hide()
 end
 
+-- === ARMED FOR COMBAT =========================================================
+-- [button] = combat form, while a fight is on. The game shows and hides these buttons itself
+-- (a state driver on the macro conditions), so nothing here touches them until it's over.
+local armed = {}
+local barDriven = false
+local IN_COMBAT_TYPE = "[combat] none; macro" -- the usual buttons do nothing in combat
+
+local function Disarm()
+    for b in pairs(armed) do
+        UnregisterStateDriver(b, "visibility")
+        if RegisterAttributeDriver then RegisterAttributeDriver(b, "type", IN_COMBAT_TYPE) end
+        armed[b] = nil
+    end
+    if barDriven then UnregisterStateDriver(bar, "visibility"); barDriven = false end
+    for _, b in ipairs(buttons) do b:SetAlpha(1) end
+end
+
 local function Refresh()
     if not ns.db or InCombatLockdown() then return end
+    if next(armed) or barDriven then Disarm() end
     if not ns.db.kit.enabled then
         if bar then bar:Hide() end
         return
@@ -457,6 +481,7 @@ local function Refresh()
     end
     if #jobs == 0 then
         HideMenu()
+        for _, b in ipairs(buttons) do b.tool, b.job = nil, nil; b:Hide() end
         if bar then bar:Hide() end
         return
     end
@@ -504,12 +529,101 @@ end
 Kit.Refresh = Refresh
 ns.KitRefresh = Refresh
 
--- Many events come in bursts: refresh at most four times a second.
+-- In a fight: dim an armed button whose job is still done (a weapon still poisoned), light it
+-- up when it isn't. Only alpha and a glow texture change, which the game allows in combat.
+local function Shade()
+    for b, form in pairs(armed) do
+        local state
+        if form.shade then
+            local ok, s = pcall(form.shade)
+            if ok then state = s end
+        end
+        b:SetAlpha(state == "on" and 0.4 or 1)
+        if state == "off" then
+            b.alert:SetVertexColor(0.25, 1, 0.3)
+            if not b.alert:IsShown() then
+                b.alert:Show()
+                if b.alertPulse then b.alertPulse:Play() end
+            end
+        elseif b.alert:IsShown() then
+            b.alert:Hide()
+            if b.alertPulse then b.alertPulse:Stop() end
+        end
+    end
+end
+
+-- Just before a fight (PLAYER_REGEN_DISABLED comes before the lockdown, the last moment secure
+-- buttons can change): each tool's combat form gets a button, works in combat, and a state
+-- driver lets the game show it when its macro conditions say so.
+local function Arm()
+    if InCombatLockdown() or not ns.db or not ns.db.kit.enabled or not RegisterStateDriver then return end
+    local forms, now = {}, GetTime()
+    for _, tool in ipairs(tools) do
+        if tool.combat and ForMe(tool) and (snoozed[tool.key] or 0) < now then
+            local ok, form = pcall(tool.combat)
+            if ok and type(form) == "table" and form.macro and form.when then
+                form.tool = tool
+                table.insert(forms, form)
+            end
+        end
+    end
+    if #forms == 0 then return end
+    if not bar then Build() end
+    local used, byTool = 0, {}
+    if bar:IsShown() then
+        for i, b in ipairs(buttons) do
+            if b:IsShown() and b.tool then used = i; byTool[b.tool.key] = b end
+        end
+    end
+    local when, seen = {}, {}
+    for _, form in ipairs(forms) do
+        local b = byTool[form.tool.key] -- its usual button, if it's out already
+        if not b and used < MAX_BUTTONS then used = used + 1; b = buttons[used] end
+        if b then
+            if menu and menu.owner == b then menu:Hide() end
+            b.tool, b.job = form.tool, form
+            b:SetAttribute("macrotext", form.macro)
+            if UnregisterAttributeDriver then UnregisterAttributeDriver(b, "type") end
+            b:SetAttribute("type", "macro")
+            b.icon:SetTexture(form.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+            b.badge:SetText("")
+            b.corner:SetTexture(form.corner)
+            b.corner:SetShown(form.corner ~= nil)
+            b.arrow:Hide()
+            b.alert:Hide()
+            if b.alertPulse then b.alertPulse:Stop() end
+            RegisterStateDriver(b, "visibility", table.concat(form.when, " show; ") .. " show; hide")
+            armed[b] = form
+            for _, c in ipairs(form.when) do
+                if not seen[c] then seen[c] = true; table.insert(when, c) end
+            end
+        end
+    end
+    bar:SetWidth(3 + GRIP + GAP + used * (SIZE + GAP) + 3)
+    -- With nothing else on it, the bar shows when one of its armed buttons does.
+    local others = false
+    for i = 1, used do
+        local b = buttons[i]
+        if not armed[b] and b:IsShown() then others = true end
+    end
+    if others then
+        bar:Show()
+    else
+        RegisterStateDriver(bar, "visibility", table.concat(when, " show; ") .. " show; hide")
+        barDriven = true
+    end
+end
+
+-- Many events come in bursts: refresh at most four times a second (in a fight, only the
+-- armed buttons' shading can change).
 local queued = false
 local function Soon()
     if queued then return end
     queued = true
-    C_Timer.After(0.25, function() queued = false; Refresh() end)
+    C_Timer.After(0.25, function()
+        queued = false
+        if InCombatLockdown() then Shade() else Refresh() end
+    end)
 end
 Kit.Soon = Soon
 
@@ -524,12 +638,31 @@ ns.On("UNIT_AURA", function(_, unit)
     end
 end)
 ns.On("UNIT_HEALTH", function(_, unit) if unit == "pet" or (type(unit) == "string" and unit:find("^party")) then Soon() end end)
-ns.On("PLAYER_REGEN_ENABLED", function() if bar then bar:SetAlpha(1) end Soon() end)
+ns.On("PLAYER_REGEN_ENABLED", function()
+    if bar then bar:SetAlpha(1) end
+    Refresh() -- (takes the armed buttons back first)
+    Soon()
+end)
 -- In combat the bar steps back (its buttons can't be used then), but not so far that a
--- glowing warning (no poison on a weapon) gets lost.
-ns.On("PLAYER_REGEN_DISABLED", function() if bar then bar:SetAlpha(bar.alerting and 0.85 or 0.35) end end)
+-- glowing warning (no poison on a weapon) gets lost. Armed buttons stay at full strength:
+-- then the other buttons step back one by one instead of the whole bar.
+ns.On("PLAYER_REGEN_DISABLED", function()
+    if menu and menu:IsShown() then menu:Hide() end
+    Refresh()
+    Arm()
+    if not bar then return end
+    if next(armed) then
+        bar:SetAlpha(1)
+        for _, b in ipairs(buttons) do
+            if not armed[b] then b:SetAlpha(b.job and b.job.alert and 0.85 or 0.35) end
+        end
+        Shade()
+    else
+        bar:SetAlpha(bar.alerting and 0.85 or 0.35)
+    end
+end)
 -- Range, timers and buffs running low don't all announce themselves: look again every 2s.
-ns.OnLoad(function() C_Timer.NewTicker(2, function() if not InCombatLockdown() then Refresh() end end) end)
+ns.OnLoad(function() C_Timer.NewTicker(2, function() if InCombatLockdown() then Shade() else Refresh() end end) end)
 
 -- === COMMAND ==================================================================
 
