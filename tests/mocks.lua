@@ -51,7 +51,12 @@ function Frame(kind)
     if a and a[4] then return a[1], a[2], a[3], a[4], a[5] end return "CENTER", nil, nil, 10, 20 end
   f.scale = 1
   f.GetFrameLevel = function(self) return self.frameLevel or 1 end
-  f.SetFrameLevel = function(self, v) self.frameLevel = v end
+  f.SetFrameLevel = function(self, v) if not self.fixedLevel then self.frameLevel = v end end
+  -- strata and fixed strata/level like the client: a fixed one ignores the setter (silently)
+  f.GetFrameStrata = function(self) return self.strata end
+  f.SetFrameStrata = function(self, v) if not self.fixedStrata then self.strata = v end end
+  f.SetFixedFrameStrata = function(self, v) self.fixedStrata = v and true or false end
+  f.SetFixedFrameLevel = function(self, v) self.fixedLevel = v and true or false end
   f.GetEffectiveAlpha = function(self) return self.alpha or 1 end
   f.SetValue = function(self, v) self.value = v end
   f.SetMinMaxValues = function(self, a, b) self.minV, self.maxV = a, b end

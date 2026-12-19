@@ -3254,6 +3254,157 @@ do
   issecurevariable = realSecure
 end
 
+-- Minimap button gatherer: nothing under the panel's dark background, whatever way an addon built its
+-- button, and the gatherer itself kept clear of the game's own minimap buttons (the dungeon finder's).
+do
+  local G = ns.MinimapGather
+  local RANK = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
+  -- the real client's hooksecurefunc: the hook runs after the frame's own function, on that frame only
+  local realHook = hooksecurefunc
+  hooksecurefunc = function(a, b, c)
+    if type(a) == "table" then
+      local orig = a[b]
+      if type(orig) == "function" then a[b] = function(...) local r = { orig(...) }; c(...); return unpack(r) end end
+    else realHook(a, b, c) end
+  end
+  -- a frame that behaves like the client's: strata spreads to children that aren't fixed, a parent's
+  -- level change lifts its children above it, and fixed ones ignore both
+  local function Real(kind, name, parent, w)
+    local f = CreateFrame(kind or "Button", name, parent)
+    f.kids = {}
+    f.strata, f.frameLevel = "MEDIUM", 1
+    f.GetName = function() return name end
+    f.GetObjectType = function() return kind or "Button" end
+    f.SetParent = function(self, p) self.parent = p end
+    f.GetParent = function(self) return self.parent end
+    f.IsProtected = function() return false end
+    f.GetWidth = function() return w or 31 end
+    f.GetChildren = function(self) return unpack(self.kids) end
+    f.SetFrameStrata = function(self, s)
+      if self.fixedStrata then return end
+      self.strata = s
+      for _, k in ipairs(self.kids) do k:SetFrameStrata(s) end
+    end
+    f.SetFrameLevel = function(self, v)
+      if self.fixedLevel then return end
+      local d = v - (self.frameLevel or 0)
+      self.frameLevel = v
+      for _, k in ipairs(self.kids) do if not k.fixedLevel then k:SetFrameLevel(math.max(v + 1, (k.frameLevel or 0) + d)) end end
+    end
+    if parent and parent.kids then table.insert(parent.kids, f) end
+    f:Show()
+    return f
+  end
+  local function above(f, back)
+    local a, b = RANK[f.strata or ""] or 0, RANK[back.strata or ""] or 0
+    if a ~= b then return a > b end
+    return (f.frameLevel or 0) > (back.frameLevel or 0)
+  end
+  local function allAbove(f, back)
+    if not above(f, back) then return false end
+    for _, k in ipairs(f.kids or {}) do if not allAbove(k, back) then return false end end
+    return true
+  end
+  -- LibDBIcon-1.0 (current): MEDIUM strata, level 8, both fixed; its textures are on the button itself
+  local ldb = Real("Button", "LibDBIcon10_WeakAuras", Minimap)
+  ldb.strata, ldb.frameLevel = "MEDIUM", 8
+  ldb:SetFixedFrameStrata(true); ldb:SetFixedFrameLevel(true)
+  -- an older hand-made one: a holder frame with the clickable button inside it
+  local holder = Real("Frame", "OldStatsMinimapFrame", Minimap)
+  local inner = Real("Button", "OldStatsMinimapFrameButton", holder)
+  inner.frameLevel = 2
+  -- a button with a fixed low level only
+  local fixedLvl = Real("Button", "FixedLevelMinimapButton", Minimap)
+  fixedLvl.frameLevel = 2; fixedLvl:SetFixedFrameLevel(true)
+  -- a button whose icon is a child frame its addon pinned to LOW strata
+  local lowKid = Real("Button", "PinnedIconMinimapButton", Minimap)
+  local lowIcon = Real("Frame", nil, lowKid)
+  lowIcon.strata = "LOW"; lowIcon:SetFixedFrameStrata(true)
+  local realKids = Minimap.GetChildren
+  local kids = { ldb, holder, fixedLvl, lowKid }
+  Minimap.GetChildren = function() return unpack(kids) end
+  local realSecure = issecurevariable
+  issecurevariable = function() return false, "SomeAddon" end
+  G.Scan()
+  scripts[G.button].OnClick(G.button, "LeftButton")
+  local back = G.backdrop
+  ok(back and back ~= G.panel, "minimap gatherer: the dark background is its own frame, kept under the buttons")
+  ok(ldb.parent == G.panel and holder.parent == G.panel and fixedLvl.parent == G.panel and lowKid.parent == G.panel, "minimap gatherer: (test setup: all four gathered)")
+  ok(allAbove(ldb, back), "minimap gatherer: a LibDBIcon button (fixed MEDIUM strata and level) draws above the background")
+  ok(allAbove(holder, back), "minimap gatherer: a holder frame's button inside it draws above the background")
+  ok(allAbove(fixedLvl, back), "minimap gatherer: a button with a fixed low level draws above the background")
+  ok(allAbove(lowKid, back), "minimap gatherer: a child pinned to a lower strata draws above the background")
+  ok(inner.frameLevel > holder.frameLevel, "minimap gatherer: a child stays above its parent")
+  -- the addon lowers them again later
+  ldb:SetFixedFrameStrata(false); ldb:SetFrameStrata("LOW"); ldb:SetFrameLevel(1)
+  inner:SetFrameStrata("BACKGROUND")
+  ok(allAbove(ldb, back) and allAbove(holder, back), "minimap gatherer: lowered again by their addon: lifted straight back")
+  ok(not above(back, G.panel) and (RANK[back.strata] or 9) <= RANK.DIALOG, "minimap gatherer: the background stays below the panel")
+  scripts[G.button].OnClick(G.button, "LeftButton")
+  Minimap.GetChildren = realKids
+  issecurevariable = realSecure
+
+  -- placement: clear of the game's own minimap buttons
+  local function angleNow()
+    local a = G.button.anchors[#G.button.anchors]
+    return (math.deg((math.atan2 or math.atan)(a[5], a[4])) + 360) % 360
+  end
+  local function GameButton(name, deg)
+    local b = Frame("Button")
+    _G[name] = b
+    local r = 140 / 2 + 10
+    local cx, cy = 100 + math.cos(math.rad(deg)) * r, 100 + math.sin(math.rad(deg)) * r
+    b.GetRect = function() return cx - 16, cy - 16, 32, 32 end
+    b.GetName = function() return name end
+    return b
+  end
+  local function clearOf(b)
+    local x, y = 100 + G.button.anchors[#G.button.anchors][4], 100 + G.button.anchors[#G.button.anchors][5]
+    local l, btm, w, h = b:GetRect()
+    return x + 15.5 <= l or x - 15.5 >= l + w or y + 15.5 <= btm or y - 15.5 >= btm + h
+  end
+  -- the modern minimap's own buttons: mail top-left, difficulty, the landing page and queue bottom-left,
+  -- zoom bottom-right, the calendar top-right, and StealthCombatUI's own button on the left
+  local modern = { { "MiniMapMailFrame", 140 }, { "MiniMapInstanceDifficulty", 120 }, { "ExpansionLandingPageMinimapButton", 200 },
+    { "QueueStatusButton", 228 }, { "MinimapZoomIn", 305 }, { "MinimapZoomOut", 320 }, { "GameTimeFrame", 45 },
+    { "StealthCombatUI_MinimapBtn", 185 } }
+  local made = {}
+  local realOurs = StealthCombatUI_MinimapBtn
+  for _, m in ipairs(modern) do made[#made + 1] = GameButton(m[1], m[2]) end
+  local queue = QueueStatusButton
+  local db = ns.db.minimapGather
+  local saved, moved = db.angle, db.moved
+  db.angle, db.moved = 225, nil
+  G.Place()
+  local free = true
+  for _, b in ipairs(made) do if not clearOf(b) then free = false end end
+  ok(free, "minimap gatherer: by default it sits clear of every game minimap button (at " .. math.floor(angleNow() + 0.5) .. "°)")
+  ok(db.angle ~= 225, "minimap gatherer: the old default spot (where the dungeon finder's button is) is moved off")
+  -- you dragged it onto the queue button's spot: it slides off while that's shown, and comes back after
+  db.angle, db.moved = 228, true
+  G.Place()
+  ok(clearOf(queue), "minimap gatherer: the dungeon finder's button is shown there: it slides clear")
+  ok(math.abs(angleNow() - 228) < 60, "minimap gatherer: to the nearest clear spot along the edge (" .. math.floor(angleNow()) .. "°)")
+  ok(db.angle == 228, "minimap gatherer: your own spot is kept")
+  queue:Hide()
+  if scripts[queue] and scripts[queue].OnHide then scripts[queue].OnHide(queue) end
+  ok(math.abs(angleNow() - 228) < 0.5, "minimap gatherer: the queue button hides: it goes back to your spot")
+  queue:Show()
+  if scripts[queue] and scripts[queue].OnShow then scripts[queue].OnShow(queue) end
+  ok(clearOf(queue), "minimap gatherer: you queue again: it slides off again")
+  -- a spot you chose that's clear stays exactly there
+  db.angle = 270
+  G.Place()
+  ok(math.abs(angleNow() - 270) < 0.5, "minimap gatherer: a spot of yours that's clear is kept as it is")
+  -- above the game's minimap buttons, so nothing covers it
+  ok((RANK[G.button.strata] or 0) > RANK.MEDIUM, "minimap gatherer: it draws above the game's minimap buttons")
+  for _, m in ipairs(modern) do _G[m[1]] = nil end
+  StealthCombatUI_MinimapBtn = realOurs
+  db.angle, db.moved = saved, moved
+  G.Place()
+  hooksecurefunc = realHook
+end
+
 -- BRD pickpocket route: the steps in a small window with a map of the path, moving on as you pick
 -- === BRD: FINDING WHERE YOU ARE ===============================================
 -- A simulated camera: the game's navigation marker lands on screen where a flight point would be seen.

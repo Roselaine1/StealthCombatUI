@@ -125,7 +125,8 @@ ns.DEFAULTS = {
     },
     minimapGather = {
         enabled = true,           -- one minimap button holding every addon's minimap button (MinimapGather.lua)
-        angle   = 225,            -- where it sits on the minimap's edge
+        angle   = 265,            -- where it sits on the minimap's edge (below it, clear of the game's buttons)
+        moved   = false,          -- you dragged it (the old default, 225, is only moved off if you didn't)
         columns = 6,              -- buttons per row in its panel
         open    = false,
     },
@@ -561,7 +562,7 @@ ns.MODULE_INFO = {
     { key = "Merchant",    cat = "gear",      label = "Merchant",            desc = "Sells gray items and repairs your gear at vendors." },
     { key = "Lure",        cat = "gear",      label = "Lure button",         desc = "One click puts your best lure on your fishing pole.", setting = "lure.enabled" },
     { key = "Narrator",    cat = "social",    label = "Narrator captions",   desc = "A detective's voice-over as subtitles, now and then: a lockbox cracked, a fat pickpocket haul, slipping out of a fight, a rare dead, a capital at night, dying. Rarely, and never mid-fight. Salty unless you pick clean language.", setting = "narrator.enabled" },
-    { key = "MinimapGather", cat = "interface", label = "Minimap button gatherer", desc = "One button on the minimap holds every other addon's minimap button: click it to show or hide them. The game's own minimap buttons and StealthCombatUI's stay put. Drag it around the minimap's edge.", setting = "minimapGather.enabled" },
+    { key = "MinimapGather", cat = "interface", label = "Minimap button gatherer", desc = "One button on the minimap holds every other addon's minimap button: click it to show or hide them. The game's own minimap buttons and StealthCombatUI's stay put. Drag it around the minimap's edge; it steps aside while the game's own buttons (the dungeon finder's) are where it sits.", setting = "minimapGather.enabled" },
     { key = "BRDRoute",    cat = "class",     label = "BRD pickpocket route", desc = "In Blackrock Depths, a window with a map of the best-coin pickpocket route from the entrance to the end: the next group to pick glows, done stops fade, and it moves on as you pick. Counts the run's picks and coin.", classes = { ROGUE = true }, setting = "brdRoute.enabled" },
     { key = "Training",    cat = "class",     label = "Training tab", desc = "A Training tab in your spellbook, after the school tabs: every spell your class learns in WoW: Forever, level by level. What you can train now comes first with its price, then what's left; arrows show the other classes. Visiting your trainer fills in real prices and corrects levels." },
     { key = "Tumblers",    cat = "class",     label = "Lockpicking tumblers", desc = "While Pick Lock casts, a lock above the cast bar: its pins click up one by one, then the plug turns (or the pins drop if it fails).", classes = { ROGUE = true }, setting = "tumblers.enabled" },

@@ -4,7 +4,9 @@
 -- and addons that only sit in the game's addon list menu): click it and they open in a small
 -- panel beside it, click again and they tuck away. The game's own minimap buttons (tracking, mail,
 -- the clock, zoom...) and StealthCombatUI's own button stay where they are. Buttons an addon makes
--- later are gathered too. Drag the gatherer around the minimap's edge to move it.
+-- later are gathered too. Drag the gatherer around the minimap's edge to move it; it keeps clear of the
+-- game's own minimap buttons (the dungeon finder's queue button above all), sliding along the edge
+-- while one of them is shown where it sits.
 -- (The same idea as MinimapButtonButton by syndenbock, written for this UI.)
 
 local _, ns = ...
@@ -16,6 +18,13 @@ local Atan2 = math.atan2 or math.atan
 ns.MinimapGather = G
 
 local SIZE, GAP, PAD, HEAD = 32, 3, 7, 16
+-- Where the gatherer sits by default: straight below the minimap, between the bottom-left buttons
+-- (the expansion landing page and the dungeon finder's queue button, around 225°) and the zoom
+-- buttons (bottom-right), and away from StealthCombatUI's own button (185°). The old default, 225°,
+-- was right under the queue button.
+local DEFAULT_ANGLE, OLD_DEFAULT = 265, 225
+local STRATA = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
+local STRATA_NAME = { "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP" }
 local ICON = "Interface\\Icons\\INV_Misc_Bag_10_Black"
 
 -- The game's own minimap parts: never gathered.
@@ -41,7 +50,18 @@ local function Call(frame, method, ...)
 end
 
 local gathered, order = {}, {}
-local button, panel
+local button, panel, backdrop
+
+-- A plain number from the game, or nil (a hidden value is never compared).
+local function Num(v)
+    if v == nil or ns.IsSecret(v) or type(v) ~= "number" then return nil end
+    return v
+end
+local function Rank(f)
+    local s = Call(f, "GetFrameStrata")
+    if s == nil or ns.IsSecret(s) or type(s) ~= "string" then return nil end
+    return STRATA[s]
+end
 
 -- === WHICH BUTTONS ============================================================
 
@@ -87,18 +107,83 @@ local function Shown()
     return list
 end
 
--- Every gathered button draws above the panel's background. Some addons keep their button at a
--- low frame level (or set it again later), which put it under the dark background: still
--- clickable, but dimmed. Lift it, and lift it again whenever its addon lowers it.
+-- Every gathered button draws above the panel's dark background, all of it. Why some didn't:
+-- LibDBIcon-1.0 (most addons' minimap buttons) builds its buttons with SetFixedFrameStrata(true)
+-- and SetFixedFrameLevel(true) at MEDIUM / level 8, and on a fixed frame SetFrameStrata and
+-- SetFrameLevel silently do nothing, so they stayed MEDIUM under the DIALOG panel. Others hold their
+-- icon in a child frame with a strata or level of its own. So: unfix and lift the button AND every
+-- frame inside it (each child kept above its parent, in the same order), and lift again whenever its
+-- addon lowers any of them (secure hooks; the addon's functions are never replaced). The background
+-- is a frame of its own below the panel (see Build), dropped lower still if something can't be lifted.
 local lifting = false
-local function Lift(f)
+local relift = setmetatable({}, { __mode = "k" }) -- frame -> the gathered button it belongs to
+local stuck -- the lowest strata a gathered frame was left in, if any couldn't be lifted to DIALOG
+
+local Lift
+local function Watch(f, root)
+    if relift[f] then relift[f] = root return end
+    relift[f] = root
+    local function again(self) local r = relift[self] if r then Lift(r) end end
+    pcall(hooksecurefunc, f, "SetFrameLevel", again)
+    pcall(hooksecurefunc, f, "SetFrameStrata", again)
+end
+
+local function Kids(f)
+    if not (f and f.GetChildren) then return {} end
+    local kids = { pcall(f.GetChildren, f) }
+    if not table.remove(kids, 1) then return {} end
+    return kids
+end
+
+-- f and everything inside it to DIALOG, f at least at level; returns how many frames it touched
+local function LiftTree(f, level, root, depth, budget)
+    if budget <= 0 or Call(f, "IsForbidden") then return 0 end
+    -- a secure frame inside an addon's button can't be changed in a fight: left for after it
+    if InCombatLockdown and InCombatLockdown() and Call(f, "IsProtected") then return 0 end
+    Watch(f, root)
+    -- the children's places before the parent moves (the client shifts unfixed ones itself)
+    local kids, was = Kids(f), Num(Call(f, "GetFrameLevel")) or 0
+    local before = {}
+    for i, k in ipairs(kids) do before[i] = Num(Call(k, "GetFrameLevel")) end
+    Call(f, "SetFixedFrameStrata", false)
+    Call(f, "SetFixedFrameLevel", false)
+    local r = Rank(f)
+    if not r or r < STRATA.DIALOG then Call(f, "SetFrameStrata", "DIALOG") end
+    local cur = Num(Call(f, "GetFrameLevel"))
+    if not cur or cur < level then Call(f, "SetFrameLevel", level) end
+    r = Rank(f)
+    if r and r < STRATA.DIALOG and (not stuck or r < stuck) then stuck = r end
+    local now = Num(Call(f, "GetFrameLevel")) or level
+    local used = 1
+    if depth < 6 then
+        for i, k in ipairs(kids) do
+            if type(k) == "table" then
+                local gap = math.max(1, (before[i] or 0) - was)
+                used = used + LiftTree(k, math.min(now + gap, 9000), root, depth + 1, budget - used)
+            end
+        end
+    end
+    return used
+end
+
+-- The background sits a strata under the panel (HIGH), or lower still, under anything that
+-- couldn't be lifted (an addon that fixes its strata again in a way that can't be undone).
+local function SinkBackdrop()
+    if not backdrop then return end
+    local r = math.min(STRATA.HIGH, stuck and stuck - 1 or STRATA.HIGH)
+    if r < 1 then r = 1 end
+    Call(backdrop, "SetFrameStrata", STRATA_NAME[r])
+    Call(backdrop, "SetFrameLevel", 0)
+end
+
+function Lift(f)
     if lifting or not panel then return end
     lifting = true
-    Call(f, "SetFrameStrata", "DIALOG")
-    Call(f, "SetFrameLevel", (Call(panel, "GetFrameLevel") or 1) + 3)
+    pcall(LiftTree, f, (Call(panel, "GetFrameLevel") or 1) + 3, f, 0, 200)
+    if stuck then SinkBackdrop() end
     -- shown in full: stop a fade its addon started, and undo one it already applied
     if type(f.fadeOut) == "table" and f.fadeOut.Stop then pcall(f.fadeOut.Stop, f.fadeOut) end
-    local a = Call(f, "GetAlpha")
+    local a = Num(Call(f, "GetAlpha"))
     if a and a < 1 then Call(f, "SetAlpha", 1) end
     lifting = false
 end
@@ -112,6 +197,7 @@ local function Layout()
     panel:SetSize(PAD * 2 + cols * SIZE + (cols - 1) * GAP, PAD * 2 + HEAD + rows * SIZE + (rows - 1) * GAP)
     if panel.count then panel.count:SetText(n) end
     placing = true
+    stuck = nil
     for i, f in ipairs(shown) do
         local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
         Lift(f)
@@ -126,6 +212,7 @@ local function Layout()
         end)
     end
     placing = false
+    SinkBackdrop()
     -- beside the button, toward the middle of the screen (so it doesn't sit over the minimap)
     local bx = Call(button, "GetCenter") or 0
     local half = (Call(UIParent, "GetWidth") or 0) / 2
@@ -148,10 +235,8 @@ local function Gather(f)
     gathered[f] = { parent = Call(f, "GetParent") }
     order[#order + 1] = f
     Call(f, "SetParent", panel)
-    Call(f, "SetFrameStrata", "DIALOG")
+    Lift(f)
     pcall(hooksecurefunc, f, "SetPoint", KeepInPanel)
-    pcall(hooksecurefunc, f, "SetFrameLevel", Lift)
-    pcall(hooksecurefunc, f, "SetFrameStrata", Lift)
     pcall(hooksecurefunc, f, "SetAlpha", Lift)
     if type(f.fadeOut) == "table" then pcall(hooksecurefunc, f.fadeOut, "Play", function() Lift(f) end) end
     if f.HookScript then
@@ -250,14 +335,102 @@ function G.Count() return #Shown() end
 
 -- === THE BUTTON ===============================================================
 
-local function Place()
-    local rad = math.rad(DB().angle or 225)
-    local w = Minimap:GetWidth() or 140
+-- The game's own minimap buttons it must keep clear of: the named ones above, and any other named
+-- frame the game hung on the minimap (Forever adds its own). Only their places are read; they are
+-- never moved or changed.
+local watched = {}
+local Place
+local function Obstacles()
+    local list, seen = {}, {}
+    local function add(f)
+        if type(f) ~= "table" or seen[f] or f == button or gathered[f] then return end
+        seen[f] = true
+        list[#list + 1] = f
+    end
+    for name in pairs(BLIZZARD) do
+        if name ~= "SCUI_MinimapGather" then add(_G[name]) end
+    end
+    for _, parent in ipairs({ Minimap, MinimapCluster or false }) do
+        if parent then
+            for _, f in ipairs(Kids(parent)) do
+                local name = Call(f, "GetName")
+                if type(name) == "string" and not ns.IsSecret(name) and not MadeByAddon(name) then add(f) end
+            end
+        end
+    end
+    return list
+end
+
+-- A shown, button-sized frame's box on the screen (in screen pixels), or nil.
+local function Box(f)
+    if not (Call(f, "IsVisible") or (f.IsVisible == nil and Call(f, "IsShown"))) then return nil end
+    local l, b, w, h = Call(f, "GetRect")
+    l, b, w, h = Num(l), Num(b), Num(w), Num(h)
+    if not (l and b and w and h) or w < 4 or h < 4 or w > 64 or h > 64 then return nil end -- not a button (the cluster, the border)
+    local s = Num(Call(f, "GetEffectiveScale")) or 1
+    return l * s, b * s, (l + w) * s, (b + h) * s
+end
+
+-- Re-check when one of them shows or hides (once per frame; out of combat, so no game frame is
+-- touched while it matters). Only our own button ever moves.
+local function WatchObstacle(f)
+    if watched[f] or not f.HookScript then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    watched[f] = true
+    local again = function() if button then Place() end end
+    pcall(f.HookScript, f, "OnShow", again)
+    pcall(f.HookScript, f, "OnHide", again)
+end
+
+local function Spot(deg, r)
+    local rad = math.rad(deg)
+    return math.cos(rad) * r, math.sin(rad) * r
+end
+
+-- Your chosen spot, or the nearest clear one along the edge while a game button is shown there.
+local function ClearAngle(want, r)
+    local mx, my = Call(Minimap, "GetCenter")
+    mx, my = Num(mx), Num(my)
+    if not (mx and my) then return want end
+    local s = Num(Call(Minimap, "GetEffectiveScale")) or 1
+    local half = (SIZE / 2) * s
+    local boxes = {}
+    for _, f in ipairs(Obstacles()) do
+        WatchObstacle(f)
+        local l, b, rt, t = Box(f)
+        if l then boxes[#boxes + 1] = { l, b, rt, t } end
+    end
+    local function free(deg)
+        local dx, dy = Spot(deg, r)
+        local x, y = (mx + dx) * s, (my + dy) * s
+        for _, o in ipairs(boxes) do
+            if x + half > o[1] + 1 and x - half < o[3] - 1 and y + half > o[2] + 1 and y - half < o[4] - 1 then return false end
+        end
+        return true
+    end
+    if free(want) then return want end
+    for step = 5, 180, 5 do
+        if free(want + step) then return want + step end
+        if free(want - step) then return want - step end
+    end
+    return want
+end
+
+local dragging = false
+function Place()
+    local db = DB()
+    -- the old default sat right under the dungeon finder's queue button: move it, unless you put it there
+    if not db.moved and db.angle == OLD_DEFAULT then db.angle = DEFAULT_ANGLE end
+    local want = db.angle or DEFAULT_ANGLE
+    local w = Num(Call(Minimap, "GetWidth")) or 140
     if w <= 0 then w = 140 end
     local r = w / 2 + 10
+    local deg = dragging and want or ClearAngle(want, r)
+    local x, y = Spot(deg, r)
     button:ClearAllPoints()
-    button:SetPoint("CENTER", Minimap, "CENTER", math.cos(rad) * r, math.sin(rad) * r)
+    button:SetPoint("CENTER", Minimap, "CENTER", x, y)
 end
+G.Place = function() if button then Place() end end
 
 local function Toggle()
     if panel:IsShown() then panel:Hide() DB().open = false
@@ -267,8 +440,9 @@ end
 local function Build()
     button = CreateFrame("Button", "SCUI_MinimapGather", Minimap)
     button:SetSize(31, 31)
-    button:SetFrameStrata("MEDIUM")
-    button:SetFrameLevel(8)
+    -- above the game's minimap buttons (MEDIUM), so the queue button can never cover it
+    button:SetFrameStrata("HIGH")
+    button:SetFrameLevel(20)
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:RegisterForDrag("LeftButton")
     local border = button:CreateTexture(nil, "OVERLAY")
@@ -284,39 +458,54 @@ local function Build()
     button.count:SetPoint("BOTTOMRIGHT", -3, 3)
     button:SetScript("OnClick", function() Toggle() end)
     button:SetScript("OnDragStart", function(self)
+        dragging = true
         self:SetScript("OnUpdate", function()
             local mx, my = Minimap:GetCenter()
             local cx, cy = GetCursorPosition()
             local scale = Minimap:GetEffectiveScale()
             DB().angle = math.deg(Atan2(cy / scale - my, cx / scale - mx))
+            DB().moved = true
             Place()
         end)
     end)
-    button:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) Layout() end)
+    button:SetScript("OnDragStop", function(self)
+        self:SetScript("OnUpdate", nil)
+        dragging = false
+        Place() -- dropped on a game button: slide clear of it
+        Layout()
+    end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("Addon buttons", 0.4, 0.8, 1.0)
         GameTooltip:AddLine(("Click: show or hide them (%d)"):format(G.Count()), 0.9, 0.9, 0.9)
         GameTooltip:AddLine("Drag: move this around the minimap", 0.7, 0.85, 1.0)
+        GameTooltip:AddLine("(it steps aside while the game's own buttons, like the dungeon finder's, are there)", 0.55, 0.55, 0.6, true)
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)
     G.button = button
 
-    panel = CreateFrame("Frame", "SCUI_MinimapGatherPanel", UIParent, "BackdropTemplate")
+    panel = CreateFrame("Frame", "SCUI_MinimapGatherPanel", UIParent)
     panel:SetFrameStrata("DIALOG")
     panel:SetFrameLevel(5)
     panel:SetClampedToScreen(true)
+    -- The dark background is a frame of its own, a strata under the panel (and lower still if a
+    -- button can't be lifted, see SinkBackdrop), so no gathered button can ever end up under it.
+    backdrop = CreateFrame("Frame", "SCUI_MinimapGatherBack", panel)
+    backdrop:SetAllPoints(panel)
+    backdrop:SetFrameStrata("HIGH")
+    backdrop:SetFrameLevel(0)
     -- a soft shadow, the dark body, a faint lighter band along the top, and a thin brass edge
-    local shadow = panel:CreateTexture(nil, "BACKGROUND", nil, -8)
+    local shadow = backdrop:CreateTexture(nil, "BACKGROUND", nil, -8)
     shadow:SetPoint("TOPLEFT", -3, 3); shadow:SetPoint("BOTTOMRIGHT", 3, -3)
     shadow:SetColorTexture(0, 0, 0, 0.45)
-    local bg = panel:CreateTexture(nil, "BACKGROUND", nil, -7)
+    local bg = backdrop:CreateTexture(nil, "BACKGROUND", nil, -7)
     bg:SetAllPoints()
     bg:SetColorTexture(0.04, 0.05, 0.08, 0.94)
-    local band = panel:CreateTexture(nil, "BACKGROUND", nil, -6)
+    local band = backdrop:CreateTexture(nil, "BACKGROUND", nil, -6)
     band:SetPoint("TOPLEFT", 1, -1); band:SetPoint("TOPRIGHT", -1, -1); band:SetHeight(PAD + HEAD - 2)
     band:SetColorTexture(1, 1, 1, 0.04)
+    G.backdrop = backdrop
     local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     title:SetPoint("TOPLEFT", PAD + 1, -PAD + 1)
     title:SetText("Addons")
@@ -326,7 +515,7 @@ local function Build()
     count:SetTextColor(0.6, 0.6, 0.65)
     panel.count = count
     for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
-        local t = panel:CreateTexture(nil, "BORDER")
+        local t = backdrop:CreateTexture(nil, "BORDER")
         t:SetColorTexture(0.62, 0.5, 0.26, 0.85)
         t:SetPoint(e[1]); t:SetPoint(e[2])
         if e[3] == 1 then t:SetWidth(1) else t:SetHeight(1) end
@@ -359,5 +548,9 @@ ns.On("PLAYER_ENTERING_WORLD", function()
     end
 end)
 if Minimap.HookScript then Minimap:HookScript("OnSizeChanged", function() if button then Place() end end) end
+-- queueing (dungeon finder, battlegrounds) shows and hides the game's queue button by the minimap
+for _, ev in ipairs({ "LFG_UPDATE", "LFG_QUEUE_STATUS_UPDATE", "UPDATE_BATTLEFIELD_STATUS" }) do
+    ns.On(ev, function() if button then Place() C_Timer.After(0, G.Place) end end)
+end
 
 end)
