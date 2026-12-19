@@ -10,6 +10,7 @@ worked out by `tools/questdata/make_brd_tiles.py` from WoW: Forever's own game d
 ## Data
 
 - Mob, object and route positions: [cMaNGOS classic-db](https://github.com/cmangos/classic-db), GPLv3.
+- Training tab spell list (each class spell and the level of each rank in WoW: Forever): [wowforevertalents.com](https://wowforevertalents.com/abilities/), read from the Forever client; built into `StealthCombatUI/TrainingData.lua` by `tools/training/make_training_data.py`. Your own class trainer's list corrects it in game.
 - Quest items and mob intel: [QuestieDB](https://github.com/Questie/QuestieDB) / [Questie](https://github.com/Questie/Questie), GPLv3.
 
 ## Ideas

@@ -29,6 +29,8 @@ Lure.lua
 Camp.lua
 Narrator.lua
 Tumblers.lua
+TrainingData.lua
+Training.lua
 BRDRouteData.lua
 BRDTileData.lua
 BRDLocate.lua

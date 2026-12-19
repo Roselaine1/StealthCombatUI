@@ -5327,5 +5327,131 @@ do
   SCUI_ModulesWindow:Hide()
   ok(clicked > 60 and #errors == 0, ("every button clicked (%d) without errors %s"):format(clicked, table.concat(errors, " | ")))
 end
+-- Training tab: every spell your class learns, level by level, in a tab of the spellbook
+do
+  local D = ns.TRAINING_DATA
+  local classes, bad = 0, {}
+  for _, c in ipairs({ "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }) do
+    if D[c] and #D[c] > 20 then classes = classes + 1 end
+    for _, sp in ipairs(D[c] or {}) do
+      local last = 0
+      if not D[c].schools[sp[2]] then bad[#bad + 1] = c .. " " .. sp[1] .. " school" end
+      for _, l in ipairs(sp[5]) do
+        if l < last or l < 1 or l > 60 then bad[#bad + 1] = c .. " " .. sp[1] .. " level " .. l end
+        last = l
+      end
+    end
+  end
+  ok(classes == 9 and #bad == 0, "training data: all nine classes, every rank's level in order " .. table.concat(bad, ", "))
+  local function find(c, name) for _, sp in ipairs(D[c]) do if sp[1] == name then return sp end end end
+  ok(table.concat(find("ROGUE", "Sinister Strike")[5], ",") == "1,6,14,22,30,38,46,54", "training data: Sinister Strike's ranks at Forever's levels")
+  ok(find("ROGUE", "Mutilate").talent == 40 and find("ROGUE", "Mutilate")[4] == 2, "training data: Mutilate's first rank is a talent, the trainer sells the rest")
+  ok(find("ROGUE", "Redirect").unsure and not find("ROGUE", "Hemorrhage"), "training data: rows never seen on Forever are flagged, removed spells left out")
+
+  -- a level 30 rogue who knows Sinister Strike rank 4, Eviscerate rank 4 and Stealth rank 2
+  local savedLevel, savedSB = UnitLevel, C_SpellBook
+  UnitLevel = function() return 30 end
+  local book = { { "Sinister Strike", "Rank 4" }, { "Eviscerate", "Rank 4" }, { "Stealth", "Rank 2" }, { "Evasion", "" },
+    { "Pick Lock", "" }, { "Pick Pocket", "" }, { "Backstab", "Rank 3" } }
+  C_SpellBook = {
+    GetNumSpellBookSkillLines = function() return 1 end,
+    GetSpellBookSkillLineInfo = function() return { itemIndexOffset = 0, numSpellBookItems = #book } end,
+    GetSpellBookItemInfo = function() return { itemType = 1 } end,
+    GetSpellBookItemName = function(i) return book[i][1], book[i][2] end,
+  }
+  local known = ns.Training.KnownRanks()
+  ok(known["Sinister Strike"] == 4 and known["Evasion"] == 0, "training: reads what you know from your spellbook, with ranks")
+
+  -- the game's spellbook: school tabs on top, the spell pages below
+  local sys = Frame()
+  sys.tabs = {}
+  for i = 1, 4 do
+    local t = Frame("Button")
+    t.SquareBackground, t.SquareBackgroundActive, t.SquareBackgroundActiveGlow = Frame(), Frame(), Frame()
+    t.isSelected = i == 1
+    t.SquareBackgroundActive.shown = i == 1
+    sys.tabs[i] = t
+  end
+  sys.selectedTabID = 1
+  local spellBook = Frame()
+  spellBook.CategoryTabSystem = sys
+  spellBook.PagedSpellsFrame = Frame()
+  spellBook.isMinimized = true
+  spellBook.SetTab = function() end
+  spellBook:Show()
+  PlayerSpellsFrame = Frame()
+  PlayerSpellsFrame.SpellBookFrame = spellBook
+  fire("ADDON_LOADED", "Blizzard_PlayerSpells")
+  local tab, page = _G.SCUI_TrainingTab, _G.SCUI_TrainingPage
+  ok(tab and page and not page:IsShown(), "training: a tab of its own in the spellbook")
+  scripts[tab].OnClick(tab)
+  ok(page:IsShown() and ns.Training.IsOpen(), "training: clicking the tab opens its page")
+  ok(not sys.tabs[1].SquareBackgroundActive:IsShown(), "training: the game's tab stops looking selected")
+
+  local lines, nowCount = ns.Training.Lines("ROGUE")
+  ok(lines[1].header == "Train now", "training: what you can train now comes first")
+  local nowNames, laterIdx = {}, nil
+  for i, l in ipairs(lines) do
+    if l.status == "now" then nowNames[l.spell.name .. " " .. l.rank] = true end
+    if l.spell and l.spell.name == "Mutilate" and l.status == "talent" then laterIdx = i end
+  end
+  ok(nowNames["Sinister Strike 5"] and nowNames["Backstab 4"] and not nowNames["Sinister Strike 4"] and not nowNames["Eviscerate 5"],
+    "training: ranks you're missing up to your level are ready to train, ones you know aren't")
+  ok(nowNames["Sprint 1"] and not nowNames["Redirect 0"], "training: a spell you've never trained shows; unconfirmed ones don't")
+  ok(laterIdx and nowCount > 0, "training: Mutilate shows as a talent at 40")
+  for _, l in ipairs(lines) do
+    if l.spell and l.spell.name == "Mutilate" and l.rank == 2 then ok(l.status == "needsTalent", "training: Mutilate's trainer ranks need the talent first") end
+    if l.status == "known" then error("known spell shown") end
+  end
+  db.training.showKnown = true
+  local withKnown = 0
+  for _, l in ipairs(ns.Training.Lines("ROGUE")) do if l.status == "known" then withKnown = withKnown + 1 end end
+  ok(withKnown >= 9, "training: the box shows what you know too (" .. withKnown .. ")")
+  db.training.showKnown = false
+
+  -- the trainer's own list: real levels and prices, and spells the list didn't know
+  local services = { { "Sinister Strike", "Rank 5", 30, 2400 }, { "Gouge", "Rank 3", 34, 3000 }, { "Shadowstep", "", 30, 5000 },
+    { "Redirect", "", 1, 10 } }
+  local oldN, oldI, oldC, oldT = GetNumTrainerServices, GetTrainerServiceInfo, GetTrainerServiceCost, IsTradeskillTrainer
+  GetNumTrainerServices = function() return #services end
+  GetTrainerServiceInfo = function(i) local sv = services[i] return sv[1], "available", 136243, sv[3], sv[2], "" end
+  GetTrainerServiceCost = function(i) return services[i][4] end
+  IsTradeskillTrainer = function() return false end
+  fire("TRAINER_SHOW")
+  local got = {}
+  for _, l in ipairs(ns.Training.Lines("ROGUE")) do if l.spell then got[l.spell.name .. " " .. l.rank] = l end end
+  ok(got["Sinister Strike 5"] and got["Sinister Strike 5"].cost == 2400, "training: the trainer's price shows")
+  ok(got["Gouge 3"] and got["Gouge 3"].level == 34 and got["Gouge 3"].status == "later", "training: the trainer's level wins")
+  ok(got["Shadowstep 0"] and got["Shadowstep 0"].status == "now", "training: a spell only the trainer lists is added")
+  ok(got["Redirect 0"], "training: a row the trainer confirms is shown")
+  -- a weapon master's list isn't taken for the class trainer
+  services = { { "Daggers", "", 1, 1000 }, { "Staves", "", 1, 1000 } }
+  fire("TRAINER_SHOW")
+  ok(not db.training.trainer.ROGUE["Daggers"], "training: a weapon master's list is ignored")
+  GetNumTrainerServices, GetTrainerServiceInfo, GetTrainerServiceCost, IsTradeskillTrainer = oldN, oldI, oldC, oldT
+
+  -- another class with the arrows
+  scripts[page.nextClass or SCUI_TrainingPage.nextClass].OnClick(SCUI_TrainingPage.nextClass)
+  ok(SCUI_TrainingPage.className.text and SCUI_TrainingPage.className.text:find("Priest"), "training: the arrows show another class: " .. tostring(SCUI_TrainingPage.className.text))
+  local priest = ns.Training.Lines("PRIEST")
+  ok(#priest > 50 and priest[1].header and priest[1].header:find("Level"), "training: another class's spells, by level")
+
+  -- the book opened out to two pages: the list carries on onto the right-hand page
+  spellBook.isMinimized = false
+  ns.Training.Refresh()
+  ok(SCUI_TrainingPage.bgLeft:IsShown() and not SCUI_TrainingPage.bgHalved:IsShown(), "training: two pages when the book is open wide")
+  spellBook.isMinimized = true
+  ns.Training.Refresh()
+
+  -- the game's own tab closes the page; so does clicking the dimmed tab
+  hooks.SetTab()
+  ok(not page:IsShown(), "training: choosing one of the game's tabs closes the page")
+  scripts[tab].OnClick(tab)
+  hooks.SetTab()
+  ok(sys.tabs[1].SquareBackgroundActive:IsShown(), "training: the game's tab looks selected again once it's closed")
+
+  UnitLevel, C_SpellBook = savedLevel, savedSB
+  db.training.trainer = {}
+end
 ok(#errors == 0, "no errors anywhere " .. table.concat(errors, " | "))
 return table.concat(results, "\n") .. "\n\nLEDGER WINDOW:\n" .. ledgerText
