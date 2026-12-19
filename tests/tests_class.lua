@@ -188,7 +188,7 @@ elseif MOCK_CLASS == "WARLOCK" then
   local b = KitButton("demon")
   ok(b and b.attrs.macrotext == "/cast Summon Voidwalker" and b.attrs.type == "macro",
     "fight starts: demon button armed with your Voidwalker: " .. tostring(b and b.attrs.macrotext))
-  ok(b and stateDrivers[b] and stateDrivers[b].visibility == "[nopet] show; [@pet,dead] show; hide", "the game shows it when you have no demon or it's dead")
+  ok(b and stateDrivers[b] and stateDrivers[b].visibility == "[@player,dead] hide; [nopet] show; [@pet,dead] show; hide", "the game shows it (not while you're dead) when you have no demon or it's dead")
   ok(b and not (attrDrivers[b] and attrDrivers[b].type), "armed: not switched off in combat")
   ok(b and b.alpha == 1 and SCUI_ClassKit.alpha == 1, "armed button at full strength in combat")
   local hs = KitButton("healthstone")
@@ -196,13 +196,24 @@ elseif MOCK_CLASS == "WARLOCK" then
   ok(not (stateDrivers[SCUI_ClassKit] and stateDrivers[SCUI_ClassKit].visibility), "bar has other buttons: it stays shown")
   units.pet.dead = true
   fire("UNIT_PET", "player"); fire("UNIT_HEALTH", "pet"); fire("BAG_UPDATE_DELAYED"); runTimers(); runTickers(1)
+  printed = {}
   scripts[b].PostClick(b, "LeftButton", false); scripts[b].PostClick(b, "RightButton", false)
+  ok(table.concat(printed, " "):find("after this fight"), "right-click in a fight: hidden after this fight " .. table.concat(printed, " "))
   ok(#errors == 0, "demon dies mid-fight: nothing protected touched in combat " .. table.concat(errors, " | "))
   FightEnd()
   ok(activeStateDrivers() == 0, "fight over: drivers removed")
   ok(attrDrivers[b].type == "[combat] none; macro", "and the button back to its usual combat switch")
   SlashCmdList.STEALTHUI("kit wake") -- (the right-click above snoozed it)
   ok(Find("demon") and Find("demon").menu, "out of combat the demon button is back to normal (with its choices)")
+  -- a tool whose combat form breaks: reported once, not every fight
+  local boomOn = true
+  ns.Kit.Register({ key = "boomtest", name = "Boom", check = function() end, combat = function() if boomOn then error("boom in combat form") end end })
+  local before = #errors
+  FightStart(); FightEnd(); FightStart(); FightEnd()
+  local booms = 0
+  for i = #errors, before + 1, -1 do if errors[i]:find("boom in combat form") then booms = booms + 1; table.remove(errors, i) end end
+  ok(booms == 1, "a broken combat form is reported once: " .. booms)
+  boomOn = false
   units.pet.dead = false; itemCounts[6265] = 0
   FightStart()
   b = KitButton("demon")
@@ -265,8 +276,8 @@ elseif MOCK_CLASS == "HUNTER" then
   local b = KitButton("pet")
   ok(b and b.attrs.macrotext == "/cast [@pet,dead] Revive Pet; [nopet] Call Pet\n/cast [nopet] Revive Pet",
     "fight starts: pet button armed (revive a dead pet, else call it): " .. tostring(b and b.attrs.macrotext))
-  ok(b and stateDrivers[b].visibility == "[nopet] show; [@pet,dead] show; hide", "shown only when the pet is gone or dead")
-  ok(stateDrivers[SCUI_ClassKit] and stateDrivers[SCUI_ClassKit].visibility == "[nopet] show; [@pet,dead] show; hide",
+  ok(b and stateDrivers[b].visibility == "[@player,dead] hide; [nopet] show; [@pet,dead] show; hide", "shown only when the pet is gone or dead")
+  ok(stateDrivers[SCUI_ClassKit] and stateDrivers[SCUI_ClassKit].visibility == "[@player,dead] hide; [nopet] show; [@pet,dead] show; hide",
     "nothing else on the bar: the bar shows with it")
   units.pet.dead = true; fire("UNIT_PET", "player"); runTimers(); runTickers(1)
   ok(#errors == 0, "pet dies mid-fight: nothing protected touched " .. table.concat(errors, " | "))

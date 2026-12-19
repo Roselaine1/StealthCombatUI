@@ -1542,8 +1542,8 @@ do
   C_Item.GetItemInfoInstant = function(id) if id == 7010 or id == 7011 then return id, "Weapon", "Dagger", "INVTYPE_WEAPON", 1, 2, 15 end return oldInstant(id) end
   equipped[16] = "|cffffffff|Hitem:7010::::|h[Dagger]|h|r"
   equipped[17] = "|cffffffff|Hitem:7011::::|h[Dagger]|h|r"
-  local mhOn, ohOn = true, false
-  GetWeaponEnchantInfo = function() return mhOn, mhOn and 1700000 or nil, nil, nil, ohOn, ohOn and 1700000 or nil end
+  local mhOn, ohOn, mhMs, ohMs = true, true, 1500000, 1500000
+  GetWeaponEnchantInfo = function() return mhOn, mhOn and mhMs or nil, nil, nil, ohOn, ohOn and ohMs or nil end
   local function Lock(on) combat = on; InCombatLockdown = function() return combat end end
   local function button(key)
     for i = 1, 10 do local b = _G["SCUI_KitButton" .. i]
@@ -1555,11 +1555,25 @@ do
   ok(activeStateDrivers() == 0, "no poisons in your bags: nothing armed for the fight")
   Lock(false); fire("PLAYER_REGEN_ENABLED"); runTimers()
   itemCounts[8928] = 12
+  -- both weapons poisoned with 25 minutes left: nothing to arm
+  ns.KitRefresh()
+  Lock(false); fire("PLAYER_REGEN_DISABLED"); Lock(true)
+  ok(activeStateDrivers() == 0 and not SCUI_ClassKit.shown, "both poisons on for 25 min: nothing armed, the bar stays hidden")
+  Lock(false); fire("PLAYER_REGEN_ENABLED"); runTimers()
+  -- main hand at 4 minutes, off hand at 25: only the main hand armed
+  mhMs = 240000
+  ns.KitRefresh()
+  Lock(false); fire("PLAYER_REGEN_DISABLED"); Lock(true)
+  ok(activeStateDrivers() == 2 and button("poisonmh") and stateDrivers[button("poisonmh")] and not button("poisonoh"),
+    "main hand at 4 min: only that hand armed (plus the bar)")
+  Lock(false); fire("PLAYER_REGEN_ENABLED"); runTimers()
+  -- main hand at 4 minutes, off hand bare: both armed
+  ohOn = false
   ns.KitRefresh()
   Lock(false); fire("PLAYER_REGEN_DISABLED"); Lock(true)
   local mh, oh = button("poisonmh"), button("poisonoh")
   ok(mh and mh.attrs.macrotext == "/use item:8928\n/use 16" and mh.attrs.type == "macro" and stateDrivers[mh].visibility == "[combat] show; hide",
-    "fight starts: main-hand poison armed even though it's still on " .. tostring(mh and mh.attrs.macrotext))
+    "fight starts: main-hand poison (4 min left) armed " .. tostring(mh and mh.attrs.macrotext))
   ok(oh and oh.attrs.macrotext == "/use item:8928\n/use 17" and stateDrivers[oh].visibility == "[combat] show; hide", "off hand armed too")
   ok(mh and not (attrDrivers[mh] and attrDrivers[mh].type), "armed poison buttons work in combat")
   ok(SCUI_ClassKit.alpha == 1, "bar at full strength with armed buttons")

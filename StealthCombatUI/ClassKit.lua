@@ -204,6 +204,7 @@ function Kit.Recall(key) return ns.charDB.kitMemory[key] end
 -- the macro and Shift-click opens the menu to choose something else.
 -- A tool a fight can need also has combat = function() returning nil or { icon, macro, corner,
 -- tip, after, when = { macro conditions under which the game shows it, e.g. "[nopet]" },
+-- unless = { conditions that hide it first, e.g. "[@player,dead]" },
 -- shade = function() return "on" (dim it), "off" (light it up) or nil end }. It's read out of
 -- combat, just before the fight, since nothing secure can change during one.
 
@@ -427,7 +428,8 @@ local function Build()
             if down then return end -- clicks arrive as press + release; act once
             if mouse == "RightButton" and self.tool then
                 snoozed[self.tool.key] = GetTime() + SNOOZE
-                ns.Print(self.tool.name .. ": hidden for 15 minutes. (Bring back hidden tools, in the Class tools bar settings, brings it back.)")
+                ns.Print(self.tool.name .. (InCombatLockdown() and ": hidden for 15 minutes, after this fight." or ": hidden for 15 minutes.")
+                    .. " (Bring back hidden tools, in the Class tools bar settings, brings it back.)")
                 Kit.Refresh()
             elseif mouse == "LeftButton" and self.job and self.job.menu and (not self.job.macro or IsShiftKeyDown()) then
                 OpenMenu(self)
@@ -561,7 +563,9 @@ local function Arm()
     for _, tool in ipairs(tools) do
         if tool.combat and ForMe(tool) and (snoozed[tool.key] or 0) < now then
             local ok, form = pcall(tool.combat)
-            if ok and type(form) == "table" and form.macro and form.when then
+            if not ok then
+                if not tool.combatReported then tool.combatReported = true; geterrorhandler()(form) end
+            elseif type(form) == "table" and form.macro and form.when then
                 form.tool = tool
                 table.insert(forms, form)
             end
@@ -575,7 +579,15 @@ local function Arm()
             if b:IsShown() and b.tool then used = i; byTool[b.tool.key] = b end
         end
     end
+    -- "[a] hide; [b] show; [c] show; hide"
+    local function Visibility(unless, when)
+        local out = {}
+        for _, c in ipairs(unless or {}) do table.insert(out, c .. " hide; ") end
+        for _, c in ipairs(when) do table.insert(out, c .. " show; ") end
+        return table.concat(out) .. "hide"
+    end
     local when, seen = {}, {}
+    local unless -- the bar hides on the conditions every armed button hides on
     for _, form in ipairs(forms) do
         local b = byTool[form.tool.key] -- its usual button, if it's out already
         if not b and used < MAX_BUTTONS then used = used + 1; b = buttons[used] end
@@ -592,8 +604,16 @@ local function Arm()
             b.arrow:Hide()
             b.alert:Hide()
             if b.alertPulse then b.alertPulse:Stop() end
-            RegisterStateDriver(b, "visibility", table.concat(form.when, " show; ") .. " show; hide")
+            RegisterStateDriver(b, "visibility", Visibility(form.unless, form.when))
             armed[b] = form
+            if not unless then
+                unless = {}
+                for _, c in ipairs(form.unless or {}) do table.insert(unless, c) end
+            else
+                local mine = {}
+                for _, c in ipairs(form.unless or {}) do mine[c] = true end
+                for i = #unless, 1, -1 do if not mine[unless[i]] then table.remove(unless, i) end end
+            end
             for _, c in ipairs(form.when) do
                 if not seen[c] then seen[c] = true; table.insert(when, c) end
             end
@@ -609,7 +629,7 @@ local function Arm()
     if others then
         bar:Show()
     else
-        RegisterStateDriver(bar, "visibility", table.concat(when, " show; ") .. " show; hide")
+        RegisterStateDriver(bar, "visibility", Visibility(unless, when))
         barDriven = true
     end
 end

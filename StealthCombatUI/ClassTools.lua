@@ -201,8 +201,10 @@ local function DemonToSummon()
     return want
 end
 
--- Macro conditions under which a pet button is needed in combat: no pet, or a dead one.
+-- Macro conditions under which a pet button is needed in combat: no pet, or a dead one
+-- (never while you're dead yourself).
 local PET_GONE = { "[nopet]", "[@pet,dead]" }
+local YOU_DEAD = { "[@player,dead]" }
 
 Register({ key = "demonarmor", name = "Demon Armor", classes = Classes("WARLOCK"), order = 20,
     check = function()
@@ -224,7 +226,7 @@ Register({ key = "demon", name = "Summon your demon", classes = Classes("WARLOCK
     combat = function()
         local want = DemonToSummon()
         if not want then return nil end
-        return { icon = Kit.SpellIcon(want), macro = "/cast " .. want, when = PET_GONE,
+        return { icon = Kit.SpellIcon(want), macro = "/cast " .. want, when = PET_GONE, unless = YOU_DEAD,
             tip = { "Your demon is gone.", "Click: " .. want } }
     end })
 
@@ -420,7 +422,7 @@ Register({ key = "pet", name = "Your pet", classes = Classes("HUNTER"), order = 
     combat = function()
         if not Kit.Known(883) then return nil end
         local revive = Kit.Known(982)
-        return { icon = Kit.SpellIcon(revive and 982 or 883), when = PET_GONE,
+        return { icon = Kit.SpellIcon(revive and 982 or 883), when = PET_GONE, unless = YOU_DEAD,
             macro = revive and "/cast [@pet,dead] Revive Pet; [nopet] Call Pet\n/cast [nopet] Revive Pet" or "/cast [nopet] Call Pet",
             tip = { "Your pet is gone.", revive and "Click: revives it, or calls it." or "Click: calls it." } }
     end })
@@ -499,23 +501,35 @@ local function PoisonTool(slot, hand)
     end
 end
 
--- In a fight: armed whenever you have a poison for the weapon (no macro condition can tell a
--- missing poison), dimmed while the weapon still has one and lit when it has none.
+-- This weapon's enchant: has it one, seconds left; hidden = true when the game hides it.
+local function EnchantOf(slot)
+    local ok, hasMain, mainMs, _, _, hasOff, offMs = pcall(GetWeaponEnchantInfo)
+    if not ok then return false, 0, true end
+    local has, ms = hasMain, mainMs
+    if slot == 17 then has, ms = hasOff, offMs end
+    if ns.IsSecret(has) or ns.IsSecret(ms) then return nil, nil, true end
+    return has, (type(ms) == "number" and ms or 0) / 1000, false
+end
+
+local POISON_ARM_UNDER = 10 * 60 -- a poison with this long left won't run out in a fight
+
+-- In a fight: armed when you have a poison for the weapon and its poison is missing, has under
+-- 10 minutes left, or is hidden by the game (no macro condition can tell a missing poison).
+-- Dimmed while the weapon still has one and lit when it has none.
 local function PoisonCombat(slot, hand)
     return function()
         if not IsWeapon(slot) then return nil end
+        local has, left, hidden = EnchantOf(slot)
+        if not hidden and has and left >= POISON_ARM_UNDER then return nil end
         local _, quick = PoisonChoices(slot, hand)
         if not quick then return nil end
         return { icon = GetInventoryItemTexture("player", slot) or "Interface\\Icons\\INV_Sword_04",
             corner = quick.icon, macro = quick.macro, after = quick.pick, when = { "[combat]" },
             tip = { "Click: put on " .. quick.name .. " (" .. hand .. ")" },
             shade = function() -- "on", "off", or nil when the game hides it
-                local ok, hasMain, _, _, _, hasOff = pcall(GetWeaponEnchantInfo)
-                if not ok then return nil end
-                local has = hasMain
-                if slot == 17 then has = hasOff end
-                if ns.IsSecret(has) then return nil end
-                return has and "on" or "off"
+                local on, _, unknown = EnchantOf(slot)
+                if unknown then return nil end
+                return on and "on" or "off"
             end }
     end
 end
