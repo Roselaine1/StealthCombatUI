@@ -278,13 +278,26 @@ local function Focal()
 end
 
 -- The marker's spot on screen, from the middle: sx, sy; or nil and why ("none", "edge", "hidden").
+-- A yes/no from the game: true, false, "hidden" (a secret, or it errored), or nil (no such function).
+local function Flag(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, v = pcall(fn, ...)
+    if not ok or ns.IsSecret(v) then return "hidden" end
+    return v == true
+end
+
 local function Read()
     local N = C_Navigation
-    local nf = N and N.GetFrame and N.GetFrame()
-    if not nf then return nil, "none" end
-    if nf.IsAnchoringRestricted and nf:IsAnchoringRestricted() then return nil, "hidden" end
-    if N.HasValidScreenPosition and not N.HasValidScreenPosition() then return nil, "none" end
-    if N.WasClampedToScreen and N.WasClampedToScreen() then return nil, "edge" end
+    local okF, nf = pcall(N and N.GetFrame or function() end)
+    if not okF or not nf or ns.IsSecret(nf) then return nil, "none" end
+    local restricted = Flag(nf.IsAnchoringRestricted, nf)
+    if restricted == true or restricted == "hidden" then return nil, "hidden" end
+    local valid = Flag(N.HasValidScreenPosition)
+    if valid == "hidden" then return nil, "hidden" end
+    if valid == false then return nil, "none" end
+    local clamped = Flag(N.WasClampedToScreen)
+    if clamped == "hidden" then return nil, "hidden" end
+    if clamped == true then return nil, "edge" end
     local ok, x, y = pcall(nf.GetCenter, nf)
     x, y = ok and Known(x), ok and Known(y)
     if type(x) ~= "number" or type(y) ~= "number" then return nil, "hidden" end
@@ -343,6 +356,12 @@ end
 
 function L.Restore(r, key)
     local S, M = C_SuperTrack, C_Map
+    -- 1. let go of what the read tracked (a clear may clear whatever is tracked, so it comes first)
+    if r and S then
+        if S.ClearSuperTrackedMapPin then pcall(S.ClearSuperTrackedMapPin) end
+        if r.placed and S.SetSuperTrackedUserWaypoint then pcall(S.SetSuperTrackedUserWaypoint, false) end
+    end
+    -- 2. your own map pin back where it was, or the read's pin taken away
     if r and M then
         if r.placed and r.pin and M.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
             pcall(M.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(r.pin.map, r.pin.x, r.pin.y))
@@ -350,16 +369,13 @@ function L.Restore(r, key)
             pcall(M.ClearUserWaypoint)
         end
     end
+    -- 3. your quest, then the pin or waypoint you were tracking (only one is tracked at a time)
     if r and S then
-        -- your quest first, then a pin or waypoint you were tracking (only one is tracked at a time)
         if r.quest and r.quest ~= 0 and S.SetSuperTrackedQuestID then pcall(S.SetSuperTrackedQuestID, r.quest) end
         if r.trackingPin and (r.pin or r.pinUnknown) and S.SetSuperTrackedUserWaypoint then
             pcall(S.SetSuperTrackedUserWaypoint, true)
         elseif r.kind and r.id and S.SetSuperTrackedMapPin then
             pcall(S.SetSuperTrackedMapPin, r.kind, r.id)
-        else
-            if S.ClearSuperTrackedMapPin then pcall(S.ClearSuperTrackedMapPin) end
-            if r.placed and S.SetSuperTrackedUserWaypoint then pcall(S.SetSuperTrackedUserWaypoint, false) end
         end
     end
     if ns.charDB then ns.charDB[key or "brdLocateSaved"] = nil end
@@ -398,6 +414,7 @@ end
 local function ShowMarker(round)
     if round and round.marker then pcall(round.marker.SetAlpha, round.marker, round.markerAlpha or 1) round.marker = nil end
 end
+L.HideMarker, L.ShowMarker = HideMarker, ShowMarker -- (the game check hides it too while it reads)
 
 -- === WITH DISTANCES ALONE ======================================================
 -- Where the game gives the distance to each pin (and the pins' heights are known), three or more
@@ -561,9 +578,13 @@ local function Finish()
         nextAt = GetTime() + 0.3
         return
     end
+    -- a round that gives no spot counts against its kind of anchor, like one with no marker: a marker
+    -- that's there but hidden, or distances from flight points alone, would otherwise have the finder
+    -- switching your tracking round every second for ever
     if #rd.readings < 3 then
         if FromDistances(rd) then return end
         status = "look"
+        Fail(rd.kind)
         return
     end
     local F = Focal()
@@ -572,6 +593,7 @@ local function Finish()
         if FromDistances(rd) then return end
         local z = GetCameraZoom and Known(GetCameraZoom()) or 0
         status = (z > 12) and "zoom" or "unsure"
+        Fail(rd.kind)
         return
     end
     -- you stand where the camera looks at, its zoom away

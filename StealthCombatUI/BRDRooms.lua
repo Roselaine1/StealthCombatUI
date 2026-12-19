@@ -34,7 +34,8 @@ end
 -- dungeon's name, or a name that isn't one of BRD's rooms).
 function Rooms.Text()
     local h = H()
-    for _, fn in ipairs({ GetSubZoneText, GetMinimapZoneText }) do
+    for i = 1, 2 do -- (not ipairs: it would stop at a missing first one)
+        local fn = (i == 1) and GetSubZoneText or GetMinimapZoneText
         local s = h.Str(h.Call(fn))
         if s then
             s = s:gsub("^%s+", ""):gsub("%s+$", "")

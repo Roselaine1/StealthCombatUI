@@ -3313,8 +3313,11 @@ do
   C_Navigation.GetFrame = function() return tracked and navFrame or nil end
   local realProj = true_.yaw
   true_.yaw = true_.yaw + math.pi -- looking the other way: most are behind
-  for _ = 1, 200 do clock = clock + 0.02; Loc.Tick(0.02) end
+  local r1 = Loc.rounds
+  for _ = 1, 200 do clock = clock + 0.02; Loc.Tick(0.02) if Loc.rounds > r1 then break end end
   ok(Loc.Status() == "look" or Loc.Status() == "found", "brd locate: too few in view: asks you to turn the camera")
+  for _ = 1, 400 do clock = clock + 0.02; Loc.Tick(0.02) end
+  ok(Loc.Status() == "found" or Loc.Method() == "none", "brd locate: still too few after a second try: flight points set aside a minute (no endless switching)")
   true_.yaw = realProj
   Loc.active = false
   Loc.Reset()
@@ -3351,7 +3354,8 @@ do
       -- any other pin: the spot it stands for (the inverse of GetMapPosFromWorldPos below)
       return { x = 600 + (S.wp.position.x - 0.5) * 2000, y = -100 + (S.wp.position.y - 0.5) * 2000, z = -50 }
     end
-    return S.tracked and taxis[S.tracked]
+    if S.tracked then for _, t in ipairs(Loc.Anchors()) do if t.id == S.tracked then return t end end end
+    return nil
   end
   local G = { center = "real", distance = false, marker = true, pinMarker = true }
   local navFrame = Frame()
@@ -3396,13 +3400,14 @@ do
   }
   C_SuperTrack = {
     GetSuperTrackedQuestID = function() return S.quest end,
-    SetSuperTrackedQuestID = function(q) S.quest = q S.tracked = nil end,
-    GetSuperTrackedMapPin = function() return nil end,
-    SetSuperTrackedMapPin = function(_, id) S.tracked = id S.trackingWp = false end,
-    ClearSuperTrackedMapPin = function() if S.tracked ~= "wp" then S.tracked = nil end end,
+    SetSuperTrackedQuestID = function(q) S.quest = q S.tracked = nil S.trackingWp = false end,
+    GetSuperTrackedMapPin = function() if type(S.tracked) == "number" then return 1, S.tracked end end,
+    SetSuperTrackedMapPin = function(_, id) S.tracked = id S.trackingWp = false S.quest = 0 S.pinCalls = (S.pinCalls or 0) + 1 end,
+    -- (pessimistic: a clear clears whatever is super-tracked, quest included)
+    ClearSuperTrackedMapPin = function() S.tracked = nil S.trackingWp = false S.quest = 0 end,
     IsSuperTrackingUserWaypoint = function() return S.trackingWp end,
     SetSuperTrackedUserWaypoint = function(on) S.trackingWp = on and true or false
-      if on then S.tracked = "wp" elseif S.tracked == "wp" then S.tracked = nil end end,
+      if on then S.tracked = "wp" S.quest = 0 else S.tracked = nil S.quest = 0 end end,
   }
   UiMapPoint = { CreateFromCoordinates = function(map, x, y) return { uiMapID = map, position = { x = x, y = y } } end }
   CreateVector2D = function(x, y) return { x = x, y = y } end
@@ -3493,6 +3498,33 @@ do
   G.center, G.distance = "real", false
   local tlx, tly = Loc.Trilaterate({ { a = pins[1], d = 50 } }, Loc.guess)
   ok(tlx == nil and tly == nil, "brd chain: fewer than three distances place nothing")
+  -- a hidden (restricted) marker or distances alone from flight points give no fix: set aside, not
+  -- switched round every second for ever
+  Loc.SetPins(nil)
+  mapOn = false
+  for _, case in ipairs({ "secret", "restricted", "distance", "error" }) do
+    Fresh(false)
+    G.center, G.distance = (case == "secret" or case == "distance") and "secret" or "real", case == "distance"
+    navFrame.IsAnchoringRestricted = case == "restricted" and function() return true end or nil
+    local realValid = C_Navigation.HasValidScreenPosition
+    if case == "error" then C_Navigation.HasValidScreenPosition = function() error("restricted in here") end end
+    local okRun = pcall(Rounds, 2)
+    if okRun then for _ = 1, 100 do clock = clock + 0.02; Loc.Tick(0.02) end end
+    ok(okRun and Loc.Method() == "none" and not Loc.Fix() and S.quest == S.q0, "brd chain: flight points with " .. case .. ": no fix, so set aside (got " .. tostring(Loc.Method()) .. ")")
+    S.pinCalls = 0
+    for _ = 1, 1000 do clock = clock + 0.02; Loc.Tick(0.02) end -- 20 s
+    ok(S.pinCalls == 0, "brd chain: (" .. case .. ") and then left alone, not switched every second (" .. S.pinCalls .. ")")
+    C_Navigation.HasValidScreenPosition = realValid
+  end
+  navFrame.IsAnchoringRestricted = nil
+  G.center, G.distance = "real", false
+  -- tracking a flight point yourself: it comes back (after a clear, which clears everything)
+  Fresh(false)
+  S.quest, S.q0, S.tracked = 0, 0, 3
+  Rounds(1)
+  ok(S.tracked == 3 and S.quest == 0, "brd chain: the flight point you were tracking comes back")
+  mapOn = true
+  Loc.SetPins(pins)
   -- 8. never in a fight
   Fresh(true)
   combat = true
@@ -3509,6 +3541,8 @@ do
   mapOn = true
   Loc.SetPins(pins)
 
+  local realGUID, realName = UnitGUID, UnitName
+  do
   -- === THE GAME CHECK ===
   Loc.active = false
   Loc.Reset()
@@ -3528,7 +3562,6 @@ do
   local plateFrame = Frame()
   plateFrame.namePlateUnitToken = "nameplate1"
   plateFrame.GetCenter = function() return 800, 500 end
-  local realGUID, realName = UnitGUID, UnitName
   local mode = "works"
   local function Mode(m)
     mode = m
@@ -3550,6 +3583,8 @@ do
   local realTrue = { x = true_.x, y = true_.y, yaw = true_.yaw }
   true_.yaw = math.atan(ent[2] - true_.y, ent[1] - true_.x) -- (looking toward the entrance, where the check puts its pin)
 
+  local inFront = { id = 7, x = true_.x + 900 * math.cos(true_.yaw), y = true_.y + 900 * math.sin(true_.yaw), z = 60 }
+  Loc.SetAnchors({ inFront, taxis[1], taxis[2] })
   -- everything works (and a ping comes in while it runs)
   Mode("works")
   Back(true)
@@ -3573,7 +3608,8 @@ do
     ok(it and it.verdict == v, ("brd check: everything allowed: %s %s (got %s: %s)"):format(k, v, it and it.verdict or "none", it and it.say or ""))
   end
   local taxiIt = Item(done, "taxi")
-  ok(taxiIt and (taxiIt.verdict == "works" or taxiIt.verdict == "blocked") and taxiIt.raw.tries, "brd check: the flight-point marker is tried too (its tries kept)")
+  ok(taxiIt and taxiIt.verdict == "works" and taxiIt.raw.tries[1].node == 7, "brd check: the flight-point marker works (the one in view; its tries kept)")
+  ok(Item(done, "ping").say:find("A ping showed", 1, true), "brd check: a ping may be anyone's: \"a ping showed\"")
   ok(Item(done, "room_GetSubZoneText").say:find("The Grim Guzzler", 1, true) and Item(done, "nameplates").raw.plates[1].npc == 9499,
     "brd check: the values seen are kept (room name, the mob's NPC ID)")
   ok(Item(done, "ping").raw.x == 1200 and Item(done, "ping").raw.worldPoint == true, "brd check: the ping's place on screen is kept")
@@ -3597,7 +3633,7 @@ do
   done = nil
   C.Start(function(res) done = res end)
   Run()
-  for _, k in ipairs({ "room_GetSubZoneText", "room_GetMinimapZoneText", "unitposition", "facing", "nameplates", "pin" }) do
+  for _, k in ipairs({ "room_GetSubZoneText", "room_GetMinimapZoneText", "unitposition", "facing", "nameplates", "pin", "taxi" }) do
     local it = Item(done, k)
     ok(it and it.verdict == "hidden", ("brd check: secret values: %s is \"hidden\" (got %s)"):format(k, it and it.verdict or "none"))
   end
@@ -3635,7 +3671,7 @@ do
   done = nil
   C.Start(function(res) done = res end)
   Run()
-  for _, k in ipairs({ "room_GetSubZoneText", "unitposition", "facing", "pin" }) do
+  for _, k in ipairs({ "room_GetSubZoneText", "unitposition", "facing", "pin", "taxi" }) do
     local it = Item(done, k)
     ok(it and it.verdict == "blocked", ("brd check: an API that errors: %s is \"blocked\" (got %s)"):format(k, it and it.verdict or "none"))
   end
@@ -3652,6 +3688,34 @@ do
     "brd check: if it breaks, your tracking still comes back and the error is saved")
   Mode("works")
 
+  -- the marker is hidden while the check reads (no quest arrow jumping about), then shown again
+  Back(false)
+  navFrame.alpha = 1
+  local sawHidden = false
+  C.Start(function() end)
+  Run(function() if C.Running() and S.tracked ~= nil and S.tracked ~= "wp" and navFrame.alpha == 0 then sawHidden = true end end)
+  ok(sawHidden and navFrame.alpha == 1, "brd check: the marker is hidden while it reads, then shown again")
+  -- a /reload in the middle (its own pin on your map): your pin and tracking come back at login
+  for _, withPin in ipairs({ true, false }) do
+    Back(withPin)
+    C.Start(function() end)
+    for _ = 1, 60 do clock = clock + 0.05; C.Step() if S.tracked == "wp" and ns.charDB.brdCheckSaved and ns.charDB.brdCheckSaved.placed then break end end
+    ok(ns.charDB.brdCheckSaved and ns.charDB.brdCheckSaved.placed, "brd check: (mid-check, its pin placed, what to give back is saved)")
+    C.Abandon() -- (as a /reload would: it just stops)
+    ok(not C.Running() and not Loc.paused, "brd check: after a /reload it isn't stuck running, and the finder isn't left paused")
+    fire("PLAYER_ENTERING_WORLD")
+    if withPin then
+      ok(S.wp and S.wp.position.x == 0.31 and S.trackingWp and not ns.charDB.brdCheckSaved, "brd check: after a /reload mid-check, your pin and its tracking come back")
+    else
+      ok(S.wp == nil and S.quest == S.q0 and not ns.charDB.brdCheckSaved, "brd check: after a /reload mid-check, its pin is gone and your quest is back")
+    end
+  end
+  -- something throws while it starts: it isn't left running, and the finder isn't left paused
+  local realRemember = Loc.Remember
+  Loc.Remember = function() error("boom") end
+  local st2 = pcall(C.Start, function() end)
+  Loc.Remember = realRemember
+  ok(not C.Running() and not Loc.paused, "brd check: a failure as it starts leaves nothing stuck (" .. tostring(st2) .. ")")
   -- a fight: it won't start, and one starting stops it (tracking given back)
   Back(true)
   combat = true
@@ -3683,6 +3747,8 @@ do
   local st = C.Try(nil)
   ok(st == "missing", "brd check: a function that isn't there is \"missing\"")
 
+  true_.yaw = realTrue.yaw
+  end
   Loc.active = false
   Loc.Reset()
   Loc.SetAnchors(nil)
@@ -3693,7 +3759,6 @@ do
   Enum.SuperTrackingMapPinType, CreateVector2D, UnitPosition, GetPlayerFacing = saved.Enum, saved.CreateVector2D, saved.UnitPosition, saved.GetPlayerFacing
   GetSubZoneText, GetMinimapZoneText, C_NamePlate, GetBuildInfo, date = saved.GetSubZoneText, saved.GetMinimapZoneText, saved.C_NamePlate, saved.GetBuildInfo, saved.date
   GetInstanceInfo, IsInInstance, C_Ping = saved.GetInstanceInfo, saved.IsInInstance, saved.C_Ping
-  true_.yaw = realTrue.yaw
   ok(#errors == 0, "brd check: no errors " .. table.concat(errors, " | "))
 end
 
@@ -4147,6 +4212,9 @@ do
   GetSubZoneText = function() return "Eastern Plaguelands" end
   GetMinimapZoneText = nil
   ok(Rooms.Text() == nil, "brd rooms: a name that isn't one of BRD's rooms is no room")
+  GetSubZoneText = nil
+  GetMinimapZoneText = function() return "The Grim Guzzler" end
+  ok(Rooms.Text() == "The Grim Guzzler", "brd rooms: no GetSubZoneText at all: the minimap's line still counts")
   -- in the window: the boss run, at Hurley, Hurley down: the Bar's room, and the pack you're by
   R.SetRoute("boss")
   local stops, hurley, plugger, verek = {}, nil, nil, nil
@@ -4183,6 +4251,14 @@ do
   ok(w.method.text:find("Room:", 1, true) and w.method.text:find("The Grim Guzzler", 1, true), "brd window: the line under the map says \"Room: The Grim Guzzler\" (got " .. tostring(w.method.text) .. ")")
   ok(w.heading.text:find("You're in The Grim Guzzler", 1, true) and w.heading.text:find("pack", 1, true), "brd window: and the line below says the room and the pack")
   ok(marks >= 2 and not R.arrow:IsShown() and not R.youDot:IsShown(), "brd window: the map glows over the room (and the pack) instead of an arrow or dot")
+  local biggest = 0
+  for _, m in ipairs(R.roomMarks) do if m:IsShown() then biggest = math.max(biggest, m.w or 0) end end
+  ok(biggest > 0 and biggest <= 140, "brd window: the room's glow stays small enough not to wash the map out (" .. biggest .. ")")
+  -- on the live map the game's own arrow is there: the line says so, not "No position"
+  scripts[w.liveBtn].OnClick(w.liveBtn)
+  R.Heading()
+  ok(w.method.text:find("Live map", 1, true) and not w.method.text:find("No position", 1, true), "brd window: live map: the line says the game's own map is showing")
+  scripts[w.liveBtn].OnClick(w.liveBtn)
   -- in a fight it isn't worked out again
   combat = true
   GetSubZoneText = function() return "The Black Vault" end
@@ -4192,11 +4268,11 @@ do
   R.Heading()
   ok(R.RoomGuess().room == "The Black Vault", "brd window: after the fight it is")
   -- no room, no mobs, nothing live: it says so, and where to look
-  GetSubZoneText, platesList = nil, nil
+  GetSubZoneText, GetMinimapZoneText, platesList = nil, nil, nil
   R.Heading()
   marks = 0 for _, m in ipairs(R.roomMarks) do if m:IsShown() then marks = marks + 1 end end
   ok(R.PositionSource() == nil and w.method.text:find("No position", 1, true) and w.method.text:find("Check game", 1, true) and marks == 0,
-    "brd window: nothing at all: \"No position: press Check game...\"")
+    "brd window: nothing at all: \"No position: press Check game...\" (got " .. tostring(w.method.text) .. " / " .. tostring(R.PositionSource()) .. " / " .. marks .. ")")
   -- a live spot: "Live position"
   Loc.Fix = function() return s1.x - 30, s1.y, 0.25, 0.5 end
   R.Heading()
@@ -4208,6 +4284,7 @@ do
   ok(R.youDot:IsShown() and not R.arrow:IsShown() and w.heading.text:find("blue dot", 1, true), "brd window: a spot without facing: a dot, not an arrow")
   Loc.Method = realMethod
   UnitGUID = realGUID2
+  do
   -- the Check game button: the check's progress, then its results over the map
   ok(w.checkBtn and w.checkBtn:IsShown(), "brd window: a Check game button on the map")
   scripts[w.checkBtn].OnClick(w.checkBtn)
@@ -4220,6 +4297,17 @@ do
   for _, r in ipairs(panel.rows) do if r.tag:IsShown() then tags[#tags + 1] = r.tag.text end end
   ok(#tags >= 8, "brd window: every check listed (" .. #tags .. ")")
   ok(panel.sub.text:find("Blackrock Depths", 1, true), "brd window: says where it was checked")
+  -- the rows scroll inside the panel (with the mouse wheel), so nothing runs off the window
+  ok(panel.scroll and panel.content and scripts[panel.scroll] and scripts[panel.scroll].OnMouseWheel, "brd window: the results scroll inside the panel")
+  panel.scroll.GetVerticalScrollRange = function() return 200 end
+  panel.scroll.SetVerticalScroll = function(self, v) self.vs = v end
+  panel.scroll.GetVerticalScroll = function(self) return self.vs or 0 end
+  scripts[panel.scroll].OnMouseWheel(panel.scroll, -1)
+  local down = panel.scroll.vs or 0
+  scripts[panel.scroll].OnMouseWheel(panel.scroll, 1)
+  ok(down > 0 and panel.scroll.vs == 0, "brd window: the mouse wheel scrolls them")
+  for _ = 1, 50 do scripts[panel.scroll].OnMouseWheel(panel.scroll, -1) end
+  ok(panel.scroll.vs == 200, "brd window: and stops at the end")
   scripts[panel.close].OnClick(panel.close)
   ok(not panel:IsShown(), "brd window: Close puts the map back")
   combat = true
@@ -4227,6 +4315,15 @@ do
   ok(not ns.BRDCheck.Running() and panel:IsShown() and panel.sub.text:find("fight", 1, true), "brd window: in a fight the button says not now")
   combat = false
   scripts[panel.close].OnClick(panel.close)
+  -- Map off mid-check: the panel stays away (no box on the folded bar), the check still finishes
+  scripts[w.checkBtn].OnClick(w.checkBtn)
+  scripts[w.mapBtn].OnClick(w.mapBtn)
+  ok(ns.db.brdRoute.mapOff and not panel:IsShown(), "brd window: Map off mid-check hides the panel")
+  for _ = 1, 400 do clock = clock + 0.05; ns.BRDCheck.Step() if not ns.BRDCheck.Running() then break end end
+  ok(not ns.BRDCheck.Running() and not panel:IsShown(), "brd window: and it doesn't come back over the folded bar")
+  scripts[w.mapBtn].OnClick(w.mapBtn)
+  end
+  do
   -- the window closed (out of BRD): nothing runs every frame
   local realTick, ticks = Loc.Tick, 0
   Loc.Tick = function(...) ticks = ticks + 1 return realTick(...) end
@@ -4237,6 +4334,7 @@ do
   for _ = 1, 20 do tick(0.05) end
   ok(not w:IsShown() and ticks == 0 and heads == 0, "brd window: closed, nothing of it runs each frame")
   Loc.Tick, R.Heading = realTick, realHeading
+  end
   inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
   GetSubZoneText, GetMinimapZoneText = realSub, realMini
   R.SetRoute("loop")

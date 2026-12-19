@@ -873,6 +873,28 @@ local function CheckPanel()
     p.sub:SetJustifyH("LEFT")
     p.sub:SetTextColor(0.65, 0.7, 0.8)
     p.rows = {}
+    -- the rows scroll (mouse wheel) inside the panel, so a long list never runs off the window,
+    -- however big the window is scaled
+    p.scroll = CreateFrame("ScrollFrame", nil, p)
+    p.scroll:SetPoint("TOPLEFT", p.sub, "BOTTOMLEFT", 0, -8)
+    p.scroll:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -8, 32)
+    p.scroll:SetClipsChildren(true)
+    p.content = CreateFrame("Frame", nil, p.scroll)
+    p.content:SetSize(MAP_W - 28, 1)
+    p.scroll:SetScrollChild(p.content)
+    p.scroll:EnableMouseWheel(true)
+    p.scroll:SetScript("OnMouseWheel", function(self, delta)
+        local range = self:GetVerticalScrollRange() or 0
+        local v = (self:GetVerticalScroll() or 0) - delta * 30
+        self:SetVerticalScroll(math.max(0, math.min(range, v)))
+    end)
+    p.more = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    p.more:SetPoint("BOTTOM", 0, 10)
+    p.more:SetText("scroll for more")
+    p.more:Hide()
+    p.scroll:SetScript("OnScrollRangeChanged", function(self, _, yRange)
+        p.more:SetShown((yRange or 0) > 1 and (self:GetVerticalScroll() or 0) < (yRange or 0) - 1)
+    end)
     p.close = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
     p.close:SetSize(70, 20)
     p.close:SetPoint("BOTTOMRIGHT", -6, 6)
@@ -892,13 +914,19 @@ local function Row(p, i)
     local r = p.rows[i]
     if r then return r end
     r = {}
-    r.tag = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local c = p.content
+    r.tag = c:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     r.tag:SetWidth(62)
     r.tag:SetJustifyH("RIGHT")
-    r.text = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.text:SetWidth(MAP_W - 92)
+    r.text = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.text:SetWidth(MAP_W - 100)
     r.text:SetJustifyH("LEFT")
-    r.text:SetPoint("TOPLEFT", i == 1 and p.sub or p.rows[i - 1].text, "BOTTOMLEFT", i == 1 and 70 or 0, i == 1 and -8 or -5)
+    r.text:SetWordWrap(true)
+    if i == 1 then
+        r.text:SetPoint("TOPLEFT", c, "TOPLEFT", 68, 0)
+    else
+        r.text:SetPoint("TOPLEFT", p.rows[i - 1].text, "BOTTOMLEFT", 0, -5)
+    end
     r.tag:SetPoint("TOPRIGHT", r.text, "TOPLEFT", -6, 0)
     p.rows[i] = r
     return r
@@ -906,6 +934,11 @@ end
 
 -- Show a check's results (or the progress line while it runs).
 function R.ShowCheck(res, progress)
+    -- not over the folded bar (Map off), nor with the window away
+    if not (f and f:IsShown()) or DB().mapOff then
+        if f and f.checkPanel then f.checkPanel:Hide() end
+        return
+    end
     local p = CheckPanel()
     p:Show()
     for _, r in ipairs(p.rows) do r.tag:Hide() r.text:Hide() end
@@ -928,6 +961,14 @@ function R.ShowCheck(res, progress)
         r.tag:Show()
         r.text:Show()
     end
+    -- the list's full height, so all of it can be scrolled to (nothing cut short)
+    local total = 0
+    for i = 1, #res.items do
+        local h = p.rows[i].text:GetStringHeight()
+        total = total + ((type(h) == "number" and not ns.IsSecret(h)) and h or 26) + 5
+    end
+    p.content:SetHeight(math.max(1, total))
+    p.scroll:SetVerticalScroll(0)
 end
 
 function R.Check()
@@ -940,7 +981,7 @@ function R.Check()
     end, function(text) R.ShowCheck(nil, text) end)
     if not okStart then
         R.ShowCheck(C.Last())
-        f.checkPanel.sub:SetText("|cffff6a5a" .. tostring(why) .. "|r")
+        if f.checkPanel and f.checkPanel:IsShown() then f.checkPanel.sub:SetText("|cffff6a5a" .. tostring(why) .. "|r") end
     end
 end
 
@@ -961,6 +1002,8 @@ local function GuessRoom()
     return roomGuess
 end
 
+local GLOW_MAX = 140 -- the widest a room's glow gets, in map pixels
+
 local function HideRoom()
     for _, g in ipairs(R.roomMarks or {}) do g:Hide() end
 end
@@ -975,14 +1018,15 @@ local function DrawRoom(guess)
         local cx, cy, cz = (b[2] + b[3]) / 2, (b[4] + b[5]) / 2, (b[6] + b[7]) / 2
         local mx, my = MapXY(cx, cy, cz)
         local ex, ey = MapXY(b[3], b[5], cz)
-        local size = math.max(16, math.min(MAP_W * 1.4, 2 * math.sqrt((ex - mx) ^ 2 + (ey - my) ^ 2)))
+        -- (capped: the big caverns' boxes would wash the whole map out)
+        local size = math.max(16, math.min(GLOW_MAX, 2 * math.sqrt((ex - mx) ^ 2 + (ey - my) ^ 2)))
         n = n + 1
         local g = R.roomMarks[n]
         g:ClearAllPoints()
         g:SetPoint("CENTER", f.map, "TOPLEFT", mx, my)
         g:SetSize(size, size)
         g:SetVertexColor(1, 0.62, 0.2)
-        g:SetAlpha(0.28)
+        g:SetAlpha(size >= GLOW_MAX and 0.18 or 0.28)
         g:Show()
     end
     local s = guess.stop and flat[guess.stop]
@@ -1001,6 +1045,7 @@ end
 -- How it knows where you are, in plain words (the line along the map's bottom).
 local function MethodLine(source, guess)
     if source == "found" or source == "game" then return "|cff7dff8aLive position|r" end
+    if R.Live() then return "|cff9aa3b5Live map:|r the game's own map and arrow" end
     if source == "room" and guess then
         local s = guess.stop and flat[guess.stop]
         local near = s and guess.seen > 0 and (", by pack %d"):format(s.index) or ""

@@ -226,6 +226,7 @@ local function Marker(res, saved)
             local rank = {} for i, v in ipairs(order) do rank[v] = i end
             for i = 1, math.min(3, #nodes) do
                 Loc.Track(nodes[i], saved)
+                Loc.HideMarker(run.marker)
                 Wait(WAIT)
                 local v, m = ReadMarker({ node = nodes[i].id })
                 tries[#tries + 1] = m
@@ -255,6 +256,7 @@ local function Marker(res, saved)
             local mx, my = Loc.MapPos(map, ent[1], ent[2])
             local where = mx and "the entrance" or "the middle of the map"
             Loc.Track({ pin = true, map = map, mx = mx or 0.5, my = my or 0.5 }, saved)
+            Loc.HideMarker(run.marker)
             Wait(WAIT)
             local v, m = ReadMarker({ map = map, mx = Raw(mx or 0.5), my = Raw(my or 0.5) })
             Add(res, key, label, v, MarkerSay(v, m, "a pin at " .. where), m)
@@ -273,6 +275,7 @@ local function Body(res)
     coroutine.yield()
     -- a., b.: borrow the tracking, then give it straight back
     Marker(res, run.saved)
+    ns.BRDLocate.ShowMarker(run.marker)
     ns.BRDLocate.Restore(run.saved, "brdCheckSaved")
     run.restored = true
     -- d. pings: whatever was pinged while it ran
@@ -287,9 +290,9 @@ local function Body(res)
         local verdict = p.center
         if verdict == "works" and not (type(p.x) == "number" and type(p.y) == "number") then verdict = "blocked" end
         Add(res, "ping", "Pings (where a ping lands on screen)", verdict,
-            verdict == "works" and ("Your ping showed at %s, %s on screen."):format(tostring(p.x), tostring(p.y))
-            or verdict == "hidden" and "The ping showed, but where it is on screen is hidden from addons."
-            or "The ping showed, but addons can't read where.", { center = p.center, x = p.x, y = p.y, worldPoint = p.worldPoint, cPing = hasPing })
+            verdict == "works" and ("A ping showed at %s, %s on screen (anyone's ping counts: yours or your group's)."):format(tostring(p.x), tostring(p.y))
+            or verdict == "hidden" and "A ping showed, but where it is on screen is hidden from addons."
+            or "A ping showed, but addons can't read where.", { center = p.center, x = p.x, y = p.y, worldPoint = p.worldPoint, cPing = hasPing })
     else
         Add(res, "ping", "Pings (where a ping lands on screen)", hasPing and "not seen" or "missing",
             hasPing and "Nothing was pinged during the check: ping a mob while it runs to test this." or "This game has no pings for addons.",
@@ -307,7 +310,8 @@ local function Finish(err)
         pcall(frame.UnregisterEvent, frame, "PLAYER_REGEN_DISABLED")
     end
     -- always: what you were tracking, back as it was
-    if not r.restored then ns.BRDLocate.Restore(r.saved, "brdCheckSaved") end
+    ns.BRDLocate.ShowMarker(r.marker)
+    if not r.restored and r.saved then ns.BRDLocate.Restore(r.saved, "brdCheckSaved") end
     if ns.BRDLocate then ns.BRDLocate.paused = false end
     local res = r.res
     if err then res.error = tostring(err) end
@@ -352,7 +356,6 @@ function C.Start(done, progress)
     onDone, onProgress = done, progress
     local Loc = ns.BRDLocate
     if Loc and Loc.Busy() then Loc.Reset() end -- the finder gives your tracking back first
-    if Loc then Loc.paused = true end
     local inInst, kind = false, nil
     if IsInInstance then
         local ok, a, b = pcall(IsInInstance)
@@ -367,14 +370,32 @@ function C.Start(done, progress)
         inInstance = inInst, inBRD = id == BRD,
         items = {},
     }
-    run = { res = res, co = coroutine.create(Body) }
-    run.saved = Loc.Remember("brdCheckSaved")
-    local f = Frame()
-    pcall(f.RegisterEvent, f, "PING_PIN_FRAME_ADDED")
-    pcall(f.RegisterEvent, f, "PLAYER_REGEN_DISABLED")
-    f:SetScript("OnUpdate", Step)
+    run = { res = res, co = coroutine.create(Body), marker = {} }
+    local okUp, err = pcall(function()
+        run.saved = Loc.Remember("brdCheckSaved")
+        local f = Frame()
+        pcall(f.RegisterEvent, f, "PING_PIN_FRAME_ADDED")
+        pcall(f.RegisterEvent, f, "PLAYER_REGEN_DISABLED")
+        f:SetScript("OnUpdate", Step)
+    end)
+    if not okUp then
+        -- nothing half-started: not running, the finder not paused, nothing to give back
+        if frame then frame:SetScript("OnUpdate", nil) end
+        run = nil
+        if ns.charDB then ns.charDB.brdCheckSaved = nil end
+        return false, "The check couldn't start: " .. tostring(err)
+    end
+    if Loc then Loc.paused = true end
     Say("Checking...")
     return true
+end
+
+-- A /reload in the middle: the check just stops (nothing given back now; the saved copy brings
+-- your tracking back at login).
+function C.Abandon()
+    run = nil
+    if frame then frame:SetScript("OnUpdate", nil) end
+    if ns.BRDLocate then ns.BRDLocate.paused = false end
 end
 
 -- Stop it now (the window closed, you left): tracking given back, what it had so far kept.

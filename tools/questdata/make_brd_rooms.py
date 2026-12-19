@@ -14,6 +14,9 @@ BRD = 230
 CACHE = os.path.join(os.environ.get("TMPDIR", "/tmp"), "brd_tiles_cache")
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "StealthCombatUI")
 os.makedirs(CACHE, exist_ok=True)
+# If wago.tools ever refuses this, respect it: download the files by hand into CACHE (named as
+# fetch() names them) and run again; the script only reads the cache then.
+UA = "brd-data-tool/1.0 (addon dev script)"
 
 
 def fetch(url, name):
@@ -21,13 +24,15 @@ def fetch(url, name):
     if not os.path.exists(path) or os.path.getsize(path) == 0:
         for attempt in range(4):
             try:
-                # wago.tools turns away Python's default client name
-                req = urllib.request.Request(url, headers={"User-Agent": "curl/8.5.0"})
+                # an honest name for this script (wago.tools turns away Python's default one)
+                req = urllib.request.Request(url, headers={"User-Agent": UA})
                 with urllib.request.urlopen(req, timeout=60) as r:
                     data = r.read()
                 open(path, "wb").write(data)
                 break
             except Exception as e:
+                if getattr(e, "code", None) in (401, 403, 429):
+                    raise SystemExit("wago.tools refused %s (%s). Not retrying: put the file in %s by hand." % (url, e, CACHE))
                 if attempt == 3:
                     raise SystemExit("couldn't fetch %s: %s" % (url, e))
                 time.sleep(2)
