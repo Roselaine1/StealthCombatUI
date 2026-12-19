@@ -3307,7 +3307,7 @@ do
   Loc.Reset()
   C_Navigation.GetFrame = function() return nil end
   for _ = 1, 200 do clock = clock + 0.02; Loc.Tick(0.02) end
-  ok(not Loc.Fix() and Loc.Status() == "nomarker", "brd locate: the game shows no marker: says so")
+  ok(not Loc.Fix() and Loc.Method() == "none" and Loc.Status() == "nokind", "brd locate: no marker for flight points (twice): set aside, and nothing else to try (the window falls back to the room)")
   -- fewer than 3 in view: asks you to look around
   Loc.Reset()
   C_Navigation.GetFrame = function() return tracked and navFrame or nil end
@@ -3321,6 +3321,380 @@ do
   Loc.SetAnchors(nil)
   C_Navigation, C_SuperTrack, WorldFrame, C_CVar, GetCameraZoom, IsPlayerMoving = realNav, realST, realWF, realCV, realZoom, realMoving
   Enum.SuperTrackingMapPinType = realEnum
+end
+
+-- === BRD: THE CHAIN OF WAYS TO FIND YOU, AND THE GAME CHECK ===================
+-- A simulated camera as above, now with pins on a map of BRD's own (as the game would have, if it
+-- had one), the player's own pin and pin tracking, and distances.
+do
+  local Loc, C = ns.BRDLocate, ns.BRDCheck
+  ok(C ~= nil and ns.BRDRooms ~= nil, "brd check: the game check and the room finder are built in")
+  local W, H, FOVD = 1920, 1080, 90
+  local true_ = { x = 650, y = -120, z = -40, yaw = 0.7, pitch = -0.25 }
+  local F = (H / 2) / math.tan(math.rad(0.3 * FOVD))
+  local taxis = {
+    { id = 1, x = 1650, y = 900, z = 60 }, { id = 2, x = 1200, y = 700, z = 40 }, { id = 3, x = 1400, y = -1500, z = 90 },
+    { id = 4, x = -900, y = 400, z = 30 },  { id = 5, x = 2400, y = 600, z = 70 },  { id = 6, x = 900, y = 1800, z = 50 },
+  }
+  local MAP = 9999
+  local pins = {
+    { x = 720, y = -60, z = -30 }, { x = 700, y = -20, z = -50 }, { x = 760, y = -100, z = -40 },
+    { x = 690, y = -70, z = -45 }, { x = 740, y = -30, z = -35 }, { x = 780, y = -10, z = -42 },
+  }
+  for i, p in ipairs(pins) do p.pin, p.map, p.mx, p.my = true, MAP, i / 10, i / 10 end
+  -- the game's side: what's tracked, the pin on the map, the marker and the distance
+  local S = { quest = 777, wp = nil, trackingWp = false, tracked = nil, calls = {} }
+  local function TrackedSpot()
+    if S.tracked == "wp" then
+      if not S.wp then return nil end
+      for _, p in ipairs(pins) do if p.mx == S.wp.position.x and p.my == S.wp.position.y then return p end end
+      -- any other pin: the spot it stands for (the inverse of GetMapPosFromWorldPos below)
+      return { x = 600 + (S.wp.position.x - 0.5) * 2000, y = -100 + (S.wp.position.y - 0.5) * 2000, z = -50 }
+    end
+    return S.tracked and taxis[S.tracked]
+  end
+  local G = { center = "real", distance = false, marker = true, pinMarker = true }
+  local navFrame = Frame()
+  local function OnScreen()
+    local a = TrackedSpot()
+    if not a then return false end
+    local sx, sy = Loc.Project(true_, a, F)
+    return sx ~= nil and math.abs(sx) < W / 2 and math.abs(sy) < H / 2
+  end
+  navFrame.GetCenter = function()
+    if G.center == "secret" then return SECRET, SECRET end
+    if G.center == "error" then error("blocked") end
+    local a = TrackedSpot()
+    if not a then return nil end
+    local sx, sy = Loc.Project(true_, a, F)
+    if not sx then return nil end
+    return sx + W / 2, sy + H / 2
+  end
+  navFrame.GetEffectiveScale = function() return 1 end
+  local saved = { C_Map = C_Map, UiMapPoint = UiMapPoint, C_SuperTrack = C_SuperTrack, C_Navigation = C_Navigation,
+    WorldFrame = WorldFrame, C_CVar = C_CVar, GetCameraZoom = GetCameraZoom, IsPlayerMoving = IsPlayerMoving,
+    Enum = Enum.SuperTrackingMapPinType, CreateVector2D = CreateVector2D, UnitPosition = UnitPosition,
+    GetPlayerFacing = GetPlayerFacing, GetSubZoneText = GetSubZoneText, GetMinimapZoneText = GetMinimapZoneText,
+    C_NamePlate = C_NamePlate, GetBuildInfo = GetBuildInfo, date = date, GetInstanceInfo = GetInstanceInfo,
+    IsInInstance = IsInInstance, C_Ping = C_Ping }
+  local function HasMarker()
+    local a = TrackedSpot()
+    if not a or not G.marker then return false end
+    if a.pin and not G.pinMarker then return false end
+    return true
+  end
+  C_Navigation = {
+    GetFrame = function() return HasMarker() and navFrame or nil end,
+    HasValidScreenPosition = function() return HasMarker() end,
+    WasClampedToScreen = function() return not OnScreen() end,
+    GetDistance = function()
+      local a = TrackedSpot()
+      if G.distance == "secret" then return SECRET end
+      if not (G.distance and a) then return nil end
+      return math.sqrt((a.x - true_.x) ^ 2 + (a.y - true_.y) ^ 2 + (a.z - true_.z) ^ 2)
+    end,
+  }
+  C_SuperTrack = {
+    GetSuperTrackedQuestID = function() return S.quest end,
+    SetSuperTrackedQuestID = function(q) S.quest = q S.tracked = nil end,
+    GetSuperTrackedMapPin = function() return nil end,
+    SetSuperTrackedMapPin = function(_, id) S.tracked = id S.trackingWp = false end,
+    ClearSuperTrackedMapPin = function() if S.tracked ~= "wp" then S.tracked = nil end end,
+    IsSuperTrackingUserWaypoint = function() return S.trackingWp end,
+    SetSuperTrackedUserWaypoint = function(on) S.trackingWp = on and true or false
+      if on then S.tracked = "wp" elseif S.tracked == "wp" then S.tracked = nil end end,
+  }
+  UiMapPoint = { CreateFromCoordinates = function(map, x, y) return { uiMapID = map, position = { x = x, y = y } } end }
+  CreateVector2D = function(x, y) return { x = x, y = y } end
+  local mapOn = true
+  C_Map = {
+    GetBestMapForUnit = function() return mapOn and MAP or nil end,
+    CanSetUserWaypointOnMap = function(m) return m == MAP end,
+    SetUserWaypoint = function(p) S.wp = p table.insert(S.calls, "set") end,
+    GetUserWaypoint = function() return S.wp end,
+    ClearUserWaypoint = function() S.wp = nil table.insert(S.calls, "clear") end,
+    GetMapPosFromWorldPos = function(_, v, m) return m, { x = 0.5 + (v.x - 600) / 2000, y = 0.5 + (v.y + 100) / 2000 } end,
+    GetPlayerMapPosition = function() return { x = 0.4, y = 0.6 } end,
+  }
+  Enum.SuperTrackingMapPinType = { TaxiNode = 1 }
+  WorldFrame = Frame(); WorldFrame.GetWidth = function() return W end; WorldFrame.GetHeight = function() return H end
+  WorldFrame.GetEffectiveScale = function() return 1 end
+  C_CVar = { GetCVar = function(n) if n == "cameraFov" then return tostring(FOVD) end end }
+  GetCameraZoom = function() return 0 end
+  IsPlayerMoving = function() return false end
+  Loc.SetAnchors(taxis)
+  Loc.SetPins(pins)
+  local function Rounds(n)
+    local r0 = Loc.rounds
+    for _ = 1, 3000 do
+      clock = clock + 0.02; Loc.Tick(0.02)
+      if Loc.rounds >= r0 + n then break end
+    end
+  end
+  local herPin = { uiMapID = MAP, position = { x = 0.31, y = 0.42 } }
+  local function Fresh(withPin)
+    Loc.Reset()
+    S.quest, S.tracked, S.calls = withPin and 0 or 777, nil, {}
+    S.q0 = S.quest
+    S.wp = withPin and { uiMapID = herPin.uiMapID, position = { x = herPin.position.x, y = herPin.position.y } } or nil
+    S.trackingWp = withPin and true or false
+    if withPin then S.tracked = "wp" end
+  end
+  Loc.active, Loc.guess = true, { x = 700, y = -50, z = -50 }
+
+  -- 1. a pin on BRD's own map comes first, and your own pin and its tracking come back after
+  Fresh(true)
+  Rounds(2)
+  local x, y, face = Loc.Fix()
+  ok(Loc.Method() == "pin", "brd chain: a pin on this map is the first way tried (got " .. tostring(Loc.Method()) .. ")")
+  ok(x and math.abs(x - true_.x) < 3 and math.abs(y - true_.y) < 3, "brd chain: pins on BRD's own map find you")
+  ok(face and math.abs((face - true_.yaw + math.pi) % (2 * math.pi) - math.pi) < 0.05, "brd chain: and the way you face")
+  ok(S.wp and S.wp.position.x == 0.31 and S.wp.position.y == 0.42 and S.trackingWp and S.tracked == "wp" and S.quest == S.q0,
+    "brd chain: your own pin goes back where it was, tracked again, and your quest too")
+  -- 2. no pin of your own: none is left behind
+  Fresh(false)
+  Rounds(1)
+  ok(Loc.Method() == "pin" and S.wp == nil and S.calls[#S.calls] == "clear" and not S.trackingWp and S.quest == S.q0,
+    "brd chain: no pin of your own: it takes its pins away after, nothing left on your map")
+  -- 3. pins show no marker: after two tries they're set aside, flight points next
+  Fresh(false)
+  G.pinMarker = false
+  Rounds(2)
+  ok(Loc.Method() == "pin" and not Loc.Fix() and S.wp == nil, "brd chain: pins with no marker: no fix, no pin left")
+  Rounds(2)
+  local tx = Loc.Fix()
+  ok(Loc.Method() == "taxi" and tx and math.abs(tx - true_.x) < 3, "brd chain: then flight points are tried, and find you")
+  -- 5. ...and pins are tried again a minute later
+  S.calls = {}
+  clock = clock + 61
+  G.pinMarker = true
+  Rounds(1)
+  ok(Loc.Method() == "pin" and #S.calls > 0, "brd chain: a way set aside is tried again a minute later")
+  -- 4. neither shows a marker: nothing to try ("none"), the window falls back to rooms
+  Fresh(false)
+  G.marker = false
+  Rounds(6)
+  ok(Loc.Method() == "none" and not Loc.Fix() and S.quest == S.q0 and S.wp == nil, "brd chain: no marker either way: \"none\", and everything given back")
+  G.marker = true
+  -- 6. your own pin can't be read: pins are never used (it isn't touched), flight points are
+  Fresh(false)
+  S.wp = SECRET
+  local realGet = C_Map.GetUserWaypoint
+  C_Map.GetUserWaypoint = function() return SECRET end
+  Rounds(2)
+  ok(Loc.Method() == "taxi" and #S.calls == 0, "brd chain: your own pin hidden from addons: never touched, flight points used")
+  C_Map.GetUserWaypoint = realGet
+  -- 7. the marker's place hidden but distances readable: three pins' distances place you (no facing)
+  Fresh(false)
+  G.center, G.distance = "secret", true
+  Rounds(3)
+  local dx, dy, dface = Loc.Fix()
+  ok(dx and math.abs(dx - true_.x) < 3 and math.abs(dy - true_.y) < 3 and dface == nil, "brd chain: marker hidden, distances shown: found from distances alone (no facing)")
+  G.center, G.distance = "real", false
+  local tlx, tly = Loc.Trilaterate({ { a = pins[1], d = 50 } }, Loc.guess)
+  ok(tlx == nil and tly == nil, "brd chain: fewer than three distances place nothing")
+  -- 8. never in a fight
+  Fresh(true)
+  combat = true
+  S.calls = {}
+  for _ = 1, 100 do clock = clock + 0.02; Loc.Tick(0.02) end
+  ok(Loc.Status() == "fight" and not Loc.Busy() and #S.calls == 0 and S.tracked == "wp", "brd chain: in a fight it never starts (your tracking untouched)")
+  combat = false
+  -- no map of BRD at all (as in WoW: Forever's files): pins aren't tried
+  Loc.SetPins(nil)
+  mapOn = false
+  Fresh(false)
+  Rounds(1)
+  ok(Loc.Method() == "taxi", "brd chain: the game has no map of BRD: straight to flight points")
+  mapOn = true
+  Loc.SetPins(pins)
+
+  -- === THE GAME CHECK ===
+  Loc.active = false
+  Loc.Reset()
+  GetBuildInfo = function() return "1.60.1", "71542", "Dec 18 2026", 16001 end
+  date = function() return "2026-12-19 21:00" end
+  GetInstanceInfo = function() return "Blackrock Depths", "party", 1, "Normal", 5, 0, false, 230 end
+  IsInInstance = function() return true, "party" end
+  local function Run(during)
+    for _ = 1, 400 do
+      clock = clock + 0.05
+      C.Step()
+      if during then during() end
+      if not C.Running() then break end
+    end
+  end
+  local function Item(res, key) for _, it in ipairs(res.items) do if it.key == key then return it end end end
+  local plateFrame = Frame()
+  plateFrame.namePlateUnitToken = "nameplate1"
+  plateFrame.GetCenter = function() return 800, 500 end
+  local realGUID, realName = UnitGUID, UnitName
+  local mode = "works"
+  local function Mode(m)
+    mode = m
+    local function V(v) if m == "secret" then return SECRET end if m == "error" then error("not allowed in here") end return v end
+    GetSubZoneText = (m ~= "missing") and function() return V("The Grim Guzzler") end or nil
+    GetMinimapZoneText = (m ~= "missing") and function() return V("The Grim Guzzler") end or nil
+    UnitPosition = (m ~= "missing") and function() return V(650), V(-120) end or nil
+    GetPlayerFacing = (m ~= "missing") and function() return V(0.7) end or nil
+    UnitGUID = function(u) if u == "nameplate1" then return V("Creature-0-1-2-3-9499-0000AAAA") end return realGUID(u) end
+    UnitName = function(u) if u == "nameplate1" then return V("Plugger Spazzring") end return realName(u) end
+    C_NamePlate = (m ~= "missing") and { GetNamePlates = function() return { plateFrame } end } or nil
+    G.center = (m == "secret" or m == "error") and m or "real"
+    G.distance = (m == "secret") and "secret" or (m == "works")
+    C_Ping = (m ~= "missing") and {} or nil
+  end
+  local function Back(withPin) Fresh(withPin) Loc.active = false end
+  -- facing a pin and flight point in view: point the camera at the entrance pin's spot
+  local ent = ns.BRD_ROUTES.entrance
+  local realTrue = { x = true_.x, y = true_.y, yaw = true_.yaw }
+  true_.yaw = math.atan(ent[2] - true_.y, ent[1] - true_.x) -- (looking toward the entrance, where the check puts its pin)
+
+  -- everything works (and a ping comes in while it runs)
+  Mode("works")
+  Back(true)
+  local done, prog
+  local okStart = C.Start(function(res) done = res end, function(t) prog = t end)
+  ok(okStart and C.Running() and Loc.paused and prog and prog:find("Checking", 1, true), "brd check: starts, says what it's on, and pauses the finder")
+  local pinged = false
+  Run(function()
+    if not pinged and prog and prog:find("Ping a mob", 1, true) then
+      pinged = true
+      local pf = Frame(); pf.GetCenter = function() return 1200, 640 end
+      fire("PING_PIN_FRAME_ADDED", pf, "default", true)
+    end
+  end)
+  ok(done and not C.Running() and not Loc.paused, "brd check: finishes in a few seconds and lets the finder run again")
+  ok(pinged, "brd check: tells you to ping a mob while it runs")
+  local want = { room_GetSubZoneText = "works", room_GetMinimapZoneText = "works", unitposition = "works", mapposition = "works",
+    facing = "works", nameplates = "works", ping = "works", pin = "works" }
+  for k, v in pairs(want) do
+    local it = Item(done, k)
+    ok(it and it.verdict == v, ("brd check: everything allowed: %s %s (got %s: %s)"):format(k, v, it and it.verdict or "none", it and it.say or ""))
+  end
+  local taxiIt = Item(done, "taxi")
+  ok(taxiIt and (taxiIt.verdict == "works" or taxiIt.verdict == "blocked") and taxiIt.raw.tries, "brd check: the flight-point marker is tried too (its tries kept)")
+  ok(Item(done, "room_GetSubZoneText").say:find("The Grim Guzzler", 1, true) and Item(done, "nameplates").raw.plates[1].npc == 9499,
+    "brd check: the values seen are kept (room name, the mob's NPC ID)")
+  ok(Item(done, "ping").raw.x == 1200 and Item(done, "ping").raw.worldPoint == true, "brd check: the ping's place on screen is kept")
+  ok(S.wp and S.wp.position.x == 0.31 and S.trackingWp and S.quest == S.q0, "brd check: your tracking and your own pin are given back")
+  local saved1 = ns.db.brdChecks[#ns.db.brdChecks]
+  ok(saved1 == done and saved1.build == "1.60.1.71542" and saved1.date == "2026-12-19 21:00" and saved1.instanceMap == 230
+    and saved1.map == MAP and saved1.inBRD and not ns.charDB.brdCheckSaved, "brd check: saved for later (build, date, map), and nothing left to restore")
+  local stray = false
+  for _, fr in ipairs(allFrames) do if scripts[fr] and scripts[fr].OnUpdate == C.Step then stray = true end end
+  ok(not stray, "brd check: once it's done nothing runs every frame")
+  -- with no pin of your own: none left behind
+  Back(false)
+  done = nil
+  C.Start(function(res) done = res end)
+  Run()
+  ok(done and S.wp == nil and S.calls[#S.calls] == "clear" and S.quest == S.q0, "brd check: no pin of your own: its test pin is taken away")
+
+  -- hidden (secret) values
+  Mode("secret")
+  Back(true)
+  done = nil
+  C.Start(function(res) done = res end)
+  Run()
+  for _, k in ipairs({ "room_GetSubZoneText", "room_GetMinimapZoneText", "unitposition", "facing", "nameplates", "pin" }) do
+    local it = Item(done, k)
+    ok(it and it.verdict == "hidden", ("brd check: secret values: %s is \"hidden\" (got %s)"):format(k, it and it.verdict or "none"))
+  end
+  ok(Item(done, "unitposition").raw[1] == "secret", "brd check: a secret value is saved as \"secret\"")
+  ok(Item(done, "ping").verdict == "not seen", "brd check: nothing pinged: \"not seen\", with how to test it")
+  ok(S.wp and S.wp.position.x == 0.31 and S.trackingWp and S.quest == S.q0, "brd check: (hidden) tracking given back")
+
+  -- missing APIs
+  Mode("missing")
+  local realMap, realST, realNav, realUMP = C_Map, C_SuperTrack, C_Navigation, UiMapPoint
+  C_Map, C_Navigation, UiMapPoint = nil, nil, nil
+  Back(false)
+  done = nil
+  C.Start(function(res) done = res end)
+  Run()
+  for _, k in ipairs({ "room_GetSubZoneText", "unitposition", "mapposition", "facing", "nameplates", "taxi", "pin", "ping" }) do
+    local it = Item(done, k)
+    ok(it and it.verdict == "missing", ("brd check: missing API: %s is \"missing\" (got %s)"):format(k, it and it.verdict or "none"))
+  end
+  C_Map, C_Navigation, UiMapPoint = realMap, realNav, realUMP
+  -- no map for where you are (WoW: Forever has none for BRD): pins and the map spot say so
+  Mode("works")
+  mapOn = false
+  Back(false)
+  done = nil
+  C.Start(function(res) done = res end)
+  Run()
+  ok(Item(done, "pin").verdict == "missing" and Item(done, "pin").say:find("no map of BRD", 1, true)
+    and Item(done, "mapposition").verdict == "missing", "brd check: no map of BRD in the game: says so (nothing to pin on)")
+  mapOn = true
+
+  -- erroring APIs
+  Mode("error")
+  Back(true)
+  done = nil
+  C.Start(function(res) done = res end)
+  Run()
+  for _, k in ipairs({ "room_GetSubZoneText", "unitposition", "facing", "pin" }) do
+    local it = Item(done, k)
+    ok(it and it.verdict == "blocked", ("brd check: an API that errors: %s is \"blocked\" (got %s)"):format(k, it and it.verdict or "none"))
+  end
+  ok(tostring(Item(done, "unitposition").raw[1]):find("not allowed", 1, true), "brd check: the error is kept")
+  ok(S.wp and S.wp.position.x == 0.31 and S.trackingWp and S.quest == S.q0, "brd check: (errors) tracking given back")
+  -- the check itself breaks partway: tracking still comes back, what it had is kept with the error
+  Mode("works")
+  C_NamePlate = { GetNamePlates = function() return { 5 } end }
+  Back(true)
+  done = nil
+  C.Start(function(res) done = res end)
+  Run()
+  ok(done and done.error and not done.done and S.wp and S.wp.position.x == 0.31 and S.trackingWp and S.quest == S.q0 and not Loc.paused,
+    "brd check: if it breaks, your tracking still comes back and the error is saved")
+  Mode("works")
+
+  -- a fight: it won't start, and one starting stops it (tracking given back)
+  Back(true)
+  combat = true
+  local started, why = C.Start(function() end)
+  ok(not started and why:find("fight", 1, true) and not C.Running(), "brd check: won't start in a fight")
+  combat = false
+  done = nil
+  C.Start(function(res) done = res end)
+  local steps = 0
+  Run(function()
+    steps = steps + 1
+    if steps == 3 then fire("PLAYER_REGEN_DISABLED") end
+  end)
+  ok(done and done.error and done.error:find("fight", 1, true) and S.wp and S.wp.position.x == 0.31 and S.trackingWp and S.quest == S.q0,
+    "brd check: a fight starting stops it, and your tracking comes back")
+  -- outside an instance: it still runs, and says so
+  GetInstanceInfo = function() return "Elwynn Forest", "none", 0, "", 0, 0, false, 0 end
+  IsInInstance = function() return false, "none" end
+  Back(false)
+  done = nil
+  C.Start(function(res) done = res end)
+  Run()
+  ok(done and not done.inInstance and not done.inBRD, "brd check: outside an instance it says so")
+  while #ns.db.brdChecks > 0 do table.remove(ns.db.brdChecks) end
+  for i = 1, 7 do ns.db.brdChecks[i] = { items = {} } end
+  C.Start(function() end); Run()
+  ok(#ns.db.brdChecks == 5, "brd check: only the last 5 checks are kept")
+  ok(C.Raw(nil) == "nil" and C.Raw(SECRET) == "secret" and C.Raw(1.23456) == 1.235, "brd check: values saved plainly")
+  local st = C.Try(nil)
+  ok(st == "missing", "brd check: a function that isn't there is \"missing\"")
+
+  Loc.active = false
+  Loc.Reset()
+  Loc.SetAnchors(nil)
+  Loc.SetPins(nil)
+  UnitGUID, UnitName = realGUID, realName
+  C_Map, UiMapPoint, C_SuperTrack, C_Navigation = saved.C_Map, saved.UiMapPoint, saved.C_SuperTrack, saved.C_Navigation
+  WorldFrame, C_CVar, GetCameraZoom, IsPlayerMoving = saved.WorldFrame, saved.C_CVar, saved.GetCameraZoom, saved.IsPlayerMoving
+  Enum.SuperTrackingMapPinType, CreateVector2D, UnitPosition, GetPlayerFacing = saved.Enum, saved.CreateVector2D, saved.UnitPosition, saved.GetPlayerFacing
+  GetSubZoneText, GetMinimapZoneText, C_NamePlate, GetBuildInfo, date = saved.GetSubZoneText, saved.GetMinimapZoneText, saved.C_NamePlate, saved.GetBuildInfo, saved.date
+  GetInstanceInfo, IsInInstance, C_Ping = saved.GetInstanceInfo, saved.IsInInstance, saved.C_Ping
+  true_.yaw = realTrue.yaw
+  ok(#errors == 0, "brd check: no errors " .. table.concat(errors, " | "))
 end
 
 
@@ -3743,6 +4117,130 @@ do
   scripts[w.liveBtn].OnClick(w.liveBtn)
   ok(not Loc.active, "brd map: live map: the position finder stops")
   scripts[w.liveBtn].OnClick(w.liveBtn)
+  do
+  -- === the room you're in, when neither live way works (BRDRooms.lua, BRDRoomData.lua) ===
+  local Rooms = ns.BRDRooms
+  local used, homeless = {}, {}
+  for _, key in ipairs(ns.BRD_ROUTES.order) do
+    for _, step in ipairs(ns.BRD_ROUTES[key].steps) do
+      for _, st in ipairs(step.stops) do
+        local name = Rooms.At(st[1], st[2], st[3])
+        if name then used[name] = true else homeless[#homeless + 1] = step.title end
+      end
+    end
+  end
+  ok(#homeless == 0, "brd rooms: every stop of every route is in one of BRD's named rooms " .. table.concat(homeless, ", "))
+  for _, n in ipairs({ "Dark Iron Highway", "Ring of the Law", "Shrine of Thaurissan", "East Garrison", "The Manufactory",
+      "Shadowforge City", "The Grim Guzzler", "The Black Vault", "The Domicile" }) do
+    ok(used[n], "brd rooms: the route goes through " .. n)
+  end
+  ok(#Rooms.Names() == 21 and ns.BRD_ROOMS.build, "brd rooms: all 21 of BRD's room names, from the game's files")
+  local realSub, realMini = GetSubZoneText, GetMinimapZoneText
+  GetSubZoneText = function() return "The Grim Guzzler" end
+  ok(Rooms.Text() == "The Grim Guzzler", "brd rooms: reads the room name over the minimap")
+  GetSubZoneText = function() return "Blackrock Depths" end
+  GetMinimapZoneText = function() return " ring of the law " end
+  ok(Rooms.Text() == "Ring of the Law", "brd rooms: just the dungeon's name says nothing: the minimap's line is used (spelt as the game's data spells it)")
+  GetSubZoneText = function() return SECRET end
+  GetMinimapZoneText = function() return SECRET end
+  ok(Rooms.Text() == nil, "brd rooms: a hidden room name is no room")
+  GetSubZoneText = function() return "Eastern Plaguelands" end
+  GetMinimapZoneText = nil
+  ok(Rooms.Text() == nil, "brd rooms: a name that isn't one of BRD's rooms is no room")
+  -- in the window: the boss run, at Hurley, Hurley down: the Bar's room, and the pack you're by
+  R.SetRoute("boss")
+  local stops, hurley, plugger, verek = {}, nil, nil, nil
+  for i = 1, R.Count() do
+    local s = R.Stop(i)
+    stops[i] = s
+    if s.ids[1] == 9537 then hurley = i end
+    if s.ids[1] == 9499 then plugger = i end
+    if s.ids[1] == 9042 then verek = i end
+  end
+  ok(hurley and plugger and verek, "brd rooms: (test setup: the boss run has Hurley, Plugger and Verek)")
+  local g1 = Rooms.Guess(stops, hurley, { [hurley] = true }, {}, "The Grim Guzzler")
+  ok(g1 and g1.room == "The Grim Guzzler" and g1.stop == plugger, "brd rooms: Hurley's down, so in the Bar you're most likely at the next stop, Plugger")
+  local g2 = Rooms.Guess(stops, 1, {}, { [9042] = 1 }, nil)
+  ok(g2 and g2.stop == verek and g2.room == "The Black Vault", "brd rooms: no room name, but Verek's nameplate in view: by Verek, in the Black Vault")
+  ok(Rooms.Guess(stops, 1, {}, {}, nil) == nil, "brd rooms: no room name and no mobs in view: nothing")
+  local g3 = Rooms.Guess(stops, 1, {}, {}, "Detention Block")
+  ok(g3 and g3.room == "Detention Block" and g3.stop == nil, "brd rooms: a room the route doesn't go through: the room alone")
+  -- the window: no live spot, the finder has nothing left to try: the room
+  R.Jump(hurley)
+  ns.charDB.brdRoute.got[hurley] = { total = 0, killed = true }
+  Loc.Fix = function() return nil end
+  Loc.Status = function() return "nokind" end
+  local realMethod = Loc.Method
+  Loc.Method = function() return "none" end
+  GetSubZoneText = function() return "The Grim Guzzler" end
+  local realGUID2 = UnitGUID
+  local plate = Frame(); plate.namePlateUnitToken = "nameplate7"
+  platesList = { plate }
+  UnitGUID = function(u) if u == "nameplate7" then return "Creature-0-1-2-3-9499-0000BBBB" end return realGUID2(u) end
+  R.Heading()
+  local marks = 0 for _, m in ipairs(R.roomMarks) do if m:IsShown() then marks = marks + 1 end end
+  ok(R.PositionSource() == "room" and R.RoomGuess().stop == plugger, "brd window: nothing live: the room you're in, and the pack whose mob you can see")
+  ok(w.method.text:find("Room:", 1, true) and w.method.text:find("The Grim Guzzler", 1, true), "brd window: the line under the map says \"Room: The Grim Guzzler\" (got " .. tostring(w.method.text) .. ")")
+  ok(w.heading.text:find("You're in The Grim Guzzler", 1, true) and w.heading.text:find("pack", 1, true), "brd window: and the line below says the room and the pack")
+  ok(marks >= 2 and not R.arrow:IsShown() and not R.youDot:IsShown(), "brd window: the map glows over the room (and the pack) instead of an arrow or dot")
+  -- in a fight it isn't worked out again
+  combat = true
+  GetSubZoneText = function() return "The Black Vault" end
+  R.Heading()
+  ok(R.RoomGuess().room == "The Grim Guzzler", "brd window: in a fight the room isn't read again")
+  combat = false
+  R.Heading()
+  ok(R.RoomGuess().room == "The Black Vault", "brd window: after the fight it is")
+  -- no room, no mobs, nothing live: it says so, and where to look
+  GetSubZoneText, platesList = nil, nil
+  R.Heading()
+  marks = 0 for _, m in ipairs(R.roomMarks) do if m:IsShown() then marks = marks + 1 end end
+  ok(R.PositionSource() == nil and w.method.text:find("No position", 1, true) and w.method.text:find("Check game", 1, true) and marks == 0,
+    "brd window: nothing at all: \"No position: press Check game...\"")
+  -- a live spot: "Live position"
+  Loc.Fix = function() return s1.x - 30, s1.y, 0.25, 0.5 end
+  R.Heading()
+  ok(R.PositionSource() == "found" and w.method.text:find("Live position", 1, true), "brd window: a live spot: \"Live position\"")
+  -- a live spot without facing (from distances): a dot, and how far
+  Loc.Fix = function() return s1.x - 30, s1.y, nil, 0.5 end
+  R.Jump(1)
+  R.Heading()
+  ok(R.youDot:IsShown() and not R.arrow:IsShown() and w.heading.text:find("blue dot", 1, true), "brd window: a spot without facing: a dot, not an arrow")
+  Loc.Method = realMethod
+  UnitGUID = realGUID2
+  -- the Check game button: the check's progress, then its results over the map
+  ok(w.checkBtn and w.checkBtn:IsShown(), "brd window: a Check game button on the map")
+  scripts[w.checkBtn].OnClick(w.checkBtn)
+  local panel = w.checkPanel
+  ok(panel and panel:IsShown() and ns.BRDCheck.Running() and panel.sub.text:find("Checking", 1, true), "brd window: pressing it shows what it's checking")
+  for _ = 1, 400 do clock = clock + 0.05; ns.BRDCheck.Step() if not ns.BRDCheck.Running() then break end end
+  ok(not ns.BRDCheck.Running() and panel.rows[1] and panel.rows[1].tag:IsShown() and panel.rows[1].text.text:find("|cffffd100", 1, true),
+    "brd window: then a row for each thing checked, with its verdict")
+  local tags = {}
+  for _, r in ipairs(panel.rows) do if r.tag:IsShown() then tags[#tags + 1] = r.tag.text end end
+  ok(#tags >= 8, "brd window: every check listed (" .. #tags .. ")")
+  ok(panel.sub.text:find("Blackrock Depths", 1, true), "brd window: says where it was checked")
+  scripts[panel.close].OnClick(panel.close)
+  ok(not panel:IsShown(), "brd window: Close puts the map back")
+  combat = true
+  scripts[w.checkBtn].OnClick(w.checkBtn)
+  ok(not ns.BRDCheck.Running() and panel:IsShown() and panel.sub.text:find("fight", 1, true), "brd window: in a fight the button says not now")
+  combat = false
+  scripts[panel.close].OnClick(panel.close)
+  -- the window closed (out of BRD): nothing runs every frame
+  local realTick, ticks = Loc.Tick, 0
+  Loc.Tick = function(...) ticks = ticks + 1 return realTick(...) end
+  local realHeading, heads = R.Heading, 0
+  R.Heading = function(...) heads = heads + 1 return realHeading(...) end
+  inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  ticks, heads = 0, 0 -- (closing gives the finder one last call, to hand your tracking back)
+  for _ = 1, 20 do tick(0.05) end
+  ok(not w:IsShown() and ticks == 0 and heads == 0, "brd window: closed, nothing of it runs each frame")
+  Loc.Tick, R.Heading = realTick, realHeading
+  inBRD = true; fire("PLAYER_ENTERING_WORLD"); runTimers()
+  GetSubZoneText, GetMinimapZoneText = realSub, realMini
+  R.SetRoute("loop")
+  end
   Loc.Fix, Loc.Status = realFix, realStatus
   GetPlayerFacing, UnitPosition = realFacing2, realUP
   inBRD = false; fire("PLAYER_ENTERING_WORLD"); runTimers()

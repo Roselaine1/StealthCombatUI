@@ -33,7 +33,10 @@ TrainingData.lua
 Training.lua
 BRDRouteData.lua
 BRDTileData.lua
+BRDRoomData.lua
+BRDRooms.lua
 BRDLocate.lua
+BRDCheck.lua
 BRDRoute.lua
 MinimapGather.lua
 KillCam.lua

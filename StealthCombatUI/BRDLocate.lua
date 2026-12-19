@@ -1,13 +1,20 @@
 -- BRDLocate: where you are in Blackrock Depths, and which way you face.
 --
 -- The game hides your position and facing from addons in BRD, but it still draws its navigation
--- marker on screen for a tracked flight point. Where that marker lands is the direction the camera
--- sees that flight point in. Read a few flight points one after another while you and the camera
--- stand still, and only one camera spot and direction fits all of them: that's where you are.
+-- marker on screen for whatever you track. Where that marker lands is the direction the camera sees
+-- that spot in. Read a few known spots one after another while you and the camera stand still, and
+-- only one camera spot and direction fits all of them: that's where you are.
+--
+-- Two kinds of known spot ("anchors"), tried in this order, the first that works being used:
+--   1. a map pin (user waypoint) put on BRD's own map at a known spot of the route: same map as you;
+--   2. flight points on the Eastern Kingdoms map (another map: Blizzard's December 2026 client patch
+--      is said to stop this one inside instances).
+-- A kind that shows no marker twice is set aside and tried again a minute later. When neither works,
+-- the route window falls back to the room you're in (BRDRooms.lua).
 --
 -- How it runs: every second or two, while you stand still with the BRD route map open, it tracks
--- each flight point for a couple of frames, reads the marker, then gives your tracked quest or pin
--- back. Flight point positions come from the game (C_TaxiMap) at run time.
+-- each anchor for a couple of frames, reads the marker (and the distance, where the game gives it),
+-- then gives back what you were tracking: your quest, pin or map waypoint, exactly as it was.
 --
 -- The idea of reading the navigation marker comes from DungeonNav (Dungeon Maps Navigation, by
 -- smitrovic). This is our own implementation; none of DungeonNav's code or data is in it.
@@ -20,18 +27,27 @@ local cos, sin, tan, rad, sqrt, abs = math.cos, math.sin, math.tan, math.rad, ma
 local EK = 1415                 -- Eastern Kingdoms (the continent BRD's flight points are on)
 local FOV_SHARE = 0.3           -- half the screen's height spans this share of cameraFov (degrees)
 local WAIT_FRAMES = 2           -- frames for the marker to move after switching what's tracked
-local MOST = 12                 -- flight points read per round
+local MOST = 12                 -- anchors read per round
 local STILL = 2                 -- the first one read again at the end: within this many units, nothing moved
 local GOOD = 4                  -- a fit this close (screen units) is a fix
 local Z_GUESS = 60              -- flight point heights aren't given; most sit about this high
 local BOX = { 150, 1600, -700, 500 } -- BRD in world x (north) and y (west): a fix outside it is wrong
+local BRD = 230                 -- BRD's instance map (world positions are on it)
+local FAILS = 2                 -- rounds in a row with no marker at all: that kind of anchor is set aside
+local RETRY = 60                -- seconds before a kind set aside is tried again
 
 local function Known(v)
     if ns.IsSecret and ns.IsSecret(v) then return nil end
     return v
 end
+local function Num(v) v = Known(v) return type(v) == "number" and v or nil end
+local function Call(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    return ns.Hidden.Call(fn, ...)
+end
 
 L.active = false   -- set by the route map: on while it's shown
+L.paused = false   -- set by the game check (BRDCheck.lua) while it runs
 L.guess = nil      -- somewhere near you (the route's current stop), to start the fit from
 
 -- === FLIGHT POINTS =============================================================
@@ -62,6 +78,58 @@ function L.Anchors()
     return list
 end
 
+-- === PINS ON BRD'S OWN MAP =====================================================
+-- The map you're on, as the game names it (nil when it has none or hides it). WoW: Forever's files
+-- (builds 1.60.1.71427 and .71542) have no map of BRD at all, so this is expected to be nil there.
+function L.HereMap()
+    local M = C_Map
+    return M and Num(Call(M.GetBestMapForUnit, "player")) or nil
+end
+
+-- Whether a pin can go on that map, and the game has what's needed to put one there and track it.
+function L.CanPin(map)
+    local M, S = C_Map, C_SuperTrack
+    if not (map and M and M.SetUserWaypoint and M.CanSetUserWaypointOnMap and S and S.SetSuperTrackedUserWaypoint
+        and UiMapPoint and UiMapPoint.CreateFromCoordinates) then return false end
+    return Known(Call(M.CanSetUserWaypointOnMap, map)) == true
+end
+
+-- A world spot in BRD as a spot on that map (0..1 across), or nil.
+function L.MapPos(map, x, y)
+    local M = C_Map
+    if not (M and M.GetMapPosFromWorldPos and CreateVector2D) then return nil end
+    local _, pos = Call(M.GetMapPosFromWorldPos, BRD, CreateVector2D(x, y), map)
+    if type(pos) ~= "table" then return nil end
+    local mx, my = pos.x, pos.y
+    if pos.GetXY then mx, my = Call(pos.GetXY, pos) end
+    mx, my = Num(mx), Num(my)
+    if mx and my and mx >= 0 and mx <= 1 and my >= 0 and my <= 1 then return mx, my end
+end
+
+-- Pins at the route's stops (every route, each spot once), on the map you're on.
+local pinsFor, pins = nil, nil
+function L.SetPins(list) pins, pinsFor = list, list and "set" or nil end
+function L.Pins(map)
+    if pinsFor == "set" then return pins end
+    if pinsFor == map and pins then return pins end
+    local list, seen = {}, {}
+    local R = ns.BRD_ROUTES or {}
+    for _, key in ipairs(R.order or {}) do
+        for _, step in ipairs((R[key] or {}).steps or {}) do
+            for _, st in ipairs(step.stops) do
+                local k = math.floor(st[1] / 5) .. ":" .. math.floor(st[2] / 5)
+                if not seen[k] then
+                    seen[k] = true
+                    local mx, my = L.MapPos(map, st[1], st[2])
+                    if mx then list[#list + 1] = { pin = true, map = map, mx = mx, my = my, x = st[1], y = st[2], z = st[3] } end
+                end
+            end
+        end
+    end
+    pins, pinsFor = list, map
+    return list
+end
+
 -- === THE CAMERA ================================================================
 -- yaw 0 looks north (+x) and turns toward west (+y), like the game's facing; pitch up is positive.
 -- Returns where point a sits on screen, in units from the middle (right and up positive), or nil
@@ -87,7 +155,8 @@ local function Residuals(p, readings, guess, F)
             r[#r + 1] = rd.sx - sx
             r[#r + 1] = (rd.sy - sy) * 0.5 -- heights are guessed: up/down counts for less
         else
-            r[#r + 1], r[#r + 1] = 1000, 1000
+            r[#r + 1] = 1000 -- (two lines: "r[#r+1], r[#r+1] = ..." would fill one slot)
+            r[#r + 1] = 1000
         end
     end
     r[#r + 1] = (p.z - (guess.z or p.z)) * 0.01 -- keep the height near the floor's
@@ -223,41 +292,101 @@ local function Read()
     return x * s - WorldFrame:GetWidth() / 2, y * s - WorldFrame:GetHeight() / 2
 end
 
+-- Yards to what's tracked, where the game says (nil when it doesn't, or hides it).
+local function Distance()
+    local N = C_Navigation
+    return N and Num(Call(N.GetDistance)) or nil
+end
+
 local function PinKind()
     local E = Enum and Enum.SuperTrackingMapPinType
     return E and E.TaxiNode or 2
 end
 
--- What you were tracking is kept in your saved variables while it reads, so a /reload in the middle
--- of a read still gives it back (at the next login screen-in).
-local function Remember()
-    local S, r = C_SuperTrack, {}
-    if S.GetSuperTrackedQuestID then r.quest = Known(S.GetSuperTrackedQuestID()) end
-    if S.GetSuperTrackedMapPin then
-        local k, i = S.GetSuperTrackedMapPin()
-        r.kind, r.id = Known(k), Known(i)
+-- === WHAT YOU WERE TRACKING ====================================================
+-- Kept in your saved variables while a read runs, so a /reload in the middle still gives it back
+-- (at the next login screen-in). key: where in your character's saved variables.
+-- Your own map pin (user waypoint) is kept too: a read that puts its own pins puts yours back after,
+-- or takes its own away when you had none. If yours can't be read, pins aren't used at all.
+local function PinSpot(p)
+    if type(p) ~= "table" then return nil end
+    local pos = p.position
+    local mx, my = pos and pos.x, pos and pos.y
+    if type(pos) == "table" and pos.GetXY then mx, my = Call(pos.GetXY, pos) end
+    local map, x, y = Num(p.uiMapID), Num(mx), Num(my)
+    if map and x and y then return { map = map, x = x, y = y } end
+    return false
+end
+
+function L.Remember(key)
+    local S, M, r = C_SuperTrack, C_Map, {}
+    if S then
+        if S.GetSuperTrackedQuestID then r.quest = Num(Call(S.GetSuperTrackedQuestID)) end
+        if S.GetSuperTrackedMapPin then
+            local k, i = Call(S.GetSuperTrackedMapPin)
+            r.kind, r.id = Known(k), Known(i)
+        end
+        if S.IsSuperTrackingUserWaypoint then r.trackingPin = Known(Call(S.IsSuperTrackingUserWaypoint)) == true end
     end
-    if ns.charDB then ns.charDB.brdLocateSaved = r end
+    if M and M.GetUserWaypoint then
+        local ok, p = pcall(M.GetUserWaypoint)
+        if not ok or (p ~= nil and ns.IsSecret(p)) then
+            r.pinUnknown = true
+        elseif p ~= nil then
+            local spot = PinSpot(p)
+            if spot then r.pin = spot else r.pinUnknown = true end
+        end
+    end
+    if ns.charDB then ns.charDB[key or "brdLocateSaved"] = r end
     return r
 end
 
-local function Restore(r)
-    local S = C_SuperTrack
-    if not S then return end
-    if r.kind and r.id then pcall(S.SetSuperTrackedMapPin, r.kind, r.id)
-    elseif S.ClearSuperTrackedMapPin then pcall(S.ClearSuperTrackedMapPin) end
-    if r.quest and r.quest ~= 0 and S.SetSuperTrackedQuestID then pcall(S.SetSuperTrackedQuestID, r.quest) end
-    if ns.charDB then ns.charDB.brdLocateSaved = nil end
+function L.Restore(r, key)
+    local S, M = C_SuperTrack, C_Map
+    if r and M then
+        if r.placed and r.pin and M.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+            pcall(M.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(r.pin.map, r.pin.x, r.pin.y))
+        elseif r.placed and not r.pin and not r.pinUnknown and M.ClearUserWaypoint then
+            pcall(M.ClearUserWaypoint)
+        end
+    end
+    if r and S then
+        -- your quest first, then a pin or waypoint you were tracking (only one is tracked at a time)
+        if r.quest and r.quest ~= 0 and S.SetSuperTrackedQuestID then pcall(S.SetSuperTrackedQuestID, r.quest) end
+        if r.trackingPin and (r.pin or r.pinUnknown) and S.SetSuperTrackedUserWaypoint then
+            pcall(S.SetSuperTrackedUserWaypoint, true)
+        elseif r.kind and r.id and S.SetSuperTrackedMapPin then
+            pcall(S.SetSuperTrackedMapPin, r.kind, r.id)
+        else
+            if S.ClearSuperTrackedMapPin then pcall(S.ClearSuperTrackedMapPin) end
+            if r.placed and S.SetSuperTrackedUserWaypoint then pcall(S.SetSuperTrackedUserWaypoint, false) end
+        end
+    end
+    if ns.charDB then ns.charDB[key or "brdLocateSaved"] = nil end
+end
+
+-- Track one anchor: a flight point, or a pin put on the map (r: what Remember gave, to note it).
+function L.Track(a, r)
+    local S, M = C_SuperTrack, C_Map
+    if a.pin then
+        if r then r.placed = true end
+        pcall(M.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(a.map, a.mx, a.my))
+        pcall(S.SetSuperTrackedUserWaypoint, true)
+    else
+        pcall(S.SetSuperTrackedMapPin, PinKind(), a.id)
+    end
 end
 
 if ns.On then
     ns.On("PLAYER_ENTERING_WORLD", function()
-        local r = ns.charDB and ns.charDB.brdLocateSaved
-        if r then Restore(r) end
+        for _, key in ipairs({ "brdLocateSaved", "brdCheckSaved" }) do
+            local r = ns.charDB and ns.charDB[key]
+            if r then L.Restore(r, key) end
+        end
     end)
 end
 
--- The marker is hidden while it reads, so it doesn't flick between flight points on your screen.
+-- The marker is hidden while it reads, so it doesn't flick between anchors on your screen.
 local function HideMarker(round)
     local nf = C_Navigation and C_Navigation.GetFrame and C_Navigation.GetFrame()
     if nf and nf.SetAlpha and not round.marker then
@@ -270,24 +399,67 @@ local function ShowMarker(round)
     if round and round.marker then pcall(round.marker.SetAlpha, round.marker, round.markerAlpha or 1) round.marker = nil end
 end
 
+-- === WITH DISTANCES ALONE ======================================================
+-- Where the game gives the distance to each pin (and the pins' heights are known), three or more
+-- pins place you without the camera: the spot whose distances fit them all. No facing from this.
+-- list: { a = anchor, d = yards }. Returns x, y, z, how far off the fit is (yards); or nil.
+function L.Trilaterate(list, guess)
+    if #list < 3 then return nil end
+    local gz = guess and guess.z or -50
+    local px, py = guess and guess.x or 700, guess and guess.y or -100
+    local function Want(e)
+        local dz = e.a.z - gz
+        return sqrt(math.max(0, e.d * e.d - dz * dz))
+    end
+    for _ = 1, 40 do
+        local a11, a12, a22, b1, b2 = 0, 0, 0, 0, 0
+        for _, e in ipairs(list) do
+            local dx, dy = px - e.a.x, py - e.a.y
+            local r = math.max(1e-6, sqrt(dx * dx + dy * dy))
+            local jx, jy, res = dx / r, dy / r, r - Want(e)
+            a11, a12, a22 = a11 + jx * jx, a12 + jx * jy, a22 + jy * jy
+            b1, b2 = b1 - jx * res, b2 - jy * res
+        end
+        local det = a11 * a22 - a12 * a12
+        if abs(det) < 1e-9 then return nil end
+        local sx, sy = (b1 * a22 - b2 * a12) / det, (a11 * b2 - a12 * b1) / det
+        px, py = px + sx, py + sy
+        if abs(sx) + abs(sy) < 0.01 then break end
+    end
+    local s = 0
+    for _, e in ipairs(list) do s = s + (sqrt((px - e.a.x) ^ 2 + (py - e.a.y) ^ 2) - Want(e)) ^ 2 end
+    return px, py, gz, sqrt(s / #list)
+end
+
 -- === THE ROUND =================================================================
 local fix, status, round, nextAt, pending = nil, "idle", nil, 0, nil
 L.rounds = 0
 local JUMP = 25    -- yards a fix may move from the last without a second read agreeing (plus walking)
 
+-- Each kind of anchor: rounds in a row that showed no marker, and when it may be tried again.
+L.KINDS = { "pin", "taxi" }
+local kinds = { pin = { fails = 0, retryAt = 0 }, taxi = { fails = 0, retryAt = 0 } }
+local method -- the kind the last round used, or "none" when neither can be used right now
+
 function L.Fix()
     if not fix then return nil end
-    return fix.x, fix.y, fix.face, GetTime() - fix.t, fix.z
+    return fix.x, fix.y, fix.face, GetTime() - fix.t, fix.z, fix.kind
 end
 function L.Status() return status end
 function L.Busy() return round ~= nil end
+-- "pin", "taxi", "none" (neither works here right now), or nil (not tried yet)
+function L.Method() return method end
 local function EndRound()
     if not round then return end
     ShowMarker(round)
-    Restore(round.saved)
+    L.Restore(round.saved)
     round = nil
 end
-function L.Reset() fix, status, nextAt, pending = nil, "idle", 0, nil EndRound() end
+function L.Reset()
+    fix, status, nextAt, pending, method = nil, "idle", 0, nil, nil
+    for _, k in pairs(kinds) do k.fails, k.retryAt = 0, 0 end
+    EndRound()
+end
 -- (a /reload: the read just stops, nothing restored; the saved copy brings it back at login)
 function L.Abandon() round = nil end
 
@@ -295,15 +467,37 @@ local function CanRun()
     if InCombatLockdown and InCombatLockdown() then return false, "fight" end
     if IsPlayerMoving and IsPlayerMoving() then return false, "moving" end
     if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() then return false, "map" end
-    if not (C_SuperTrack and C_SuperTrack.SetSuperTrackedMapPin and C_Navigation and WorldFrame) then return false, "unsupported" end
+    if not (C_SuperTrack and C_Navigation and WorldFrame) then return false, "unsupported" end
     return true
 end
 
--- The flight points worth reading: with a fix, the ones in view; without, the nearest first.
+-- The anchors of a kind, when that kind can be used now (and isn't set aside).
+local function Ready(kind, now)
+    if now < kinds[kind].retryAt then return nil end
+    local list
+    if kind == "pin" then
+        local map = L.HereMap()
+        if pinsFor ~= "set" and not L.CanPin(map) then return nil end
+        if pinsFor == "set" and not (UiMapPoint and C_Map and C_Map.SetUserWaypoint) then return nil end
+        list = L.Pins(map)
+    else
+        if not C_SuperTrack.SetSuperTrackedMapPin then return nil end
+        list = L.Anchors()
+    end
+    return #list >= 3 and list or nil
+end
+
+local function Fail(kind)
+    local k = kinds[kind]
+    k.fails = k.fails + 1
+    if k.fails >= FAILS then k.fails, k.retryAt = 0, GetTime() + RETRY end
+end
+
+-- The anchors worth reading: with a fix, the ones in view; without, the nearest first.
 local function Pick(list)
     local F = Focal()
     local out = {}
-    if fix and F then
+    if fix and F and fix.cx then
         local p = { x = fix.cx, y = fix.cy, z = fix.cz, yaw = fix.face, pitch = fix.pitch }
         for _, a in ipairs(list) do
             local sx, sy = L.Project(p, a, F)
@@ -322,34 +516,9 @@ local function Pick(list)
     return out
 end
 
-local function Finish()
-    local rd = round
-    EndRound()
-    L.rounds = L.rounds + 1
-    nextAt = GetTime() + 1
-    if not rd.sawMarker then status = "nomarker" return end
-    local first, again = rd.readings[1], rd.again
-    if first and again and (abs(first.sx - again.sx) > STILL or abs(first.sy - again.sy) > STILL) then
-        status = "still"
-        nextAt = GetTime() + 0.3
-        return
-    end
-    if #rd.readings < 3 then status = "look" return end
-    local F = Focal()
-    local p, rms = L.Solve(rd.readings, L.guess, F)
-    if not p or rms > GOOD then
-        local z = GetCameraZoom and Known(GetCameraZoom()) or 0
-        status = (z > 12) and "zoom" or "unsure"
-        return
-    end
-    -- you stand where the camera looks at, its zoom away
-    local zoom = (GetCameraZoom and Known(GetCameraZoom())) or 0
-    local px = p.x + zoom * cos(p.pitch) * cos(p.yaw)
-    local py = p.y + zoom * cos(p.pitch) * sin(p.yaw)
-    if px < BOX[1] or px > BOX[2] or py < BOX[3] or py > BOX[4] then status = "unsure" return end
-    local new = { x = px, y = py, z = p.z + zoom * sin(p.pitch), face = p.yaw, pitch = p.pitch,
-        cx = p.x, cy = p.y, cz = p.z, t = GetTime(), rms = rms }
-    -- far from the last fix, sooner than you could walk there: wait for the next read to agree
+-- A new spot: far from the last fix, sooner than you could walk there, it waits for the next read
+-- to agree. Returns whether it was taken.
+local function Accept(new)
     if fix then
         local moved = sqrt((new.x - fix.x) ^ 2 + (new.y - fix.y) ^ 2)
         local could = JUMP + 8 * (GetTime() - fix.t)
@@ -360,18 +529,62 @@ local function Finish()
                 pending = new
                 status = "unsure"
                 nextAt = GetTime() + 0.3
-                return
+                return false
             end
         end
     end
     pending = nil
     fix = new
     status = "found"
+    kinds[new.kind].fails = 0
     nextAt = GetTime() + 1.5
+    return true
+end
+
+local function InBox(x, y) return x >= BOX[1] and x <= BOX[2] and y >= BOX[3] and y <= BOX[4] end
+
+local function FromDistances(rd)
+    local x, y, z, off = L.Trilaterate(rd.dists, L.guess)
+    if not x or off > 3 or not InBox(x, y) then return false end
+    return Accept({ x = x, y = y, z = z, t = GetTime(), kind = rd.kind })
+end
+
+local function Finish()
+    local rd = round
+    EndRound()
+    L.rounds = L.rounds + 1
+    nextAt = GetTime() + 1
+    if not rd.sawMarker then status = "nomarker" Fail(rd.kind) return end
+    local first, again = rd.readings[1], rd.again
+    if first and again and (abs(first.sx - again.sx) > STILL or abs(first.sy - again.sy) > STILL) then
+        status = "still"
+        nextAt = GetTime() + 0.3
+        return
+    end
+    if #rd.readings < 3 then
+        if FromDistances(rd) then return end
+        status = "look"
+        return
+    end
+    local F = Focal()
+    local p, rms = L.Solve(rd.readings, L.guess, F)
+    if not p or rms > GOOD then
+        if FromDistances(rd) then return end
+        local z = GetCameraZoom and Known(GetCameraZoom()) or 0
+        status = (z > 12) and "zoom" or "unsure"
+        return
+    end
+    -- you stand where the camera looks at, its zoom away
+    local zoom = (GetCameraZoom and Known(GetCameraZoom())) or 0
+    local px = p.x + zoom * cos(p.pitch) * cos(p.yaw)
+    local py = p.y + zoom * cos(p.pitch) * sin(p.yaw)
+    if not InBox(px, py) then status = "unsure" return end
+    Accept({ x = px, y = py, z = p.z + zoom * sin(p.pitch), face = p.yaw, pitch = p.pitch,
+        cx = p.x, cy = p.y, cz = p.z, t = GetTime(), rms = rms, kind = rd.kind })
 end
 
 function L.Tick()
-    if not L.active then
+    if not L.active or L.paused then
         EndRound()
         return
     end
@@ -387,6 +600,11 @@ function L.Tick()
         if round.wait > 0 then return end
         local a = round.list[round.i]
         local sx, sy = Read()
+        local d = Distance()
+        if d then
+            round.sawMarker = true
+            if a.pin and not (round.i > #round.list - 1 and round.checking) then round.dists[#round.dists + 1] = { a = a, d = d } end
+        end
         if sx then
             round.sawMarker = true
             if round.i > #round.list - 1 and round.checking then
@@ -399,7 +617,7 @@ function L.Tick()
         end
         round.i = round.i + 1
         if round.i > #round.list then Finish() return end
-        pcall(C_SuperTrack.SetSuperTrackedMapPin, PinKind(), round.list[round.i].id)
+        L.Track(round.list[round.i], round.saved)
         HideMarker(round)
         round.wait = WAIT_FRAMES
         return
@@ -407,14 +625,27 @@ function L.Tick()
     if GetTime() < nextAt then return end
     local okRun, why = CanRun()
     if not okRun then status = why nextAt = GetTime() + 0.5 return end
-    local list = Pick(L.Anchors())
-    if #list == 0 then status = "unsupported" nextAt = GetTime() + 5 return end
+    -- the first kind of anchor that can be used: a pin on this map, else flight points
+    local now, kind, list = GetTime(), nil, nil
+    local saved = L.Remember()
+    for _, k in ipairs(L.KINDS) do
+        local l = Ready(k, now)
+        -- (a pin of your own that can't be read is never touched: no pins this round)
+        if l and not (k == "pin" and saved.pinUnknown) then kind, list = k, l break end
+    end
+    if not kind then
+        if ns.charDB then ns.charDB.brdLocateSaved = nil end -- (nothing was changed: nothing to give back)
+        method, status, nextAt = "none", "nokind", now + 5
+        return
+    end
+    method = kind
+    list = Pick(list)
     -- read them all, then the first again: if it moved, you or the camera moved
     local seq = {}
     for i, a in ipairs(list) do seq[i] = a end
     seq[#seq + 1] = list[1]
-    round = { list = seq, i = 1, wait = WAIT_FRAMES, readings = {}, saved = Remember(), checking = true }
-    pcall(C_SuperTrack.SetSuperTrackedMapPin, PinKind(), seq[1].id)
+    round = { list = seq, i = 1, wait = WAIT_FRAMES, readings = {}, dists = {}, saved = saved, checking = true, kind = kind }
+    L.Track(seq[1], saved)
     HideMarker(round)
 end
 
@@ -425,7 +656,8 @@ L.SAY = {
     look = "Turn the camera around slowly to find your spot.",
     unsure = "Finding your spot: turn the camera a little.",
     zoom = "Finding your spot: zoom the camera in closer (walls push it in and throw the reading off).",
-    nomarker = "The game shows no flight-point marker in here, so your spot can't be found.",
+    nomarker = "The game shows no marker in here for this, so trying another way.",
+    nokind = "",
     fight = "",
     map = "",
     unsupported = "",

@@ -409,6 +409,7 @@ local function ApplyMap()
     if not f then return end
     local off = DB().mapOff and true or false
     for _, part in ipairs(f.foldable or {}) do part:SetShown(not off) end
+    if off and f.checkPanel then f.checkPanel:Hide() end
     f:SetHeight(off and 34 or H)
     if f.mapBtn then f.mapBtn:SetText(off and "Map on" or "Map off") end
     if f.liveBtn then f.liveBtn:SetText(R.Live() and "Route map" or "Live map") end
@@ -523,6 +524,38 @@ local function Build()
     f.turnL:SetPoint("LEFT", f.flatBtn, "RIGHT", 2, 0)
     f.turnR = MapButton(">", 22, function() DB().turn = ((DB().turn or 0) - 45) % 360 R.DrawMap() R.Refresh() end)
     f.turnR:SetPoint("LEFT", f.turnL, "RIGHT", 2, 0)
+    -- what the game lets an addon see in here: a short check, its results over the map (BRDCheck.lua)
+    f.checkBtn = MapButton("Check game", 84, function() R.Check() end)
+    f.checkBtn:SetPoint("TOPRIGHT", map, "TOPRIGHT", -4, -4)
+    f.checkBtn:SetFrameLevel((map:GetFrameLevel() or 1) + 12) -- (over the live map too)
+    f.checkBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Check what the game allows")
+        GameTooltip:AddLine("Tests, in a few seconds, each way this window could find where you are in here, and shows what works. Ping a mob while it runs to test pings too. Not in a fight.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    f.checkBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- how it knows where you are, along the map's bottom edge
+    f.method = map:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.method:SetPoint("BOTTOMLEFT", map, "BOTTOMLEFT", 6, 5)
+    f.method:SetWidth(MAP_W - 12)
+    f.method:SetJustifyH("LEFT")
+    f.method:SetShadowOffset(1, -1)
+    -- the room you're in (when that's all that's known): soft glows over it, and over the likely pack
+    R.roomMarks = {}
+    for i = 1, 5 do
+        local g = map:CreateTexture(nil, "ARTWORK", nil, -4)
+        g:SetTexture(DOT)
+        g:SetBlendMode("ADD")
+        g:Hide()
+        R.roomMarks[i] = g
+    end
+    -- you, where your spot is known but not which way you face
+    R.youDot = map:CreateTexture(nil, "OVERLAY")
+    R.youDot:SetTexture(DOT)
+    R.youDot:SetSize(12, 12)
+    R.youDot:SetVertexColor(0.55, 0.85, 1)
+    R.youDot:Hide()
     function R.ShowTurn(on)
         f.turnL:SetShown(on)
         f.turnR:SetShown(on)
@@ -804,6 +837,181 @@ function R.SetLastPick(i)
 end
 function R.Estimate() if est then return est.x, est.y end end
 
+-- === WHAT THE GAME ALLOWS =====================================================
+-- The Check game button runs BRDCheck: a few seconds, a line saying what it's on, then a list over
+-- the map of what works in here. Each result is kept in your saved variables too.
+local VERDICT_LOOK = {
+    works      = { "WORKS",   "|cff7dff8a" },
+    hidden     = { "HIDDEN",  "|cffffc24a" },
+    blocked    = { "BLOCKED", "|cffff6a5a" },
+    missing    = { "MISSING", "|cff9aa3b5" },
+    ["not seen"] = { "NOT SEEN", "|cff9aa3b5" },
+    skipped    = { "SKIPPED", "|cff9aa3b5" },
+}
+
+local function CheckPanel()
+    if f.checkPanel then return f.checkPanel end
+    local p = CreateFrame("Frame", nil, f)
+    p:SetPoint("TOPLEFT", f.map, "TOPLEFT", 0, 0)
+    p:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -8, 36)
+    p:SetFrameLevel((f.map:GetFrameLevel() or 1) + 20)
+    p:EnableMouse(true)
+    local bg = p:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.02, 0.025, 0.04, 0.96)
+    local rule = p:CreateTexture(nil, "ARTWORK")
+    rule:SetPoint("TOPLEFT", 0, 0)
+    rule:SetPoint("TOPRIGHT", 0, 0)
+    rule:SetHeight(2)
+    rule:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.8)
+    p.title = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    p.title:SetPoint("TOPLEFT", 10, -10)
+    p.title:SetText("What the game allows in here")
+    p.sub = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    p.sub:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -4)
+    p.sub:SetWidth(MAP_W - 20)
+    p.sub:SetJustifyH("LEFT")
+    p.sub:SetTextColor(0.65, 0.7, 0.8)
+    p.rows = {}
+    p.close = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+    p.close:SetSize(70, 20)
+    p.close:SetPoint("BOTTOMRIGHT", -6, 6)
+    p.close:SetText("Close")
+    p.close:SetScript("OnClick", function() p:Hide() end)
+    p.again = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+    p.again:SetSize(96, 20)
+    p.again:SetPoint("BOTTOMLEFT", 6, 6)
+    p.again:SetText("Check again")
+    p.again:SetScript("OnClick", function() R.Check() end)
+    p:Hide()
+    f.checkPanel = p
+    return p
+end
+
+local function Row(p, i)
+    local r = p.rows[i]
+    if r then return r end
+    r = {}
+    r.tag = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    r.tag:SetWidth(62)
+    r.tag:SetJustifyH("RIGHT")
+    r.text = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.text:SetWidth(MAP_W - 92)
+    r.text:SetJustifyH("LEFT")
+    r.text:SetPoint("TOPLEFT", i == 1 and p.sub or p.rows[i - 1].text, "BOTTOMLEFT", i == 1 and 70 or 0, i == 1 and -8 or -5)
+    r.tag:SetPoint("TOPRIGHT", r.text, "TOPLEFT", -6, 0)
+    p.rows[i] = r
+    return r
+end
+
+-- Show a check's results (or the progress line while it runs).
+function R.ShowCheck(res, progress)
+    local p = CheckPanel()
+    p:Show()
+    for _, r in ipairs(p.rows) do r.tag:Hide() r.text:Hide() end
+    if progress then
+        p.sub:SetText(progress)
+        p.again:Hide()
+        return
+    end
+    p.again:Show()
+    if not res then p.sub:SetText("") return end
+    local where = res.inBRD and "in Blackrock Depths" or res.inInstance and ("in " .. tostring(res.where))
+        or "|cffffb050not in an instance|r: this is what the open world allows, not BRD"
+    p.sub:SetText(("Game %s, %s, %s.%s"):format(tostring(res.build), tostring(res.date), where,
+        res.error and ("\n|cffff6a5a" .. res.error .. "|r") or ""))
+    for i, it in ipairs(res.items) do
+        local r = Row(p, i)
+        local look = VERDICT_LOOK[it.verdict] or { tostring(it.verdict):upper(), "|cffffffff" }
+        r.tag:SetText(look[2] .. look[1] .. "|r")
+        r.text:SetText(("|cffffd100%s|r\n%s"):format(it.label, it.say))
+        r.tag:Show()
+        r.text:Show()
+    end
+end
+
+function R.Check()
+    local C = ns.BRDCheck
+    if not C then return end
+    if C.Running() then R.ShowCheck(nil, C.Progress()) return end
+    local okStart, why = C.Start(function(res)
+        R.ShowCheck(res)
+        if ns.BRDLocate then ns.BRDLocate.Reset() end -- (start the finder afresh with what's allowed now)
+    end, function(text) R.ShowCheck(nil, text) end)
+    if not okStart then
+        R.ShowCheck(C.Last())
+        f.checkPanel.sub:SetText("|cffff6a5a" .. tostring(why) .. "|r")
+    end
+end
+
+-- === THE ROOM YOU'RE IN =======================================================
+-- When neither live way works, the room name over the minimap, the mobs in view and the bosses down
+-- this run say roughly where you are (BRDRooms.lua). Not worked out in a fight (kept as it was).
+local roomGuess
+function R.RoomGuess() return roomGuess end
+
+local function GuessRoom()
+    local Rooms = ns.BRDRooms
+    if not Rooms then return nil end
+    if InCombatLockdown and InCombatLockdown() then return roomGuess end
+    local st = State()
+    local killed = {}
+    for i, g in pairs(st.got) do if g.killed then killed[i] = true end end
+    roomGuess = Rooms.Guess(flat, st.at, killed, Rooms.PlateIDs(), Rooms.Text())
+    return roomGuess
+end
+
+local function HideRoom()
+    for _, g in ipairs(R.roomMarks or {}) do g:Hide() end
+end
+
+local function DrawRoom(guess)
+    HideRoom()
+    if not (guess and R.roomMarks) then return end
+    local n = 0
+    local boxes = guess.room and ns.BRDRooms.Boxes(guess.room, flat) or {}
+    for _, b in ipairs(boxes) do
+        if n >= #R.roomMarks - 1 then break end
+        local cx, cy, cz = (b[2] + b[3]) / 2, (b[4] + b[5]) / 2, (b[6] + b[7]) / 2
+        local mx, my = MapXY(cx, cy, cz)
+        local ex, ey = MapXY(b[3], b[5], cz)
+        local size = math.max(16, math.min(MAP_W * 1.4, 2 * math.sqrt((ex - mx) ^ 2 + (ey - my) ^ 2)))
+        n = n + 1
+        local g = R.roomMarks[n]
+        g:ClearAllPoints()
+        g:SetPoint("CENTER", f.map, "TOPLEFT", mx, my)
+        g:SetSize(size, size)
+        g:SetVertexColor(1, 0.62, 0.2)
+        g:SetAlpha(0.28)
+        g:Show()
+    end
+    local s = guess.stop and flat[guess.stop]
+    if s then
+        local g = R.roomMarks[#R.roomMarks]
+        local mx, my = MapXY(s.x, s.y, s.z)
+        g:ClearAllPoints()
+        g:SetPoint("CENTER", f.map, "TOPLEFT", mx, my)
+        g:SetSize(34, 34)
+        g:SetVertexColor(1, 0.85, 0.35)
+        g:SetAlpha(guess.seen > 0 and 0.75 or 0.4)
+        g:Show()
+    end
+end
+
+-- How it knows where you are, in plain words (the line along the map's bottom).
+local function MethodLine(source, guess)
+    if source == "found" or source == "game" then return "|cff7dff8aLive position|r" end
+    if source == "room" and guess then
+        local s = guess.stop and flat[guess.stop]
+        local near = s and guess.seen > 0 and (", by pack %d"):format(s.index) or ""
+        return ("|cffffc24aRoom:|r %s%s"):format(guess.room or "?", near)
+    end
+    local Loc = ns.BRDLocate
+    local m = Loc and Loc.active and Loc.Method()
+    if (m == "pin" or m == "taxi") and Loc.Status() ~= "nomarker" then return "|cff9aa3b5Finding your spot...|r" end
+    return "|cffff6a5aNo position:|r press Check game to see what the game allows"
+end
+
 -- === WHERE YOU ARE ============================================================
 -- The game hides your position and facing in BRD; the built-in position finder (BRDLocate.lua) works
 -- them out from where the game's navigation marker shows flight points on screen.
@@ -868,11 +1076,39 @@ function R.Heading()
         local s = flat[lastPick or 0] or flat[st.at - 1]
         if s then x, y = s.x, s.y end
     end
+    -- nothing live: the room you're in, as near as the room name and the mobs in view say
+    local guess = nil
+    if not posSource then
+        guess = GuessRoom()
+        if guess then posSource = "room" end
+    end
+    if f.method then f.method:SetText(MethodLine(posSource, guess)) end
+    if posSource == "room" then DrawRoom(guess) else HideRoom() end
+    if R.youDot then R.youDot:Hide() end
     if not (facing and x and target) then
         R.arrow:Hide()
         if R.guide then R.guide:Hide() end
         local Loc = ns.BRDLocate
-        f.heading:SetText(Loc and Loc.active and Loc.SAY[Loc.Status()] or "")
+        local hint = Loc and Loc.active and Loc.SAY[Loc.Status()] or ""
+        if posSource == "found" and target and R.youDot then
+            -- your spot, but not which way you face: a dot, and how far the next group is
+            local mx, my = MapXY(x, y, (dnFix and dnFix.z) or target.z)
+            R.youDot:ClearAllPoints()
+            R.youDot:SetPoint("CENTER", f.map, "TOPLEFT", math.max(6, math.min(MAP_W - 6, mx)), math.min(-6, math.max(-MAP_H + 6, my)))
+            R.youDot:Show()
+            hint = ("You're at the blue dot (the game hides which way you face). Next group: %d yd."):format(
+                math.floor(math.sqrt((target.x - x) ^ 2 + (target.y - y) ^ 2) + 0.5))
+        elseif posSource == "room" and guess then
+            local s = guess.stop and flat[guess.stop]
+            local where = ("You're in %s"):format(guess.room or "a room the map doesn't know")
+            if s and guess.seen > 0 then
+                where = where .. (", by pack %d (its mobs are in view)"):format(s.index)
+            elseif s then
+                where = where .. (", most likely near pack %d"):format(s.index)
+            end
+            hint = where .. "." .. (hint ~= "" and ("\n" .. hint) or "")
+        end
+        f.heading:SetText(hint)
         return
     end
     local mx, my = MapXY(x, y, (dnFix and dnFix.z) or target.z)
@@ -1357,6 +1593,7 @@ local function Show()
         if not InBRD() then ns.charDB.brdInside = nil end
         SetBar(false)
         Undock()
+        if ns.BRDCheck then ns.BRDCheck.Stop("You left, so the check stopped.") end
         if f then
             if f:IsShown() then State().seen = GetTime() end
             f:Hide()
