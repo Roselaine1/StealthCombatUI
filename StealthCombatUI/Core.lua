@@ -135,6 +135,12 @@ ns.DEFAULTS = {
     brdRoute = {
         enabled = true,           -- the Blackrock Depths pickpocket route window and map (BRDRoute.lua)
     },
+    footprints = {
+        colour = "shadow",
+        strength = 0.55,  -- how bright the prints are
+        life = 6,         -- seconds before they fade away
+        glow = true,
+    },
     training = {
         showKnown = false,
         trainer = {},   -- [class][spell name] = { icon, ranks = { [rank] = { l = level, c = price } } }, from the trainer
@@ -563,6 +569,7 @@ ns.MODULE_INFO = {
     { key = "Narrator",    cat = "social",    label = "Narrator captions",   desc = "A detective's voice-over as subtitles, now and then: a lockbox cracked, a fat pickpocket haul, slipping out of a fight, a rare dead, a capital at night, dying. Rarely, and never mid-fight. Salty unless you pick clean language.", setting = "narrator.enabled" },
     { key = "MinimapGather", cat = "interface", label = "Minimap button gatherer", desc = "One button on the minimap holds every other addon's minimap button: click it to show or hide them. The game's own minimap buttons and StealthCombatUI's stay put. Drag it around the minimap's edge.", setting = "minimapGather.enabled" },
     { key = "BRDRoute",    cat = "class",     label = "BRD pickpocket route", desc = "In Blackrock Depths, a window with a map of the best-coin pickpocket route from the entrance to the end: the next group to pick glows, done stops fade, and it moves on as you pick. Counts the run's picks and coin.", classes = { ROGUE = true }, setting = "brdRoute.enabled" },
+    { key = "Footprints",  cat = "social",    label = "Shadow footprints", desc = "While you're stealthed, faint glowing boot prints trail behind you and fade after a few seconds. Pick their colour, brightness and how long they last below; Try it now shows them without stealth." },
     { key = "Training",    cat = "class",     label = "Training tab", desc = "A Training tab in your spellbook, after the school tabs: every spell your class learns in WoW: Forever, level by level. What you can train now comes first with its price, then what's left; arrows show the other classes. Visiting your trainer fills in real prices and corrects levels." },
     { key = "Tumblers",    cat = "class",     label = "Lockpicking tumblers", desc = "While Pick Lock casts, a lock above the cast bar: its pins click up one by one, then the plug turns (or the pins drop if it fails).", classes = { ROGUE = true }, setting = "tumblers.enabled" },
     { key = "KillCam",     cat = "class",     label = "Kill-cam", desc = "When your Eviscerate kills, the target's last look in a small window: its face drained gray, a slash, CASE CLOSED. Show it (below) to see it and move it.", classes = { ROGUE = true }, setting = "killcam.enabled" },
