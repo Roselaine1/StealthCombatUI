@@ -34,7 +34,8 @@ local Z_GUESS = 60              -- flight point heights aren't given; most sit a
 local BOX = { 150, 1600, -700, 500 } -- BRD in world x (north) and y (west): a fix outside it is wrong
 local BRD = 230                 -- BRD's instance map (world positions are on it)
 local FAILS = 2                 -- rounds in a row with no marker at all: that kind of anchor is set aside
-local RETRY = 60                -- seconds before a kind set aside is tried again
+local RETRY = 60                -- seconds before a kind set aside is tried again (no marker: blocked)
+local RETRY_SOFT = 15           -- ...when it was set aside for no spot (facing away, a bad fit)
 
 local function Known(v)
     if ns.IsSecret and ns.IsSecret(v) then return nil end
@@ -406,8 +407,9 @@ end
 local function HideMarker(round)
     local nf = C_Navigation and C_Navigation.GetFrame and C_Navigation.GetFrame()
     if nf and nf.SetAlpha and not round.marker then
-        local a = nf.GetAlpha and nf:GetAlpha()
-        round.marker, round.markerAlpha = nf, (type(a) == "number" and a > 0) and a or 1
+        local okA, a = pcall(nf.GetAlpha or function() end, nf)
+        a = okA and Num(a) or nil -- (a hidden alpha: put back fully shown after)
+        round.marker, round.markerAlpha = nf, (a and a > 0) and a or 1
         pcall(nf.SetAlpha, nf, 0)
     end
 end
@@ -474,7 +476,7 @@ local function EndRound()
 end
 function L.Reset()
     fix, status, nextAt, pending, method = nil, "idle", 0, nil, nil
-    for _, k in pairs(kinds) do k.fails, k.retryAt = 0, 0 end
+    for _, k in pairs(kinds) do k.fails, k.retryAt, k.soft, k.hard = 0, 0, nil, nil end
     EndRound()
 end
 -- (a /reload: the read just stops, nothing restored; the saved copy brings it back at login)
@@ -504,10 +506,16 @@ local function Ready(kind, now)
     return #list >= 3 and list or nil
 end
 
-local function Fail(kind)
+-- A round of that kind gave nothing. soft: there was a marker but no spot (facing away, a bad fit):
+-- tried again sooner, and the hint to turn the camera stays meanwhile.
+local function Fail(kind, soft)
     local k = kinds[kind]
     k.fails = k.fails + 1
-    if k.fails >= FAILS then k.fails, k.retryAt = 0, GetTime() + RETRY end
+    k.hard = k.hard or not soft
+    if k.fails >= FAILS then
+        k.soft = not k.hard
+        k.fails, k.retryAt, k.hard = 0, GetTime() + (k.soft and RETRY_SOFT or RETRY), nil
+    end
 end
 
 -- The anchors worth reading: with a fix, the ones in view; without, the nearest first.
@@ -568,6 +576,8 @@ end
 
 local function Finish()
     local rd = round
+    -- a marker that was there but off screen or too few in view (not hidden): facing away, soon again
+    local soft = not rd.hidden and not (#rd.readings == 0 and #rd.dists > 0)
     EndRound()
     L.rounds = L.rounds + 1
     nextAt = GetTime() + 1
@@ -584,7 +594,7 @@ local function Finish()
     if #rd.readings < 3 then
         if FromDistances(rd) then return end
         status = "look"
-        Fail(rd.kind)
+        Fail(rd.kind, soft)
         return
     end
     local F = Focal()
@@ -593,14 +603,14 @@ local function Finish()
         if FromDistances(rd) then return end
         local z = GetCameraZoom and Known(GetCameraZoom()) or 0
         status = (z > 12) and "zoom" or "unsure"
-        Fail(rd.kind)
+        Fail(rd.kind, soft)
         return
     end
     -- you stand where the camera looks at, its zoom away
     local zoom = (GetCameraZoom and Known(GetCameraZoom())) or 0
     local px = p.x + zoom * cos(p.pitch) * cos(p.yaw)
     local py = p.y + zoom * cos(p.pitch) * sin(p.yaw)
-    if not InBox(px, py) then status = "unsure" return end
+    if not InBox(px, py) then status = "unsure" Fail(rd.kind, true) return end
     Accept({ x = px, y = py, z = p.z + zoom * sin(p.pitch), face = p.yaw, pitch = p.pitch,
         cx = p.x, cy = p.y, cz = p.z, t = GetTime(), rms = rms, kind = rd.kind })
 end
@@ -636,6 +646,7 @@ function L.Tick()
             end
         elseif sy ~= "none" then
             round.sawMarker = true
+            if sy == "hidden" then round.hidden = true end
         end
         round.i = round.i + 1
         if round.i > #round.list then Finish() return end
@@ -657,7 +668,10 @@ function L.Tick()
     end
     if not kind then
         if ns.charDB then ns.charDB.brdLocateSaved = nil end -- (nothing was changed: nothing to give back)
-        method, status, nextAt = "none", "nokind", now + 5
+        -- set aside only for facing away or a bad fit: keep saying how to help
+        local soft = false
+        for _, k in pairs(kinds) do if k.soft and now < k.retryAt then soft = true end end
+        method, status, nextAt = "none", soft and "lookaside" or "nokind", now + 1
         return
     end
     method = kind
@@ -680,6 +694,7 @@ L.SAY = {
     zoom = "Finding your spot: zoom the camera in closer (walls push it in and throw the reading off).",
     nomarker = "The game shows no marker in here for this, so trying another way.",
     nokind = "",
+    lookaside = "Turn the camera slowly to find you again.",
     fight = "",
     map = "",
     unsupported = "",

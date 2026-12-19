@@ -883,18 +883,23 @@ local function CheckPanel()
     p.content:SetSize(MAP_W - 28, 1)
     p.scroll:SetScrollChild(p.content)
     p.scroll:EnableMouseWheel(true)
-    p.scroll:SetScript("OnMouseWheel", function(self, delta)
-        local range = self:GetVerticalScrollRange() or 0
-        local v = (self:GetVerticalScroll() or 0) - delta * 30
-        self:SetVerticalScroll(math.max(0, math.min(range, v)))
-    end)
     p.more = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     p.more:SetPoint("BOTTOM", 0, 10)
     p.more:SetText("scroll for more")
     p.more:Hide()
-    p.scroll:SetScript("OnScrollRangeChanged", function(self, _, yRange)
-        p.more:SetShown((yRange or 0) > 1 and (self:GetVerticalScroll() or 0) < (yRange or 0) - 1)
+    -- "scroll for more" while there's more below; gone at the end
+    local function More(self, range)
+        range = range or self:GetVerticalScrollRange() or 0
+        p.more:SetShown(range > 1 and (self:GetVerticalScroll() or 0) < range - 1)
+    end
+    p.scroll:SetScript("OnMouseWheel", function(self, delta)
+        local range = self:GetVerticalScrollRange() or 0
+        local v = (self:GetVerticalScroll() or 0) - delta * 30
+        self:SetVerticalScroll(math.max(0, math.min(range, v)))
+        More(self, range)
     end)
+    p.scroll:SetScript("OnVerticalScroll", function(self) More(self) end)
+    p.scroll:SetScript("OnScrollRangeChanged", function(self, _, yRange) More(self, yRange) end)
     p.close = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
     p.close:SetSize(70, 20)
     p.close:SetPoint("BOTTOMRIGHT", -6, 6)

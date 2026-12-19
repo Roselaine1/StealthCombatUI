@@ -3312,12 +3312,22 @@ do
   Loc.Reset()
   C_Navigation.GetFrame = function() return tracked and navFrame or nil end
   local realProj = true_.yaw
-  true_.yaw = true_.yaw + math.pi -- looking the other way: most are behind
+  true_.yaw = true_.yaw + math.pi -- looking the other way
+  local inView = 0
+  for _, a in ipairs(anchors) do tracked = a.id if onScreen() then inView = inView + 1 end end
+  tracked = nil
+  ok(inView < 3, "brd locate: (test setup: fewer than 3 flight points in view, got " .. inView .. ")")
   local r1 = Loc.rounds
   for _ = 1, 200 do clock = clock + 0.02; Loc.Tick(0.02) if Loc.rounds > r1 then break end end
-  ok(Loc.Status() == "look" or Loc.Status() == "found", "brd locate: too few in view: asks you to turn the camera")
-  for _ = 1, 400 do clock = clock + 0.02; Loc.Tick(0.02) end
-  ok(Loc.Status() == "found" or Loc.Method() == "none", "brd locate: still too few after a second try: flight points set aside a minute (no endless switching)")
+  ok(Loc.Status() == "look", "brd locate: too few in view: asks you to turn the camera (got " .. tostring(Loc.Status()) .. ")")
+  for _ = 1, 200 do clock = clock + 0.02; Loc.Tick(0.02) end
+  ok(Loc.Method() == "none" and Loc.Status() == "lookaside" and Loc.SAY.lookaside:find("Turn the camera slowly", 1, true),
+    "brd locate: still too few after a second try: set aside, and the hint stays (got " .. tostring(Loc.Method()) .. ", " .. tostring(Loc.Status()) .. ")")
+  local r2 = Loc.rounds
+  for _ = 1, 500 do clock = clock + 0.02; Loc.Tick(0.02) end -- 10 s
+  ok(Loc.rounds == r2, "brd locate: set aside for facing away: left alone for a while")
+  for _ = 1, 300 do clock = clock + 0.02; Loc.Tick(0.02) end -- 16 s in all
+  ok(Loc.rounds > r2, "brd locate: facing away: tried again after 15 s (not a whole minute)")
   true_.yaw = realProj
   Loc.active = false
   Loc.Reset()
@@ -3523,6 +3533,35 @@ do
   S.quest, S.q0, S.tracked = 0, 0, 3
   Rounds(1)
   ok(S.tracked == 3 and S.quest == 0, "brd chain: the flight point you were tracking comes back")
+  mapOn = true
+  Loc.SetPins(pins)
+  -- a good fit outside BRD (wrong): counts as no spot, so not re-targeted every second
+  Loc.SetPins(nil)
+  mapOn = false
+  Fresh(false)
+  local realX = true_.x
+  true_.x = 100 -- (outside BRD's box)
+  Rounds(2)
+  for _ = 1, 100 do clock = clock + 0.02; Loc.Tick(0.02) end
+  S.pinCalls = 0
+  for _ = 1, 500 do clock = clock + 0.02; Loc.Tick(0.02) end
+  ok(not Loc.Fix() and Loc.Method() == "none" and S.pinCalls == 0, "brd chain: a fit outside BRD: set aside, not re-targeted every second (" .. S.pinCalls .. ")")
+  true_.x = realX
+  -- blocked (no marker at all): a whole minute before trying again
+  Fresh(false)
+  G.marker = false
+  Rounds(2)
+  S.pinCalls = 0
+  for _ = 1, 1000 do clock = clock + 0.02; Loc.Tick(0.02) end -- 20 s
+  ok(S.pinCalls == 0 and Loc.Status() == "nokind", "brd chain: no marker at all: left a whole minute (and no turn-the-camera hint)")
+  G.marker = true
+  -- the marker's alpha unreadable: reading still works
+  Fresh(false)
+  local realAlpha = navFrame.GetAlpha
+  navFrame.GetAlpha = function() error("secret alpha") end
+  local okA = pcall(Rounds, 1)
+  ok(okA and Loc.Fix(), "brd chain: a hidden marker alpha doesn't break the read")
+  navFrame.GetAlpha = realAlpha
   mapOn = true
   Loc.SetPins(pins)
   -- 8. never in a fight
@@ -4306,8 +4345,11 @@ do
   local down = panel.scroll.vs or 0
   scripts[panel.scroll].OnMouseWheel(panel.scroll, 1)
   ok(down > 0 and panel.scroll.vs == 0, "brd window: the mouse wheel scrolls them")
+  scripts[panel.scroll].OnScrollRangeChanged(panel.scroll, 0, 200)
+  ok(panel.more:IsShown(), "brd window: \"scroll for more\" while there's more below")
   for _ = 1, 50 do scripts[panel.scroll].OnMouseWheel(panel.scroll, -1) end
   ok(panel.scroll.vs == 200, "brd window: and stops at the end")
+  ok(not panel.more:IsShown() and scripts[panel.scroll].OnVerticalScroll, "brd window: at the end the hint goes (and it follows any scrolling)")
   scripts[panel.close].OnClick(panel.close)
   ok(not panel:IsShown(), "brd window: Close puts the map back")
   combat = true
