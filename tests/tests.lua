@@ -2806,6 +2806,10 @@ end
 -- the AFK screen's look, per character: Classic, Noir (rogues) or Frontier (anyone)
 do
   local s = SCUI_AFKScreen
+  -- as it was before Rose's paintings came in
+  local FS = ns.AFKFrontier.SCENES
+  local arts = { FS.cabin.art, FS.campfire.art, FS.cabin.painted.art, FS.campfire.painted.art }
+  FS.cabin.art, FS.campfire.art, FS.cabin.painted.art, FS.campfire.painted.art = nil, nil, nil, nil
   ns.charDB.afkLook = nil
   ok(ns.AFKLook() == "noir", "look: not chosen, a rogue gets Noir (as before the looks)")
   db.afkScreen.noir = false
@@ -2867,6 +2871,7 @@ do
     and pane.scroll.offset == 40, "settings: choosing another look shows its buttons, still scrolled where it was")
   if SCUI_ModulesWindow.Hide then SCUI_ModulesWindow:Hide() end
   ns.charDB.afkLook = nil
+  FS.cabin.art, FS.campfire.art, FS.cabin.painted.art, FS.campfire.painted.art = unpack(arts)
 end
 -- a scene's video: parts cut with different frame counts each loop on their own, never past their atlases
 do
@@ -2896,6 +2901,27 @@ do
   ok(wrappedB and wrappedC, "motion: a part with fewer frames loops on its own count")
   ok(AN.PartFrames(m, m.parts[1]) == 24 and AN.PartFrames(m, m.parts[2]) == 12 and AN.PartFrames(m, m.parts[3]) == 12,
     "motion: each part's own frame count")
+end
+-- Rose's frontier art is all there: every painting, and each video part's frames fill its atlases
+do
+  local F = ns.AFKFrontier
+  local function there(name)
+    local f = io.open("StealthCombatUI/Textures/" .. name, "rb")
+    if f then f:close() return true end
+  end
+  for _, which in ipairs({ "cabin", "campfire" }) do
+    local S = F.SCENES[which]
+    ok(there(S.art) and there(S.painted.art), "frontier " .. which .. ": both paintings are in Textures (" .. S.art .. ", " .. S.painted.art .. ")")
+    local m = S.painted.motion
+    local fits = there(m.base .. "_base.blp") and #m.parts >= 1 and #m.parts <= 3
+    for _, p in ipairs(m.parts) do
+      fits = fits and p.count == math.ceil(m.frames / (p.cols * p.rows)) and p.cols * p.cw <= p.size
+        and p.rows * p.ch <= (p.sizeH or p.size) and there(p.file .. "_mask.tga")
+      for n = 1, p.count do fits = fits and there(p.file .. "_" .. n .. ".blp") end
+    end
+    ok(fits, "frontier " .. which .. " motion: each part's frames fill its atlases, all on disk")
+  end
+  ok(F.Ready(), "frontier: Rose's paintings are in: ready")
 end
 -- Frontier scenes, with paintings (stand-ins here): the cabin and the campfire, sepia in firelight,
 -- the pet by the fire, its own music and ambience
@@ -2955,8 +2981,8 @@ do
     for i = from or 1, #plays do if plays[i].name:find(pattern) then n = n + 1; last = plays[i] end end
     return n, last
   end
-  -- the paintings arrive (stand-in names here; the real ones go in AFKFrontier.lua)
-  F.SCENES.cabin.art, F.SCENES.campfire.art = "frontier_cabin", "frontier_campfire"
+  -- Rose's paintings (her videos are tested further down)
+  local arts = { F.SCENES.cabin.art, F.SCENES.campfire.art, F.SCENES.cabin.painted.art, F.SCENES.campfire.painted.art }
   F.haveMotion = false
   ok(F.Ready() and F.Which() == "cabin", "frontier: with its paintings it's ready; rested, the cabin")
   ns.charDB.afkLook = "frontier"
@@ -2976,7 +3002,7 @@ do
   ok(a and d and a[3] > a[1] and d[1] > d[3], "frontier: night-blue all round, warm amber firelight on him")
   ok(me.hideWeapons == false, "frontier: his gun stays on his back")
   tick(0.05)
-  ok(me.anim == 103 and me.alpha == 1, "frontier cabin: he sits by the hearth")
+  ok(me.anim == 97 and me.alpha == 1, "frontier cabin: he sits on the floorboards by the hearth (the empty cabin has no chair)")
   ok(L.ember:IsShown() and L.cig:IsShown(), "frontier cabin: his clay pipe, its ember glowing")
   ok(L.hearth:IsShown() and L.firelight:IsShown() and #L.fireflies > 0 and not L.fireflies[1].tex:IsShown(),
     "frontier cabin: the hearth burns; no fireflies indoors")
@@ -3077,7 +3103,6 @@ do
   C_Sound, PlaySoundFile = realCSound, inner
   have = {}
   -- painted in (Kentucky Jake's own paintings): the painting, no 3D him, his pet still by the fire
-  F.SCENES.campfire.painted.art = "frontier_campfire_jake"
   ns.charDB.frontierPainted = true
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player"); tick(0.05)
   ok(L.art.texture:find("frontier_campfire_jake", 1, true) and not Him().shown, "frontier painted: Jake's own campfire, no 3D model on top")
@@ -3101,7 +3126,19 @@ do
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   ns.charDB.frontierPainted = nil
   ok(not F.Painted(), "frontier painted: not chosen, only for the character it was painted for")
-  F.SCENES.campfire.painted.art = nil
+  -- Jake's videos (with the copy that has them): the video's backdrop and every moving part
+  F.haveMotion, ns.charDB.frontierPainted = true, true
+  for _, which in ipairs({ "cabin", "campfire" }) do
+    rested = which == "cabin"
+    afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+    local m = F.SCENES[which].painted.motion
+    ok(L.motion == m and L.art.texture:find("frontier_" .. which .. "_motion_base.blp", 1, true) and not L.ember:IsShown(),
+      "frontier " .. which .. ": Jake's video plays, its own smoke and fire, nothing drawn over it")
+    for _ = 1, 30 do clock = clock + 0.05; tick(0.05) end
+    ok(#errors == 0, "frontier " .. which .. " video: runs cleanly " .. table.concat(errors, " | "))
+    afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  end
+  F.haveMotion, ns.charDB.frontierPainted = false, nil
   -- previews of each scene, wherever you are
   rested = false
   SlashCmdList.STEALTHUI("afk test cabin")
@@ -3114,7 +3151,8 @@ do
   ok(L:IsShown() and L.art.texture:find("frontier_campfire", 1, true), "frontier: only the campfire painted yet, it shows at the inn too")
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
   -- back to noir: untouched
-  F.SCENES.campfire.art = nil
+  F.SCENES.cabin.art, F.SCENES.campfire.art, F.SCENES.cabin.painted.art, F.SCENES.campfire.painted.art = unpack(arts)
+  F.haveMotion = nil
   F.Step = realStep
   ns.charDB.afkLook = nil
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")

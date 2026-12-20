@@ -15,18 +15,18 @@
 -- the scenes is AFKScenes.lua; this file is only their data. Measuring works as in AFKNoir.lua:
 -- everything is on the painting, from its top-left corner (0, 0) to its bottom-right (1, 1).
 --
--- THE PAINTINGS AREN'T HERE YET. A scene without `art` is skipped, and with neither scene ready the
--- Classic screen shows (the settings say so). When Rose's paintings come in, set each scene's
--- `art` (and `painted.art`), then measure every spot marked MEASURE on them; each video's
--- `motion` comes from tools/noir_motion.py, which prints its Lua.
+-- The art is Rose's (Gemini paintings, Veo videos, Lyria music): her 2688x1512 paintings fitted to
+-- the 1376x768 scene shape by tools/scene_still.py (as BLPs), her videos cut by tools/noir_motion.py
+-- (every frame, the same loop for every part of a scene). A scene without `art` would be skipped,
+-- and with neither scene ready the Classic screen shows (the settings say so).
 
 local _, ns = ...
 local Frontier = { KEY = "frontier", LABEL = "Frontier", RESTED = "cabin", AWAY = "campfire",
     PAINTED_FOR = "Kentucky Jake", PET = true, FX = { fireflies = true, sparks = 40 } }
 ns.AFKFrontier = Frontier
 
--- SitChairMed (the chair by the hearth), SitChairLow (a log by the fire)
-local SIT_CHAIR, SIT_LOG = 103, 102
+-- SitGround (on the cabin's floorboards: the empty cabin has no chair), SitChairLow (a log by the fire)
+local SIT_FLOOR, SIT_LOG = 97, 102
 
 Frontier.CAMERA = { distance = 12, z = 1.5, fov = 0.8 }
 
@@ -35,48 +35,67 @@ local NIGHT, FIRE = { 0.45, 0.55, 0.95 }, { 1, 0.68, 0.38 }
 
 Frontier.SCENES = {
     cabin = {
-        art = nil, -- MEASURE: "frontier_cabin" once Textures/frontier_cabin.tga is in (the cabin without him)
-        aspect = 1376 / 768,
-        -- MEASURE: his feet at the chair, and how tall he'd stand there (share of the painting's height)
-        me = { feet = { 0.45, 0.82 }, height = 0.78, yaw = math.pi - 0.35, anim = SIT_CHAIR },
-        -- the hearth on the right: the light comes from there, low
-        light = { dir = { 0.4, 0.75, -0.25 }, ambient = 0.38, ambientColor = NIGHT, diffuse = 1.0,
+        -- Rose's cabin without him (and without the chair): a 3D character sits on the floorboards
+        -- by the hearth, facing the fire
+        art = "frontier_cabin.blp", aspect = 1376 / 768,
+        me = { feet = { 0.47, 0.90 }, height = 0.86, yaw = math.pi + 0.6, anim = SIT_FLOOR },
+        -- the hearth on his right, low: the light comes from there
+        light = { dir = { 0.3, 0.85, 0.05 }, ambient = 0.38, ambientColor = NIGHT, diffuse = 1.0,
                   diffuseColor = FIRE, flicker = 0.22 },
-        ember = { 0.06, 0.6 },              -- MEASURE: the pipe's bowl, in his standing heights from his feet
-        fire = { 0.82, 0.66, 0.3 },         -- MEASURE: the fireplace's opening: across, down, glow size
-        hearth = { clip = { 0.74, 0.5, 0.92, 0.78 }, bed = { 0.77, 0.89, 0.75 } }, -- MEASURE
+        ember = { 0.07, 0.44 },              -- his pipe, at his mouth sitting on the floor (standing heights)
+        fire = { 0.745, 0.66, 0.42 },        -- the fireplace: across, down, glow size
+        hearth = { clip = { 0.655, 0.45, 0.835, 0.79 }, bed = { 0.69, 0.80, 0.765 } },
         painted = {
-            art = nil, -- MEASURE: "frontier_cabin_jake" (the cabin with him painted in)
-            ember = { 0.52, 0.42 },          -- MEASURE: his pipe's bowl
-            fire = { 0.82, 0.66, 0.3 },      -- MEASURE
-            hearth = { clip = { 0.74, 0.5, 0.92, 0.78 }, bed = { 0.77, 0.89, 0.75 } }, -- MEASURE
-            motion = nil,                    -- his video, from tools/noir_motion.py (see the report)
+            -- Jake in his ladder-back chair, pipe at his lips; his long rifle leans on the hearth
+            art = "frontier_cabin_jake.blp",
+            ember = { 0.460, 0.405 },        -- the clay pipe's bowl
+            fire = { 0.745, 0.66, 0.42 },
+            hearth = { clip = { 0.655, 0.45, 0.835, 0.79 }, bed = { 0.69, 0.80, 0.765 } },
+            -- his video (cabin_video_a: Veo, 720p, 24 fps), every frame: him and his pipe smoke
+            -- (with the fire beneath), then the fire in full over it
+            motion = { base = "frontier_cabin_motion", frames = 211, fps = 24, parts = {
+                { file = "frontier_cabin_motion", count = 9, cols = 6, rows = 4, cw = 682, ch = 507, size = 4096, sizeH = 2048,
+                  region = { 0.2597, 0.0000, 0.8605, 0.8000 } },
+                { file = "frontier_cabin_motion_fire", count = 4, cols = 8, rows = 7, cw = 252, ch = 288, size = 2048,
+                  region = { 0.6349, 0.3597, 0.8302, 0.7597 } } } },
         },
     },
     campfire = {
-        art = nil, -- MEASURE: "frontier_campfire" (the camp without him)
-        aspect = 1376 / 768,
-        -- MEASURE: his feet at the log, and how tall he'd stand there
-        me = { feet = { 0.62, 0.86 }, height = 0.62, yaw = math.pi + 0.45, anim = SIT_LOG },
-        -- the fire on his left, low on the ground: the light comes from there, from below
-        light = { dir = { 0.3, -0.8, 0.15 }, ambient = 0.32, ambientColor = NIGHT, diffuse = 1.05,
+        -- Rose's camp without him: a 3D character sits on the log, the fire on his right
+        art = "frontier_campfire.blp", aspect = 1376 / 768,
+        -- (a low seat raises the hips about a quarter of his height above where he stands: that point,
+        -- below the log's top where Jake sits, puts him on the log)
+        me = { feet = { 0.33, 0.86 }, height = 0.90, yaw = math.pi + 0.6, anim = SIT_LOG },
+        -- the fire on his right, low on the ground: the light comes from there, from below
+        light = { dir = { 0.25, 0.85, 0.2 }, ambient = 0.32, ambientColor = NIGHT, diffuse = 1.05,
                   diffuseColor = FIRE, flicker = 0.3 },
-        fire = { 0.42, 0.78, 0.45 },         -- MEASURE: the fire: across, down, glow size
+        fire = { 0.555, 0.72, 0.5 },         -- the fire: across, down, glow size
         -- the fire's flames and its sparks: a tall area above the logs, so the embers rise high
-        hearth = { clip = { 0.33, 0.35, 0.52, 0.86 }, bed = { 0.37, 0.47, 0.84 }, sparks = 3 }, -- MEASURE
-        fireflies = { 0.0, 0.25, 1.0, 0.7 }, -- MEASURE: where they wink: the dark woods, clear of the fire
-        fog = { y = 0.22 },                  -- mist low among the trees (a share of the screen's height)
-        -- a hunter's pet, lying by the fire: its feet, its size as a share of his standing
-        -- height (from the larger of its height and length), facing, and the poses to try in turn
-        pet = { feet = { 0.27, 0.88 }, size = 0.42, yaw = math.pi - 0.9, anim = { 97, 100, 0 } }, -- MEASURE
+        hearth = { clip = { 0.48, 0.20, 0.64, 0.84 }, bed = { 0.525, 0.59, 0.79 }, sparks = 3 },
+        fireflies = { 0.62, 0.10, 0.99, 0.66 }, -- where they wink: the dark woods right of the fire
+        fog = { y = 0.5 },                   -- mist among the trees (a share of the screen's height)
+        -- a hunter's pet on the open ground right of the fire, facing it: its feet, its size as a
+        -- share of his standing height (from the larger of its height and length), and the poses
+        -- to try in turn
+        pet = { feet = { 0.74, 0.86 }, size = 0.38, yaw = math.pi - 0.6, anim = { 97, 100, 0 } },
         painted = {
-            art = nil, -- MEASURE: "frontier_campfire_jake" (the camp with him painted in)
-            height = 0.62,                   -- MEASURE: how tall painted Jake would stand (sizes the pet)
-            fire = { 0.42, 0.78, 0.45 },     -- MEASURE
-            hearth = { clip = { 0.33, 0.35, 0.52, 0.86 }, bed = { 0.37, 0.47, 0.84 }, sparks = 3 }, -- MEASURE
-            fireflies = { 0.0, 0.25, 1.0, 0.7 }, -- MEASURE
-            pet = { feet = { 0.27, 0.88 }, size = 0.42, yaw = math.pi - 0.9, anim = { 97, 100, 0 } }, -- MEASURE
-            motion = nil,                    -- his video, from tools/noir_motion.py (see the report)
+            -- Jake on the log, his long rifle across his knees, his clay pipe in his hand
+            art = "frontier_campfire_jake.blp",
+            height = 0.90,                   -- how tall he'd stand (sizes the pet)
+            ember = { 0.396, 0.508 },        -- the pipe's bowl
+            fire = { 0.555, 0.72, 0.5 },
+            hearth = { clip = { 0.48, 0.20, 0.64, 0.84 }, bed = { 0.525, 0.59, 0.79 }, sparks = 3 },
+            fireflies = { 0.62, 0.10, 0.99, 0.66 },
+            pet = { feet = { 0.74, 0.86 }, size = 0.38, yaw = math.pi - 0.6, anim = { 97, 100, 0 } },
+            -- his video (Veo, 720p, 24 fps), every frame: him and his pipe smoke, the fire and its
+            -- sparks, the mist drifting through the trees
+            motion = { base = "frontier_campfire_motion", frames = 231, fps = 24, parts = {
+                { file = "frontier_campfire_motion", count = 6, cols = 10, rows = 4, cw = 390, ch = 430, size = 4096, sizeH = 2048,
+                  region = { 0.1202, 0.0000, 0.5000, 0.7500 } },
+                { file = "frontier_campfire_motion_fire", count = 6, cols = 10, rows = 4, cw = 204, ch = 512, size = 2048,
+                  region = { 0.4798, 0.1194, 0.6403, 0.8597 } },
+                { file = "frontier_campfire_motion_mist", count = 2, cols = 8, rows = 20, cw = 245, ch = 101, size = 2048,
+                  region = { 0.6202, 0.3000, 0.9961, 0.5806 } } } },
         },
     },
 }
@@ -117,10 +136,11 @@ Frontier.LOOK = {
 
 -- The fire's crackle, from the sound of Rose's videos (indoors, the hearth; outside, the camp
 -- with its crickets and night birds): loops on the Ambience channel, like the noir rain, with the
--- same "Scene ambience" setting and volume. Not here yet: until they are, nothing plays.
+-- same "Scene ambience" setting and volume: 20.5 s loops stitched from each video's own sound.
 Frontier.AMBIENCE = { cabin = "frontier_fire_inside.ogg", campfire = "frontier_fire_outside.ogg", length = 20.5, overlap = 0.5 }
 
 -- Its music: Sounds\my_afk_frontier.ogg (or .mp3), my_afk_frontier_2 ... _9 (Rose's own), else
--- the addon's afk_frontier*.ogg (none yet), else your class's track (AFK.lua).
+-- the addon's afk_frontier*.ogg (Jake's soundtrack, Rose's Lyria tracks, in her GitHub Desktop copy
+-- only), else your class's track (AFK.lua).
 
 ns.AFKScenes.New(Frontier)

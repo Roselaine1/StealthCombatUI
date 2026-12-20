@@ -68,6 +68,9 @@ do
 end
 -- the AFK screen's look: Classic unless chosen; Noir is a rogue's; Frontier waits for its paintings
 do
+  local FS = ns.AFKFrontier.SCENES
+  local arts = { FS.cabin.art, FS.campfire.art, FS.cabin.painted.art, FS.campfire.painted.art }
+  FS.cabin.art, FS.campfire.art, FS.cabin.painted.art, FS.campfire.painted.art = nil, nil, nil, nil -- (before they came)
   ns.charDB.afkLook = nil
   ok(ns.AFKLook() == "classic", "AFK look: a " .. ns.ClassName() .. " starts on Classic")
   SlashCmdList.STEALTHUI("afk look noir")
@@ -87,6 +90,7 @@ do
   SlashCmdList.STEALTHUI("afk test")
   for _ = 1, 25 do tick(0.05) end
   ns.charDB.afkLook = nil
+  FS.cabin.art, FS.campfire.art, FS.cabin.painted.art, FS.campfire.painted.art = unpack(arts)
 end
 if MOCK_CLASS == "DRUID" then
   ok(ns.WardrobeAdd("stealth", "|Hitem:7030::::|h[Boots]|h") ~= false, "druids have a Stealth set (Prowl)")

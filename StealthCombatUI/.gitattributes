@@ -6,6 +6,8 @@ Sounds/noir_motion_here.ogg export-ignore
 # The same for her videos of the frontier paintings (Kentucky Jake's AFK scenes) and their marker.
 Textures/frontier_*_motion_* export-ignore
 Sounds/frontier_motion_here.ogg export-ignore
+# and Kentucky Jake's soundtrack (her own, made with Gemini's Lyria): kept in her copy, not the download
+Sounds/afk_frontier* export-ignore
 # and her rogue AFK soundtrack's other tracks (afk_rogue.ogg itself stays in the download)
 Sounds/afk_rogue_[2-9].* export-ignore
 # and her own kill-cam: her film viewer, slash and stamp pictures, and the silent marker that
