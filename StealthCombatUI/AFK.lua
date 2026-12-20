@@ -9,6 +9,11 @@
 -- Music: your class's track plays while the screen is up, in place of the zone music, and stops
 -- when you're back. Included for every class but warlock (afk_rogue.ogg, afk_mage.ogg...). Your own
 -- Sounds\my_afk_<class>.ogg (or .mp3) wins over the included one; a class with neither stays quiet.
+-- The Frontier look plays its own: my_afk_frontier.ogg (or .mp3), then afk_frontier.ogg, else
+-- your class's track.
+--
+-- Scene look (per character, in its settings): Classic (this screen), Noir (rogues: AFKNoir.lua)
+-- or Frontier (anyone: AFKFrontier.lua), the painted scenes staged by AFKScenes.lua.
 --
 -- Only our own frame is shown (on the game world, not the interface), and the interface is
 -- faded rather than hidden, so nothing Blizzard owns is moved or changed.
@@ -137,7 +142,9 @@ local screen, driver
 local afkSince, lastLine, lineIndex = 0, 0, 1
 local uiAlpha
 local spinning = false
-local noirOn, forcedScene = false, nil -- a rogue's noir scene (AFKNoir.lua) instead of the classic screen
+-- a painted scene instead of the classic screen: its theme (ns.AFKNoir, ns.AFKFrontier) while it
+-- shows, its layer screen[theme.KEY] (screen.noir, screen.frontier); a preview's scene and theme
+local theme, forcedScene, forcedTheme = nil, nil, nil
 local fading, Fade, Finish -- coming back: the screen fading out (see Leave, below)
 local KeepMusic, KeepTyping -- each frame while it shows: the soundtrack, and the typing box (below)
 local MAX_ROWS = 8
@@ -186,7 +193,7 @@ local function Build()
     line:SetPoint("BOTTOMLEFT", 0, 200); line:SetPoint("BOTTOMRIGHT", 0, 200); line:SetHeight(2)
     line:SetColorTexture(cc[1], cc[2], cc[3], 0.8)
     screen.line = line
-    screen.classic = { shade, top, band, tint, line } -- hidden while a noir scene shows
+    screen.classic = { shade, top, band, tint, line } -- hidden while a painted scene shows
 
     -- your character, with your class's effect behind and around it
     local stage = CreateFrame("Frame", nil, screen)
@@ -279,12 +286,12 @@ local function Build()
     end)
 
     -- one driver while it's showing: the timer, the quotes, the effect (30 updates a second). A
-    -- noir scene moves on every frame the game draws: held to 30 a second, a 60 Hz screen only
+    -- painted scene moves on every frame the game draws: held to 30 a second, a 60 Hz screen only
     -- got 20 uneven ones (two frames fall a hair short of 1/30), and her video stuttered.
     driver = CreateFrame("Frame", nil, screen)
     local pending = 0
     driver:SetScript("OnUpdate", function(_, elapsed)
-        if noirOn then pcall(ns.AFKNoir.Step, screen.noir, math.min(elapsed, 0.1), GetTime()) end
+        if theme then pcall(theme.Step, screen[theme.KEY], math.min(elapsed, 0.1), GetTime()) end
         if fading then Fade(math.min(elapsed, 0.1)) else KeepTyping() end
         pending = pending + elapsed
         if pending < 1 / 30 then return end
@@ -294,7 +301,7 @@ local function Build()
         screen.away:SetText(("Away  %d:%02d"):format(math.floor(secs / 60), secs % 60))
         if now - lastLine > 15 then ns.AFKNextLine() end
         KeepMusic()
-        if noirOn then return end
+        if theme then return end
         local fx = screen.fx
         if fx and screen.effect then
             fx.acc = fx.acc + dt * (screen.effect.rate or 8) * 0.8
@@ -310,31 +317,31 @@ local function Build()
 end
 
 local function Lines()
-    if noirOn then return ns.AFKNoir.LINES[screen.noir.which] or ns.AFKNoir.LINES.office end
+    if theme then return theme.LINES[screen[theme.KEY].which] or theme.LINES[theme.RESTED] end
     return (CLASSES[ns.CLASS or ""] or CLASSES.WARRIOR).lines
 end
 
 function ns.AFKNextLine()
     local lines = Lines()
     lineIndex = lineIndex % #lines + 1
-    local quote = noirOn and screen.noir.quote or screen.quote
+    local quote = theme and screen[theme.KEY].quote or screen.quote
     quote:SetText("\"" .. lines[lineIndex] .. "\"")
     lastLine = GetTime()
 end
 
 local function Zone() return (GetMinimapZoneText and GetMinimapZoneText()) or (GetRealZoneText and GetRealZoneText()) or "" end
 
-local function FillNoir()
-    local L = screen.noir
+local function FillScene()
+    local L = screen[theme.KEY]
     L.name:SetText(UnitName("player") or "")
     L.sub:SetText(("Level %d %s"):format(UnitLevel("player") or 0, UnitRace("player") or ""))
-    L.title:SetText((ns.AFKNoir.TITLES[L.which] or "") .. "   ·   " .. Zone())
+    L.title:SetText((theme.TITLES[L.which] or "") .. "   ·   " .. Zone())
     lineIndex = math.random(#Lines()) - 1
     ns.AFKNextLine()
 end
 
 local function Fill()
-    if noirOn then return FillNoir() end
+    if theme then return FillScene() end
     local c = CLASSES[ns.CLASS or ""] or CLASSES.WARRIOR
     screen.name:SetText(UnitName("player") or "")
     local guild = GetGuildInfo and GetGuildInfo("player")
@@ -364,10 +371,23 @@ local function FileThere(name)
     return ok and willPlay and true or false
 end
 
-local function ClassMusic()
-    local class = (ns.CLASS or ""):lower()
-    for _, name in ipairs({ "my_afk_" .. class .. ".ogg", "my_afk_" .. class .. ".mp3", "afk_" .. class .. ".ogg" }) do
+local function OneTrack(key)
+    for _, name in ipairs({ "my_afk_" .. key .. ".ogg", "my_afk_" .. key .. ".mp3", "afk_" .. key .. ".ogg" }) do
         if FileThere(name) then return name end
+    end
+end
+
+-- Whose music: the Frontier look's own (key "frontier"), then your class's.
+local function MusicKeys()
+    local class = (ns.CLASS or ""):lower()
+    if ns.AFKLook and ns.AFKLook() == "frontier" then return { "frontier", class } end
+    return { class }
+end
+
+local function ClassMusic()
+    for _, key in ipairs(MusicKeys()) do
+        local file = OneTrack(key)
+        if file then return file end
     end
 end
 
@@ -391,10 +411,13 @@ local function Series(prefix)
 end
 
 local function Soundtrack()
-    local class = (ns.CLASS or ""):lower()
-    local own = Series("my_afk_" .. class)
-    if #own > 0 then return own end
-    return Series("afk_" .. class)
+    for _, key in ipairs(MusicKeys()) do
+        local own = Series("my_afk_" .. key)
+        if #own > 0 then return own end
+        local included = Series("afk_" .. key)
+        if #included > 0 then return included end
+    end
+    return {}
 end
 
 local function PlayTrack()
@@ -555,7 +578,7 @@ local function ChatSide()
 end
 
 -- === THE WORLD BEHIND IT =====================================================
--- A painted noir scene covers the whole screen, but the game still draws the 3D world behind
+-- A painted scene covers the whole screen, but the game still draws the 3D world behind
 -- it every frame, and the two share each frame. So while one is up, the world is drawn at the
 -- lowest render scale (the interface, the scene with it, stays sharp), and yours comes back
 -- after: on returning, or at the next login if the game closed while you were away. Changed by
@@ -588,26 +611,30 @@ end)
 local function Enter()
     local db = ns.db.afkScreen
     if fading then -- away again in the middle of the fade: back to the screen in full
-        local scene = forcedScene
+        local scene, sceneTheme = forcedScene, forcedTheme
         Finish()
-        forcedScene = scene
+        forcedScene, forcedTheme = scene, sceneTheme
     end
     if not db.enabled or InCombatLockdown() or (screen and screen:IsShown()) then return end
     if not screen then Build() end
     afkSince = GetTime()
-    -- a rogue's noir scene, if this client can stage one
-    local wantNoir = ns.AFKNoir and ns.AFKNoir.Wanted()
-    if wantNoir and not screen.noir then screen.noir = ns.AFKNoir.Build(screen) end
-    noirOn = wantNoir and screen.noir ~= nil or false
-    for _, r in ipairs(screen.classic) do r:SetShown(not noirOn) end
-    if noirOn then
-        ns.AFKNoir.Show(screen.noir, forcedScene or ns.AFKNoir.Which())
-        ns.AFKNoir.PlaceText(screen.noir, ChatSide() == "left" and "right" or "left")
-    elseif screen.noir then
-        ns.AFKNoir.Hide(screen.noir)
+    -- this character's painted scenes, if they're ready (their paintings are here) and this client
+    -- can stage them
+    local want = forcedTheme or (ns.AFKThemes and ns.AFKThemes[ns.AFKLook and ns.AFKLook() or ""])
+    if want and not want.Ready() then want = nil end
+    if want and not screen[want.KEY] then screen[want.KEY] = want.Build(screen) end
+    theme = want and screen[want.KEY] and want or nil
+    for _, r in ipairs(screen.classic) do r:SetShown(not theme) end
+    for key, other in pairs(ns.AFKThemes or {}) do
+        if screen[key] and other ~= theme then other.Hide(screen[key]) end
+    end
+    if theme then
+        local L = screen[theme.KEY]
+        theme.Show(L, forcedScene or theme.Which())
+        theme.PlaceText(L, ChatSide() == "left" and "right" or "left")
     end
     Fill()
-    if not noirOn then
+    if not theme then
         screen.model:SetUnit("player")
         if screen.model.SetFacing then screen.model:SetFacing(0.5) end
     end
@@ -616,14 +643,14 @@ local function Enter()
     screen:Show()
     wipe(chatLog)
     pcall(LiftChat)
-    if noirOn and screen.noir.painted then CheapWorld(true) end
+    if theme and screen[theme.KEY].painted then CheapWorld(true) end
     if ns.RefreshAllPlates then pcall(ns.RefreshAllPlates) end -- wisps and glints off the nameplates
-    if db.spin and not noirOn and MoveViewLeftStart then MoveViewLeftStart(db.spinSpeed or 0.035); spinning = true end
+    if db.spin and not theme and MoveViewLeftStart then MoveViewLeftStart(db.spinSpeed or 0.035); spinning = true end
     StartMusic()
 end
 
 -- Back: the screen fades out into the world as the interface fades in (FADE seconds), the
--- noir scene still playing under it; then the rest is put away. A fight, death or a loading
+-- painted scene still playing under it; then the rest is put away. A fight, death or a loading
 -- screen cuts it short: straight back.
 local FADE = 0.8 -- (fading: the seconds of it left, while it fades)
 
@@ -634,8 +661,8 @@ function Finish()
     screen:EnableMouse(true)
     PutChatBack()
     if ns.RefreshAllPlates then pcall(ns.RefreshAllPlates) end -- and back on
-    if screen.noir then ns.AFKNoir.Hide(screen.noir) end
-    noirOn, forcedScene = false, nil
+    for key, T in pairs(ns.AFKThemes or {}) do if screen[key] then T.Hide(screen[key]) end end
+    theme, forcedScene, forcedTheme = nil, nil, nil
     UIParent:SetAlpha(uiAlpha or 1)
     if ns.OnAFKBack then pcall(ns.OnAFKBack) end -- (the narrator)
 end
@@ -648,7 +675,7 @@ local function Leave(now)
         if spinning and MoveViewLeftStop then MoveViewLeftStop() end
         spinning = false
         StopMusicHere()
-        if noirOn and ns.AFKNoir.StopRain then ns.AFKNoir.StopRain(screen.noir) end -- (it fades)
+        if theme then theme.StopRain(screen[theme.KEY]) end -- (it fades)
     end
     if now then return Finish() end
     fading = FADE
@@ -680,29 +707,72 @@ ns.On("PLAYER_FLAGS_CHANGED", function(_, unit) if unit == "player" then Check()
 ns.On("PLAYER_REGEN_DISABLED", LeaveNow)
 ns.On("PLAYER_LEAVING_WORLD", LeaveNow)
 ns.On("PLAYER_DEAD", LeaveNow)
--- in or out of a rested area while away: the other noir scene
+-- in or out of a rested area while away: the other scene
 ns.On("PLAYER_UPDATE_RESTING", function()
-    if not (noirOn and screen and screen:IsShown()) or forcedScene then return end
-    local which = ns.AFKNoir.Which()
-    if which == screen.noir.which then return end
-    ns.AFKNoir.Show(screen.noir, which)
-    FillNoir()
+    if not (theme and screen and screen:IsShown()) or forcedScene then return end
+    local which, L = theme.Which(), screen[theme.KEY]
+    if which == L.which then return end
+    theme.Show(L, which)
+    FillScene()
 end)
+
+-- The theme a scene belongs to ("office" is noir's, "cabin" the frontier's...), or nil.
+local function SceneTheme(scene)
+    for _, T in pairs(ns.AFKThemes or {}) do if T.SCENES[scene] then return T end end
+end
+
+-- The look's theme for the buttons and commands (painted in, videos): the chosen look's, or noir's
+-- for a rogue on Classic (as before the looks).
+local function LookTheme()
+    local T = ns.AFKThemes and ns.AFKThemes[ns.AFKLook()]
+    return T or ns.AFKNoir
+end
+
+local LOOK_NAMES = { classic = "Classic", noir = "Noir", frontier = "Frontier" }
+
+-- What the settings say about the look, for this character.
+function ns.AFKLookStatus()
+    local look = ns.AFKLook()
+    local line = "Scene look (this character): " .. LOOK_NAMES[look] .. "."
+    local F = ns.AFKFrontier
+    if look == "frontier" and F and not F.Ready() then
+        line = line .. " Frontier scenes: paintings not added yet, so the Classic screen shows for now."
+    end
+    return line
+end
 
 ns.Command("afk", function(rest)
     local db = ns.db.afkScreen
     local arg = (rest or ""):lower()
     local test, scene = arg:match("^(test)%s*(%a*)$")
+    local look = arg:match("^look%s+(%a+)$")
     if test then
         if ns.AFKScreenShown() then Leave() else
-            if scene == "office" or scene == "street" then forcedScene = scene end
+            local T = scene ~= "" and SceneTheme(scene)
+            if T and T.Ready() then
+                forcedScene, forcedTheme = T.Available(scene) and scene or T.Which(), T
+            elseif T then
+                ns.Print(T.LABEL .. " scenes: paintings not added yet. Here's the Classic screen.")
+                forcedTheme = nil
+            end
             local was = db.enabled; db.enabled = true; Enter(); db.enabled = was
             ns.Print("AFK screen preview. Click it to close it.")
         end
     elseif arg == "spin" then db.spin = not db.spin; ns.Print("Camera circles while AFK: " .. ns.OnOff(db.spin) .. ".")
+    elseif look then
+        if not LOOK_NAMES[look] then
+            ns.Print("Scene looks: classic, noir or frontier.")
+        elseif not ns.AFKScenes.Allowed(look) then
+            ns.Print(LOOK_NAMES[look] .. " is a rogue's look.")
+        else
+            ns.charDB.afkLook = look
+            ns.Print(ns.AFKLookStatus())
+        end
     elseif arg == "painted" then
-        ns.charDB.noirPainted = not ns.AFKNoir.Painted()
-        ns.Print("Noir scenes with you painted in (this character): " .. ns.OnOff(ns.charDB.noirPainted) .. ".")
+        local T = LookTheme()
+        local key = T.KEY .. "Painted"
+        ns.charDB[key] = not T.Painted()
+        ns.Print(T.LABEL .. " scenes with you painted in (this character): " .. ns.OnOff(ns.charDB[key]) .. ".")
     elseif arg == "chat" then
         if #chatLog == 0 then
             ns.Print("No typing seen during the last AFK screen. Go AFK (or use See it now in its settings), press Enter,"
@@ -715,19 +785,24 @@ ns.Command("afk", function(rest)
             (_G.ChatFrameUtil and _G.ChatFrameUtil.ActivateChat) and ", ChatFrameUtil.ActivateChat" or ""))
     elseif arg == "rain" then
         db.noirRain = db.noirRain == false
-        ns.Print("Noir scenes' rain sound: " .. ns.OnOff(db.noirRain) .. " (the game's Ambience volume sets how loud).")
+        ns.Print("Painted scenes' ambience (the noir rain, the frontier fire): " .. ns.OnOff(db.noirRain)
+            .. " (the game's Ambience volume sets how loud).")
     elseif arg == "motion" then
-        if not ns.AFKNoir.HaveMotion() then
-            ns.Print("The noir videos aren't in this copy of the addon: they come with a GitHub Desktop copy"
+        local T = LookTheme()
+        if not T.HaveMotion() then
+            ns.Print("The " .. T.KEY .. " videos aren't in this copy of the addon: they come with a GitHub Desktop copy"
                 .. " of its repository, not the download. The painted stills show instead.")
             return
         end
-        ns.charDB.noirMotion = not ns.AFKNoir.Motion()
-        ns.Print("Noir scenes play your videos (this character): " .. ns.OnOff(ns.charDB.noirMotion)
-            .. (ns.charDB.noirMotion and "." or ". The painted stills show instead."))
+        local key = T.KEY .. "Motion"
+        ns.charDB[key] = not T.Motion()
+        ns.Print(T.LABEL .. " scenes play your videos (this character): " .. ns.OnOff(ns.charDB[key])
+            .. (ns.charDB[key] and "." or ". The painted stills show instead."))
     else
         ns.Print(("AFK screen: %s, camera spin %s."):format(ns.OnOff(db.enabled), ns.OnOff(db.spin)))
         ns.Help("  |cffffd100/stealthui afk test|r — see it now (again to close)")
+        ns.Help("  |cffffd100/stealthui afk look classic|r, |cffffd100noir|r (rogues) or |cffffd100frontier|r — the screen's look (this character)")
+        ns.Help("  |cffffd100/stealthui afk test cabin|r or |cffffd100campfire|r — a frontier scene, wherever you are")
         if ns.CLASS == "ROGUE" then
             ns.Help("  |cffffd100/stealthui afk test office|r or |cffffd100street|r — a noir scene, wherever you are")
             ns.Help("  |cffffd100/stealthui afk painted|r — you painted into the scenes, or your 3D self (this character)")

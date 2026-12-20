@@ -2803,6 +2803,271 @@ do
   ns.db.afkScreen.cheapWorld = true
   IsResting = realResting
 end
+-- the AFK screen's look, per character: Classic, Noir (rogues) or Frontier (anyone)
+do
+  local s = SCUI_AFKScreen
+  ns.charDB.afkLook = nil
+  ok(ns.AFKLook() == "noir", "look: not chosen, a rogue gets Noir (as before the looks)")
+  db.afkScreen.noir = false
+  ok(ns.AFKLook() == "classic", "look: \"Noir scenes\" turned off from before: Classic")
+  db.afkScreen.noir = true
+  printed = {}
+  SlashCmdList.STEALTHUI("afk look classic")
+  ok(ns.charDB.afkLook == "classic" and ns.AFKLook() == "classic" and table.concat(printed, " "):find("Classic", 1, true),
+    "look: Classic chosen, saved for this character")
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(s:IsShown() and s.stage:IsShown() and not s.noir:IsShown(), "look Classic: the classic screen, even for a rogue")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  SlashCmdList.STEALTHUI("afk look sepia")
+  ok(ns.charDB.afkLook == "classic", "look: an unknown one changes nothing")
+  -- Frontier before its paintings are here: the Classic screen, and the settings say why
+  SlashCmdList.STEALTHUI("afk look frontier")
+  ok(ns.charDB.afkLook == "frontier" and not ns.AFKFrontier.Ready(), "look: Frontier chosen; its paintings aren't here yet")
+  ok(ns.AFKLookStatus():find("Frontier scenes: paintings not added yet", 1, true), "look: the settings say so plainly")
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(s:IsShown() and s.stage:IsShown() and s.frontier == nil and not s.noir:IsShown(),
+    "Frontier without paintings: the Classic screen (nothing built, no broken textures)")
+  for _ = 1, 10 do tick(0.05) end
+  ok(#errors == 0, "Frontier without paintings: cleanly " .. table.concat(errors, " | "))
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  printed = {}
+  SlashCmdList.STEALTHUI("afk test campfire")
+  ok(s:IsShown() and s.stage:IsShown() and table.concat(printed, " "):find("paintings not added yet", 1, true),
+    "preview of a frontier scene without paintings: says so, shows Classic")
+  SlashCmdList.STEALTHUI("afk test"); fadeOut()
+  -- the settings: the look in words, a button for each look, the chosen one marked
+  ns.OpenSettings("AFKScreen")
+  local pane = SCUI_ModulesWindow.pane
+  local said, chosen, noirBtn, cabin = false, false, false, false
+  for _, w in ipairs(pane.widgets) do
+    local t = w.text or ""
+    if t:find("paintings not added yet", 1, true) then said = true end
+    if t:find("Frontier look (chosen)", 1, true) then chosen = true end
+    if t:find("Noir look", 1, true) then noirBtn = w end
+    if t:find("See the cabin scene", 1, true) then cabin = true end
+  end
+  ok(said and chosen and noirBtn and cabin, "settings: the look said in words, Frontier marked chosen, the scenes to see")
+  scripts[noirBtn].OnClick(noirBtn)
+  ok(ns.charDB.afkLook == "noir", "settings: clicking Noir look chooses it")
+  local marked = false
+  for _, w in ipairs(pane.widgets) do if (w.text or ""):find("Noir look (chosen)", 1, true) then marked = true end end
+  ok(marked, "settings: and the buttons show it at once")
+  local reach = ns.ButtonCommands()
+  ok(reach["afk look classic"] and reach["afk look frontier"] and reach["afk look noir"], "every look has a button")
+  if SCUI_ModulesWindow.Hide then SCUI_ModulesWindow:Hide() end
+  ns.charDB.afkLook = nil
+end
+-- Frontier scenes, with paintings (stand-ins here): the cabin and the campfire, sepia in firelight,
+-- the pet by the fire, its own music and ambience
+do
+  local F = ns.AFKFrontier
+  local realCreate, realResting, realExists, realPlay, realStop = CreateFrame, IsResting, UnitExists, PlaySoundFile, StopSound
+  local actors, petOut, petRefuses = {}, true, false
+  local ActorMT = { __index = function(t, k) if type(k) == "string" and k:match("^%u") then return function() end end end }
+  local lights = {}
+  CreateFrame = function(kind, name, parent, template)
+    local f = realCreate(kind, name, parent, template)
+    if kind == "ModelScene" then
+      f.SetLightType = function(self, t) self.lightType = t end
+      f.SetLightAmbientColor = function(self, r, g, b) self.ambient = { r, g, b } end
+      f.SetLightDiffuseColor = function(self, r, g, b) self.diffuse = { r, g, b }; lights[#lights + 1] = r end
+      f.Project3DPointTo2D = function(self, x, y, z) local depth = x + 12; return -y * 1.6 / depth, (z - 1.5) * 2.0 / depth, depth end
+      f.CreateActor = function()
+        local a = setmetatable({ shown = true, loaded = true }, ActorMT)
+        a.SetModelByUnit = function(self, u, sheathe, dress, hide)
+          if u == "pet" and petRefuses then error("no pet models here") end
+          self.unit, self.hideWeapons = u, hide
+        end
+        a.SetAnimation = function(self, id) self.anim = id end
+        a.HasAnimation = function(self, id) return id ~= 97 or not self.noSit end
+        a.SetPosition = function(self, x, y, z) self.pos = { x, y, z } end
+        a.SetDesaturation = function(self, v) self.desat = v end
+        a.SetScale = function(self, v) self.scale = v end
+        a.SetAlpha = function(self, v) self.alpha = v end
+        a.Show = function(self) self.shown = true end
+        a.Hide = function(self) self.shown = false end
+        a.IsShown = function(self) return self.shown end
+        a.IsLoaded = function(self) return self.loaded end
+        a.GetActiveBoundingBox = function(self)
+          if self.unit == "pet" then return { x = 0, y = 0, z = 0 }, { x = 1.5, y = 0.5, z = 1 } end -- long and low
+          return { x = 0, y = 0, z = 0 }, { x = 1, y = 1, z = 2 }
+        end
+        table.insert(actors, a)
+        return a
+      end
+    end
+    return f
+  end
+  UnitExists = function(u) return u == "player" or (u == "pet" and petOut) end
+  local rested = true
+  IsResting = function() return rested end
+  local plays, stops, nextHandle, have = {}, {}, 0, {}
+  PlaySoundFile = function(path, channel)
+    local name = path:match("([^\\]+)$")
+    if not (have[name] or name:find("^frontier_fire")) then return false end
+    nextHandle = nextHandle + 1
+    plays[#plays + 1] = { name = name, channel = channel, handle = nextHandle }
+    return true, nextHandle
+  end
+  StopSound = function(handle, fade) stops[handle] = fade or 0 end
+  local function Played(pattern, from)
+    local n, last = 0, nil
+    for i = from or 1, #plays do if plays[i].name:find(pattern) then n = n + 1; last = plays[i] end end
+    return n, last
+  end
+  -- the paintings arrive (stand-in names here; the real ones go in AFKFrontier.lua)
+  F.SCENES.cabin.art, F.SCENES.campfire.art = "frontier_cabin", "frontier_campfire"
+  F.haveMotion = false
+  ok(F.Ready() and F.Which() == "cabin", "frontier: with its paintings it's ready; rested, the cabin")
+  ns.charDB.afkLook = "frontier"
+  local stepped = 0
+  local realStep = F.Step
+  F.Step = function(...) stepped = stepped + 1; return realStep(...) end
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  local s = SCUI_AFKScreen
+  local L = s.frontier
+  local function Him() for _, a in ipairs(actors) do if a.unit == "player" then return a end end end
+  local function Pet() for _, a in ipairs(actors) do if a.unit == "pet" then return a end end end
+  ok(L and L:IsShown() and not s.stage:IsShown() and not s.noir:IsShown(), "frontier: the scene shows, not the classic stage or noir")
+  ok(L.art.texture:find("frontier_cabin", 1, true), "frontier cabin: the painted cabin behind him")
+  local me = Him()
+  ok(me and me.desat == F.LOOK.desat and me.desat < 1 and me.desat > 0, "frontier: half drained, for a sepia tintype (not noir's gray)")
+  local a, d = L.scene.ambient, L.scene.diffuse
+  ok(a and d and a[3] > a[1] and d[1] > d[3], "frontier: night-blue all round, warm amber firelight on him")
+  ok(me.hideWeapons == false, "frontier: his gun stays on his back")
+  tick(0.05)
+  ok(me.anim == 103 and me.alpha == 1, "frontier cabin: he sits by the hearth")
+  ok(L.ember:IsShown() and L.cig:IsShown(), "frontier cabin: his clay pipe, its ember glowing")
+  ok(L.hearth:IsShown() and L.firelight:IsShown() and #L.fireflies > 0 and not L.fireflies[1].tex:IsShown(),
+    "frontier cabin: the hearth burns; no fireflies indoors")
+  ok(#L.rain == 0 and #L.glass == 0, "frontier: no rain built at all")
+  ok(not (Pet() and Pet().shown), "frontier cabin: no pet in the cabin (it has no spot there)")
+  ok(L.title.text:find("By the hearth", 1, true), "frontier cabin: \"By the hearth\"")
+  local inSet = false
+  for _, line in ipairs(F.LINES.cabin) do if L.quote.text and L.quote.text:find(line, 1, true) then inSet = true end end
+  ok(inSet, "frontier cabin: a line from the cabin's set")
+  local n, inside = Played("^frontier_fire_inside")
+  ok(n == 1 and inside.channel == "Ambience", "frontier cabin: the hearth's crackle, on the Ambience channel")
+  local from = #lights
+  for _ = 1, 40 do clock = clock + 0.05; tick(0.05) end
+  local changes = 0
+  for i = from + 2, #lights do if lights[i] ~= lights[i - 1] then changes = changes + 1 end end
+  ok(changes >= 10, "frontier: the firelight flickers on him (" .. changes .. ")")
+  ok(#L.sparks.live > 0, "frontier cabin: sparks rise from the hearth")
+  ok(#errors == 0, "frontier cabin: runs cleanly " .. table.concat(errors, " | "))
+  -- out of the rested area: the campfire, the pet by the fire
+  rested = false; fire("PLAYER_UPDATE_RESTING")
+  ok(L.art.texture:find("frontier_campfire", 1, true), "frontier: out of the rested area, the campfire in the woods")
+  ok(Played("^frontier_fire_outside") == 1 and stops[inside.handle] ~= nil, "frontier campfire: the camp's crackle; the hearth's stops")
+  local pet = Pet()
+  ok(pet and pet.shown and pet.desat == F.LOOK.desat and pet.alpha == 0, "frontier campfire: the pet comes in, sepia like him, hidden till sized")
+  tick(0.05)
+  me = Him()
+  ok(me.anim == 102, "frontier campfire: he sits on the log")
+  ok(pet.anim == 97 and pet.alpha == 1, "frontier campfire: the pet lies by the fire")
+  local spot = F.SCENES.campfire.pet
+  local _, ph = F.Fit("campfire", 140, 100)
+  local k = (1 / 50) * 12 / 2.0
+  ok(math.abs(pet.scale - spot.size * F.SCENES.campfire.me.height * ph * k / 1.5) < 1e-6,
+    "frontier campfire: the pet sized from its own length to a share of his height: " .. tostring(pet.scale))
+  local py = -(((spot.feet[1] - 0.5) * F.Fit("campfire", 140, 100)) / 70) * 12 / 1.6
+  ok(math.abs(pet.pos[2] - py) < 1e-6, "frontier campfire: at its spot by the fire")
+  ok(not L.ember:IsShown() and not L.cig:IsShown(), "frontier campfire: no pipe at the camp")
+  ok(L.hearth:IsShown() and L.fireflies[1].tex:IsShown() and L.fog[1].tex:IsShown(), "frontier campfire: the fire, fireflies and mist")
+  local winked, moved = false, false
+  local x0 = L.fireflies[1].x
+  for _ = 1, 80 do
+    clock = clock + 0.05; tick(0.05)
+    for _, f in ipairs(L.fireflies) do if f.tex.alpha > 0 then winked = true end end
+  end
+  moved = L.fireflies[1].x ~= x0
+  ok(winked and moved, "frontier campfire: fireflies drift and wink")
+  ok(#L.sparks.live > 0, "frontier campfire: embers rise from the fire")
+  ok(L.title.text:find("Night camp", 1, true), "frontier campfire: \"Night camp\"")
+  ok(#errors == 0, "frontier campfire: runs cleanly " .. table.concat(errors, " | "))
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  ok(not s:IsShown() and not pet.shown, "frontier: back, the scene and the pet go")
+  local after = stepped
+  for _ = 1, 20 do tick(0.05) end
+  ok(stepped == after, "frontier: nothing runs each frame once it's hidden")
+  -- no pet out: skipped cleanly; a pet the client refuses: skipped too
+  petOut = false
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player"); tick(0.05)
+  ok(L:IsShown() and not pet.shown and #errors == 0, "frontier campfire: no pet out, none by the fire")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  petOut, petRefuses = true, true
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player"); tick(0.05)
+  ok(L:IsShown() and not pet.shown and #errors == 0, "frontier campfire: a pet the game won't stage is left out, cleanly")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  petRefuses = false
+  -- a fight ends it at once, the ambience with it
+  n = #plays
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  local _, outside = Played("^frontier_fire_outside", n + 1)
+  fire("PLAYER_REGEN_DISABLED")
+  ok(not s:IsShown() and not L:IsShown() and outside and stops[outside.handle] ~= nil, "frontier: a fight ends it at once, the crackle too")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fire("PLAYER_REGEN_ENABLED")
+  -- its music: your own frontier tracks in order, then the addon's, then your class's
+  local function Music()
+    music = nil
+    afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+    local m = music
+    afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+    return m or ""
+  end
+  have = { ["my_afk_frontier.mp3"] = true, ["afk_frontier.ogg"] = true, ["afk_rogue.ogg"] = true }
+  ok(Music():find("my_afk_frontier.mp3", 1, true), "frontier music: your own my_afk_frontier first (.mp3 too)")
+  have = { ["afk_frontier.ogg"] = true, ["afk_rogue.ogg"] = true }
+  ok(Music():find("\\afk_frontier.ogg", 1, true), "frontier music: none of your own, the addon's afk_frontier")
+  have = { ["afk_rogue.ogg"] = true }
+  ok(Music():find("\\afk_rogue.ogg", 1, true), "frontier music: none at all yet, your class's track")
+  have = { ["my_afk_frontier.ogg"] = true, ["my_afk_frontier_2.mp3"] = true, ["my_afk_frontier_3.ogg"] = true, ["my_afk_rogue.ogg"] = true }
+  local started = {}
+  local realCSound = C_Sound
+  C_Sound = { IsPlaying = function() return true end }
+  local inner = PlaySoundFile
+  PlaySoundFile = function(path, channel)
+    local okp, h = inner(path, channel)
+    if okp and channel == "Music" then started[#started + 1] = path:match("([^\\]+)$") end
+    return okp, h
+  end
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(#started == 1 and started[1]:find("^my_afk_frontier"), "frontier music: your frontier soundtrack, not your class's: " .. tostring(started[1]))
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  C_Sound, PlaySoundFile = realCSound, inner
+  have = {}
+  -- painted in (Kentucky Jake's own paintings): the painting, no 3D him, his pet still by the fire
+  F.SCENES.campfire.painted.art = "frontier_campfire_jake"
+  ns.charDB.frontierPainted = true
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player"); tick(0.05)
+  ok(L.art.texture:find("frontier_campfire_jake", 1, true) and not Him().shown, "frontier painted: Jake's own campfire, no 3D model on top")
+  ok(Pet().shown and Pet().alpha == 1, "frontier painted: his pet by the fire all the same")
+  for _ = 1, 40 do clock = clock + 0.05; tick(0.05) end
+  ok(#errors == 0, "frontier painted: runs cleanly " .. table.concat(errors, " | "))
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  ns.charDB.frontierPainted = nil
+  ok(not F.Painted(), "frontier painted: not chosen, only for the character it was painted for")
+  F.SCENES.campfire.painted.art = nil
+  -- previews of each scene, wherever you are
+  rested = false
+  SlashCmdList.STEALTHUI("afk test cabin")
+  ok(s:IsShown() and L.art.texture:find("frontier_cabin", 1, true), "/stealthui afk test cabin: the cabin, even out in the woods")
+  SlashCmdList.STEALTHUI("afk test"); fadeOut()
+  -- only one painting in: that one shows wherever you are
+  F.SCENES.cabin.art = nil
+  rested = true
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(L:IsShown() and L.art.texture:find("frontier_campfire", 1, true), "frontier: only the campfire painted yet, it shows at the inn too")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  -- back to noir: untouched
+  F.SCENES.campfire.art = nil
+  F.Step = realStep
+  ns.charDB.afkLook = nil
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  ok(s.noir:IsShown() and not L:IsShown() and s.noir.art.texture:find("noir_office", 1, true), "back to Noir: the office as before")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()
+  CreateFrame, IsResting, UnitExists, PlaySoundFile, StopSound = realCreate, realResting, realExists, realPlay, realStop
+end
 -- back from AFK: the screen fades out into the world, the interface fading in; a fight cuts it short
 do
   local s = SCUI_AFKScreen

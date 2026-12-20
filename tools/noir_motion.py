@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Turn a short video of a noir AFK painting into game textures for AFKNoir.lua.
+"""Turn a short video of a noir AFK painting into game textures for AFKNoir.lua (and the same for
+the frontier paintings, AFKFrontier.lua: name them frontier_cabin_motion, frontier_campfire_motion).
 
 The video (e.g. from Google Veo, image-to-video from the painting) is cut down to:
 

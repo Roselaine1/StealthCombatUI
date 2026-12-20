@@ -66,6 +66,22 @@ do
   for _ = 1, 25 do tick(0.05) end -- (it fades out into the world)
   ok(not s:IsShown() and #errors == 0, "and back, cleanly " .. table.concat(errors, " | "))
 end
+-- the AFK screen's look: Classic unless chosen; Noir is a rogue's; Frontier waits for its paintings
+do
+  ns.charDB.afkLook = nil
+  ok(ns.AFKLook() == "classic", "AFK look: a " .. ns.ClassName() .. " starts on Classic")
+  SlashCmdList.STEALTHUI("afk look noir")
+  ok(ns.charDB.afkLook == nil and ns.AFKLook() == "classic", "AFK look: Noir is a rogue's look")
+  SlashCmdList.STEALTHUI("afk look frontier")
+  ok(ns.AFKLook() == "frontier" and ns.AFKLookStatus():find("paintings not added yet", 1, true), "AFK look: Frontier, any class")
+  afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player")
+  local s = SCUI_AFKScreen
+  ok(s:IsShown() and s.stage:IsShown() and s.frontier == nil, "AFK look Frontier without paintings: the classic " .. ns.ClassName() .. " screen")
+  afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
+  for _ = 1, 25 do tick(0.05) end
+  ok(not s:IsShown() and #errors == 0, "and back, cleanly " .. table.concat(errors, " | "))
+  ns.charDB.afkLook = nil
+end
 if MOCK_CLASS == "DRUID" then
   ok(ns.WardrobeAdd("stealth", "|Hitem:7030::::|h[Boots]|h") ~= false, "druids have a Stealth set (Prowl)")
 else

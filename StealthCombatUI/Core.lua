@@ -82,7 +82,8 @@ ns.DEFAULTS = {
         spin      = true,         -- the camera slowly circles your character
         spinSpeed = 0.035,
         music     = true,         -- play Sounds\\my_afk_<class>.ogg while the screen is up, if you have one
-        noir      = true,         -- rogues: a gray noir scene (office when rested, street when not), AFKNoir.lua
+        noir      = true,         -- (from before the scene looks) rogues' default look is Noir unless this is false;
+                                  -- the look itself is per character, charDB.afkLook (AFKScenes.lua)
         noirOutfit = true,        -- dressed in a tuxedo for those scenes (off: her own gear)
         noirRain  = true,         -- the rain's patter in those scenes (on the Ambience channel)
         rainVolume = 1,           -- how loud

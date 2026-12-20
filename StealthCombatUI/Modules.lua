@@ -204,12 +204,35 @@ local ACTIONS = {
         { function() local m = ns.db.wisp.model or 0 return "Wisp look: " .. (m > 0 and ("model " .. m) or "2D orb") end, "wisp model next" },
     },
     AFKScreen = function()
-        local list = { { "See it now (click it to close)", "afk test" } }
-        if ns.IsClass and ns.IsClass("ROGUE") then
+        local list = {
+            -- what the look is, in words (and whether its paintings are here yet)
+            { function() return ns.AFKLookStatus and ns.AFKLookStatus() or "" end, info = true },
+            { "See it now (click it to close)", "afk test" },
+        }
+        -- the look, per character: the chosen one marked
+        local function Look(look, name)
+            table.insert(list, { function()
+                local on = ns.AFKLook and ns.AFKLook() == look
+                return on and ("|cffffd100" .. name .. " look (chosen)|r") or (name .. " look")
+            end, "afk look " .. look, base = "afk look" })
+        end
+        Look("classic", "Classic")
+        local rogue = ns.IsClass and ns.IsClass("ROGUE")
+        if rogue then Look("noir", "Noir") end
+        Look("frontier", "Frontier")
+        local look = ns.AFKLook and ns.AFKLook() or "classic"
+        if rogue then
             table.insert(list, { "See the office scene", "afk test office" })
             table.insert(list, { "See the street scene", "afk test street" })
-            table.insert(list, { function() return "Me painted in: " .. OnOffWord(ns.AFKNoir and ns.AFKNoir.Painted()) end, "afk painted" })
-            table.insert(list, { function() return "Videos: " .. OnOffWord(ns.AFKNoir and ns.AFKNoir.Motion()) end, "afk motion" })
+        end
+        if look == "frontier" then
+            table.insert(list, { "See the cabin scene", "afk test cabin" })
+            table.insert(list, { "See the campfire scene", "afk test campfire" })
+        end
+        if rogue or look ~= "classic" then
+            local function T() return ns.AFKThemes and ns.AFKThemes[look] or ns.AFKNoir end
+            table.insert(list, { function() return "Me painted in: " .. OnOffWord(T() and T().Painted()) end, "afk painted" })
+            table.insert(list, { function() return "Videos: " .. OnOffWord(T() and T().Motion()) end, "afk motion" })
         end
         table.insert(list, { "What typing did last time", "afk chat" })
         return list
@@ -436,7 +459,23 @@ local function ShowModule(key)
         table.insert(paneWidgets, w)
         y = y - h
     end
-    local actions = ActionsFor(key)
+    local actions = {}
+    for _, action in ipairs(ActionsFor(key)) do
+        if action.info then
+            -- a line of words, the width of the pane (wrapping, never cut)
+            local line = pane.body:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            line:SetPoint("TOPLEFT", 4, y - 6)
+            line:SetWidth(PANE_W - 8)
+            line:SetJustifyH("LEFT")
+            if line.SetWordWrap then line:SetWordWrap(true) end
+            line:SetText(LabelOf(action))
+            line.labelFn = action[1]
+            table.insert(paneWidgets, line)
+            y = y - 6 - math.max(18, (line.GetStringHeight and line:GetStringHeight() or 0) + 4)
+        else
+            actions[#actions + 1] = action
+        end
+    end
     for i, action in ipairs(actions) do
         local b = Button(pane.body, LabelOf(action), 190)
         b:SetPoint("TOPLEFT", ((i - 1) % 2) * 200, y - 6 - math.floor((i - 1) / 2) * 30)
@@ -455,6 +494,8 @@ local function ShowModule(key)
 end
 
 RefreshLabels = function()
+    -- choosing a look changes which buttons the AFK screen has: shown afresh
+    if selected == "AFKScreen" and pane and pane:IsShown() then ShowModule(selected) end
     for _, w in ipairs(paneWidgets) do if w.labelFn then w:SetText(w.labelFn()) end end
     if win and win.minimapToggle then win.minimapToggle:SetText(win.minimapToggle.labelFn()) end
 end

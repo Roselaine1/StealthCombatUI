@@ -61,7 +61,9 @@ RareAlert.lua
 FarmTracker.lua
 PvPSounds.lua
 StealthMusic.lua
+AFKScenes.lua
 AFKNoir.lua
+AFKFrontier.lua
 AFK.lua
 Codec.lua
 MobIntelData.lua
