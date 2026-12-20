@@ -716,6 +716,11 @@ ns.On("PLAYER_UPDATE_RESTING", function()
     FillScene()
 end)
 
+-- a pet called or dismissed while away: by the fire, or gone
+ns.On("UNIT_PET", function(_, unit)
+    if unit == "player" and theme and screen and screen:IsShown() then theme.RefreshPet(screen[theme.KEY]) end
+end)
+
 -- The theme a scene belongs to ("office" is noir's, "cabin" the frontier's...), or nil.
 local function SceneTheme(scene)
     for _, T in pairs(ns.AFKThemes or {}) do if T.SCENES[scene] then return T end end
@@ -749,7 +754,10 @@ ns.Command("afk", function(rest)
     if test then
         if ns.AFKScreenShown() then Leave() else
             local T = scene ~= "" and SceneTheme(scene)
-            if T and T.Ready() then
+            if T and not ns.AFKScenes.Allowed(T.KEY) then
+                ns.Print(T.LABEL .. " is a rogue's look. Here's your own screen.")
+                forcedTheme = nil
+            elseif T and T.Ready() then
                 forcedScene, forcedTheme = T.Available(scene) and scene or T.Which(), T
             elseif T then
                 ns.Print(T.LABEL .. " scenes: paintings not added yet. Here's the Classic screen.")

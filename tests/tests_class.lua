@@ -80,6 +80,12 @@ do
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player")
   for _ = 1, 25 do tick(0.05) end
   ok(not s:IsShown() and #errors == 0, "and back, cleanly " .. table.concat(errors, " | "))
+  printed = {}
+  SlashCmdList.STEALTHUI("afk test office")
+  ok(s:IsShown() and s.noir == nil and s.stage:IsShown() and table.concat(printed, " "):find("rogue's look", 1, true),
+    "AFK preview of a noir scene: a rogue's, so your own screen")
+  SlashCmdList.STEALTHUI("afk test")
+  for _ = 1, 25 do tick(0.05) end
   ns.charDB.afkLook = nil
 end
 if MOCK_CLASS == "DRUID" then

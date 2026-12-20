@@ -491,11 +491,19 @@ local function ShowModule(key)
     pane.body:SetHeight(pane.body.height)
     pane.scroll.offset = 0
     pane.scroll:SetVerticalScroll(0)
+    pane.afkLook = key == "AFKScreen" and ns.AFKLook and ns.AFKLook() or nil
 end
 
 RefreshLabels = function()
-    -- choosing a look changes which buttons the AFK screen has: shown afresh
-    if selected == "AFKScreen" and pane and pane:IsShown() then ShowModule(selected) end
+    -- choosing another look changes which buttons the AFK screen has: shown afresh, where it was
+    -- scrolled to (any other button only updates its label)
+    if selected == "AFKScreen" and pane and pane:IsShown() and ns.AFKLook and ns.AFKLook() ~= pane.afkLook then
+        local offset = pane.scroll.offset or 0
+        ShowModule(selected)
+        local most = math.max(0, (pane.body.height or 0) - (tonumber(pane.scroll:GetHeight()) or 0))
+        pane.scroll.offset = math.min(offset, most)
+        pane.scroll:SetVerticalScroll(pane.scroll.offset)
+    end
     for _, w in ipairs(paneWidgets) do if w.labelFn then w:SetText(w.labelFn()) end end
     if win and win.minimapToggle then win.minimapToggle:SetText(win.minimapToggle.labelFn()) end
 end

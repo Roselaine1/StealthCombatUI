@@ -104,20 +104,32 @@ local function Rest(L, m, i, now)
     tex:SetAlpha(math.max(0, math.min(1, a)))
 end
 
+-- How many frames a part loops over: its own count (part.frames) if it has one, never more than
+-- its atlases hold, else the video's.
+function Scenes.PartFrames(m, part)
+    local held = part.count * part.cols * part.rows
+    return math.max(1, math.min(part.frames or m.frames, held))
+end
+
 -- Where the video is at this moment, in every part: the frame due shows in full (A), the next
--- fades in over it (B). It runs from the clock, so a hitch never slows it down.
+-- fades in over it (B). It runs from the clock, so a hitch never slows it down. A part with fewer
+-- frames than the video (cut with another --step or loop) loops on its own count, so it never asks
+-- for a frame its atlases don't have.
 function Scenes.ApplyMotion(L, now)
     local m = L.motion
     -- a whisker forward, so a whole frame's worth of time lands on that frame
-    local pos = ((now - (L.motionStart or now)) * m.fps + 1e-6) % m.frames
+    local t = (now - (L.motionStart or now)) * m.fps + 1e-6
+    local pos = t % m.frames
     local i = math.floor(pos)
-    local j = (i + 1) % m.frames
     for k, part in ipairs(m.parts) do
         local slot = L.motionParts[k]
-        SetCell(slot.A, part, i)
-        SetCell(slot.B, part, j)
+        local n = Scenes.PartFrames(m, part)
+        local p = t % n
+        local fi = math.floor(p)
+        SetCell(slot.A, part, fi)
+        SetCell(slot.B, part, (fi + 1) % n)
         slot.A:SetAlpha(1)
-        slot.B:SetAlpha(pos - i)
+        slot.B:SetAlpha(p - fi)
     end
     if m.rest then Rest(L, m, i, now) end
 end
@@ -552,7 +564,7 @@ function Scenes.New(T)
                 return f
             end
             L.flames = Emitter(70, { 1, 0.55, 0.15 })
-            L.sparks = Emitter(FX.fireflies and 40 or 20, { 1, 0.7, 0.3 })
+            L.sparks = Emitter(FX.sparks or 20, { 1, 0.7, 0.3 })
             -- fireflies, winking in the dark
             L.fireflies = {}
             for i = 1, FX.fireflies and 14 or 0 do
@@ -666,9 +678,11 @@ function Scenes.New(T)
     end
 
     -- A hunter's pet by the fire: when there's one out and the scene has a spot measured for it.
-    local function ShowPet(L, which, spot, w, h)
+    -- height: how tall he'd stand at the fire (a share of the painting's height), to size it by.
+    local function ShowPet(L, which, spot, w, h, height)
         local pet = L.pet
         if not pet then return end
+        L.petArgs = { which, spot, w, h, height }
         L.petPosing = false
         local here = spot and Measured(spot.feet) and UnitExists and UnitExists("pet")
         if not here then Try(pet, "Hide"); return end
@@ -676,7 +690,7 @@ function Scenes.New(T)
         if not set then Try(pet, "Hide"); return end -- (the client refused it)
         local y, z, k = T.PaintingToScene(which, spot.feet[1], spot.feet[2], w, h, L.scene)
         local _, ph = T.Fit(which, w, h)
-        L.petSpot, L.petK, L.petTall = spot, k, T.SCENES[which].me.height * ph
+        L.petSpot, L.petK, L.petTall = spot, k, (height or T.SCENES[which].me.height) * ph
         Try(pet, "SetDesaturation", LOOK.desat)
         Try(pet, "SetPosition", spot.depth or 0, y, z)
         Try(pet, "SetYaw", spot.yaw or math.pi)
@@ -686,6 +700,16 @@ function Scenes.New(T)
         Try(pet, "SetAlpha", 0)
         Try(pet, "Show")
         L.petPosing = true
+    end
+
+    -- The scene's camera, looking down the scene from in front.
+    local function Camera(L)
+        local scene, c = L.scene, T.CAMERA
+        Try(scene, "SetCameraPosition", -c.distance, 0, c.z)
+        Try(scene, "SetCameraOrientationByYawPitchRoll", 0, 0, 0)
+        Try(scene, "SetCameraFieldOfView", c.fov)
+        Try(scene, "SetCameraNearClip", 0.05)
+        Try(scene, "SetCameraFarClip", 200)
     end
 
     -- The scene's light: its direction and colours (warm firelight for the frontier).
@@ -750,12 +774,8 @@ function Scenes.New(T)
         L.art:SetPoint("CENTER", L, "CENTER", 0, 0)
         L.art:SetSize(pw, ph)
 
-        local scene, c = L.scene, T.CAMERA
-        Try(scene, "SetCameraPosition", -c.distance, 0, c.z)
-        Try(scene, "SetCameraOrientationByYawPitchRoll", 0, 0, 0)
-        Try(scene, "SetCameraFieldOfView", c.fov)
-        Try(scene, "SetCameraNearClip", 0.05)
-        Try(scene, "SetCameraFarClip", 200)
+        local scene = L.scene
+        Camera(L)
         Light(L, S.light)
 
         -- the character: dressed as they are now (weapons out of sight in noir: no enchant glow
@@ -776,7 +796,7 @@ function Scenes.New(T)
         Try(me, "SetAnimation", STAND)
         Try(me, "SetAlpha", 0)
         L.posing = true
-        ShowPet(L, which, S.pet, w, h)
+        ShowPet(L, which, S.pet, w, h, S.me.height)
 
         -- the 2D touches, on the painting
         local function Spot(u, v) return PaintingToLayer(which, u, v, w, h) end
@@ -833,11 +853,8 @@ function Scenes.New(T)
         if L.pet then
             -- the pet in its own light, from the scene's
             Light(L, S.light)
-            local c = T.CAMERA
-            Try(L.scene, "SetCameraPosition", -c.distance, 0, c.z)
-            Try(L.scene, "SetCameraOrientationByYawPitchRoll", 0, 0, 0)
-            Try(L.scene, "SetCameraFieldOfView", c.fov)
-            ShowPet(L, which, P.pet or S.pet, w, h)
+            Camera(L)
+            ShowPet(L, which, P.pet or S.pet, w, h, P.height or S.me.height)
         end
         local function Spot(u, v) return PaintingToLayer(which, u, v, w, h) end
         local function At(tex, spot)
@@ -926,6 +943,12 @@ function Scenes.New(T)
         L.drag, L.nextDrag, L.dragging = 0, GetTime() + 4, false
         T.ShowMotion(L, M, Spot, pw, ph)
         L:Show()
+    end
+
+    -- The pet called or dismissed while the scene shows: by the fire, or gone.
+    function T.RefreshPet(L)
+        if not (L and L.pet and L.petArgs and L:IsShown()) then return end
+        ShowPet(L, unpack(L.petArgs))
     end
 
     function T.Hide(L)

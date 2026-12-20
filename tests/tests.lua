@@ -2854,8 +2854,48 @@ do
   ok(marked, "settings: and the buttons show it at once")
   local reach = ns.ButtonCommands()
   ok(reach["afk look classic"] and reach["afk look frontier"] and reach["afk look noir"], "every look has a button")
+  -- another button only updates labels: the pane isn't rebuilt or scrolled back to the top
+  local function find(label) for _, w in ipairs(pane.widgets) do if (w.text or ""):find(label, 1, true) then return w end end end
+  pane.scroll.offset = 40
+  local typing = find("What typing did last time")
+  scripts[typing].OnClick(typing)
+  ok(find("What typing did last time") == typing and pane.scroll.offset == 40,
+    "settings: another AFK button leaves the pane as it was, scrolled where it was")
+  local frontierBtn = find("Frontier look")
+  scripts[frontierBtn].OnClick(frontierBtn)
+  ok(find("What typing did last time") ~= typing and find("Frontier look (chosen)") and find("See the cabin scene")
+    and pane.scroll.offset == 40, "settings: choosing another look shows its buttons, still scrolled where it was")
   if SCUI_ModulesWindow.Hide then SCUI_ModulesWindow:Hide() end
   ns.charDB.afkLook = nil
+end
+-- a scene's video: parts cut with different frame counts each loop on their own, never past their atlases
+do
+  local AN = ns.AFKScenes
+  local function slot() return { A = Frame("Texture"), B = Frame("Texture") } end
+  local m = { fps = 24, frames = 24, parts = {
+    { file = "a", count = 2, cols = 4, rows = 3, cw = 10, ch = 10, size = 64 },             -- all 24 frames
+    { file = "b", count = 1, cols = 4, rows = 3, cw = 10, ch = 10, size = 64, frames = 12 }, -- 12 (another --step)
+    { file = "c", count = 1, cols = 4, rows = 3, cw = 10, ch = 10, size = 64 },             -- holds only 12: wraps there
+  } }
+  local L = { motion = m, motionParts = { slot(), slot(), slot() }, motionStart = 0 }
+  local good, wrappedB, wrappedC = true, false, false
+  for step = 0, 60 do
+    local now = step / 24 + 0.01
+    AN.ApplyMotion(L, now)
+    for k, part in ipairs(m.parts) do
+      for _, t in ipairs({ L.motionParts[k].A, L.motionParts[k].B }) do
+        local n = tonumber(t.texture:match("_(%d+)%.blp$"))
+        if not n or n > part.count then good = false end
+      end
+    end
+    local frameA = math.floor(step % 24)
+    if frameA >= 12 and L.motionParts[2].A.texture:find("b_1", 1, true) then wrappedB = true end
+    if frameA >= 12 and L.motionParts[3].A.texture:find("c_1", 1, true) then wrappedC = true end
+  end
+  ok(good, "motion: no part ever asks for an atlas it doesn't have")
+  ok(wrappedB and wrappedC, "motion: a part with fewer frames loops on its own count")
+  ok(AN.PartFrames(m, m.parts[1]) == 24 and AN.PartFrames(m, m.parts[2]) == 12 and AN.PartFrames(m, m.parts[3]) == 12,
+    "motion: each part's own frame count")
 end
 -- Frontier scenes, with paintings (stand-ins here): the cabin and the campfire, sepia in firelight,
 -- the pet by the fire, its own music and ambience
@@ -3042,6 +3082,20 @@ do
   afkFlag = true; fire("PLAYER_FLAGS_CHANGED", "player"); tick(0.05)
   ok(L.art.texture:find("frontier_campfire_jake", 1, true) and not Him().shown, "frontier painted: Jake's own campfire, no 3D model on top")
   ok(Pet().shown and Pet().alpha == 1, "frontier painted: his pet by the fire all the same")
+  local P = F.SCENES.campfire.painted
+  local realH = P.height
+  P.height = 0.5
+  rested = true; fire("PLAYER_UPDATE_RESTING"); rested = false; fire("PLAYER_UPDATE_RESTING"); tick(0.05)
+  ok(math.abs(Pet().scale - P.pet.size * 0.5 * ph * k / 1.5) < 1e-6, "frontier painted: the pet sized by painted Jake's own height")
+  P.height = realH
+  ok(L.sparks.max == F.FX.sparks, "frontier: room for the campfire's many sparks")
+  -- the pet called or dismissed while away: by the fire, or gone
+  petOut = false; fire("UNIT_PET", "player")
+  ok(not Pet().shown, "frontier: pet dismissed while away, it leaves the fire")
+  petOut = true; fire("UNIT_PET", "player"); tick(0.05)
+  ok(Pet().shown and Pet().alpha == 1, "frontier: pet called while away, it lies down by the fire")
+  fire("UNIT_PET", "party1")
+  ok(Pet().shown, "frontier: someone else's pet changes nothing")
   for _ = 1, 40 do clock = clock + 0.05; tick(0.05) end
   ok(#errors == 0, "frontier painted: runs cleanly " .. table.concat(errors, " | "))
   afkFlag = false; fire("PLAYER_FLAGS_CHANGED", "player"); fadeOut()

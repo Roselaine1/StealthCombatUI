@@ -22,7 +22,7 @@
 
 local _, ns = ...
 local Frontier = { KEY = "frontier", LABEL = "Frontier", RESTED = "cabin", AWAY = "campfire",
-    PAINTED_FOR = "Kentucky Jake", PET = true, FX = { fireflies = true } }
+    PAINTED_FOR = "Kentucky Jake", PET = true, FX = { fireflies = true, sparks = 40 } }
 ns.AFKFrontier = Frontier
 
 -- SitChairMed (the chair by the hearth), SitChairLow (a log by the fire)
@@ -71,6 +71,7 @@ Frontier.SCENES = {
         pet = { feet = { 0.27, 0.88 }, size = 0.42, yaw = math.pi - 0.9, anim = { 97, 100, 0 } }, -- MEASURE
         painted = {
             art = nil, -- MEASURE: "frontier_campfire_jake" (the camp with him painted in)
+            height = 0.62,                   -- MEASURE: how tall painted Jake would stand (sizes the pet)
             fire = { 0.42, 0.78, 0.45 },     -- MEASURE
             hearth = { clip = { 0.33, 0.35, 0.52, 0.86 }, bed = { 0.37, 0.47, 0.84 }, sparks = 3 }, -- MEASURE
             fireflies = { 0.0, 0.25, 1.0, 0.7 }, -- MEASURE
