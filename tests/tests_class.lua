@@ -479,10 +479,36 @@ else
   Gone(); ns.db.nightfall.enabled = true
 
   -- size and place: follow the settings, sized to the screen
-  N.Layout(); local w0 = N.left.flare.w
+  N.Layout(); local size0, rx0 = N.L.size, N.L.rx
   ns.db.nightfall.size = 1.5; N.Layout()
-  ok(N.left.flare.w > w0 * 1.4, "Nightfall: the size setting makes it bigger")
-  ns.db.nightfall.size = 1
+  ok(N.L.size > size0 * 1.4, "Nightfall: the size setting makes it bigger")
+  ns.db.nightfall.size = 1; ns.db.nightfall.spread = 2; N.Layout()
+  ok(N.L.rx > rx0 * 1.9 and math.abs(N.L.size - size0) < 1e-6, "Nightfall: spread makes the mist coil wider")
+  ns.db.nightfall.spread = 1; N.Layout()
+
+  -- the mist moves: puffs swirl round you, rise, turn, and their flipbook frames crossfade
+  N.Test(); Settle(0.5)
+  local p = N.puffs[1]
+  local x1 = p.a.anchors[#p.a.anchors][4]; local rot1, cell1 = p.a.rotation, p.a.texCoord[1] .. p.a.texCoord[3]
+  Settle(0.5)
+  ok(p.a.anchors[#p.a.anchors][4] ~= x1 and p.a.rotation ~= rot1, "Nightfall: the mist keeps moving (swirling, turning)")
+  local mixed = false
+  for _, q in ipairs(N.puffs) do if q.a.alpha > 0.01 and q.b.alpha > 0.01 then mixed = true end end
+  ok(mixed, "Nightfall: flipbook frames crossfade (" .. cell1 .. ")")
+  local wl, wr = N.wisps[1][1][1], N.wisps[2][1][1]
+  local wc, wa = wl.texCoord[1], wl.alpha
+  ok(wr.texCoord[1] > wr.texCoord[2] and wl.texCoord[1] < wl.texCoord[2], "Nightfall: the right wisps mirror the left")
+  Settle(0.2)
+  ok(wl.texCoord[1] ~= wc or math.abs(wl.alpha - wa) > 1e-4, "Nightfall: the wisps' smoke plays on")
+  local dark, glow = 0, 0
+  for _, q in ipairs(N.puffs) do if q.kind[3] == "BLEND" then dark = dark + 1 else glow = glow + 1 end end
+  ok(dark >= 10 and glow >= 6 and #N.puffs * 2 <= 48, ("Nightfall: %d dark puffs, %d glowing ones"):format(dark, glow))
+  -- consumed: it disperses outward and up, not just fading
+  local function Spreadness() local m = 0 for _, q in ipairs(N.puffs) do local a = q.a.anchors[#q.a.anchors] m = m + math.abs(a[4]) + a[5] end return m end
+  local before = Spreadness()
+  N.testUntil = clock; N.Check(true); Settle(0.3)
+  ok(N.state == "out" and Spreadness() > before * 1.3, "Nightfall: used, the mist disperses outward and up")
+  Settle(0.4)
 
   -- the Test button in its settings plays it, out of combat, then it fades by itself
   ns.OpenSettings("Nightfall")

@@ -1,8 +1,11 @@
-"""Runs the real Nightfall pop-up code (Nightfall.lua) offline and draws what it shows, at three
-moments (bursting in, looping, fading out), over a neutral background and a bright one (snow,
-daylight: hard texture edges show there first), with a stand-in figure where your character
-stands. Writes docs/nightfall-preview.png.
+"""Runs the real Nightfall pop-up code (Nightfall.lua) offline and draws what it shows, so the
+mist's look and motion can be judged without the game:
 
+  docs/nightfall-preview.png  8 moments (billowing in, swirling, dispersing) over a dark and a
+                              bright background (hard edges and seams show first on bright)
+  docs/nightfall-preview.gif  the same, moving: it billows in, swirls, then disperses
+
+A stand-in figure marks where your character stands.
 Run:  python3 tools/art/preview_nightfall.py   (needs lupa, numpy and Pillow)
 """
 import os
@@ -13,7 +16,8 @@ from PIL import Image, ImageDraw
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
 ADDON = os.path.join(ROOT, "StealthCombatUI")
-SW, SH = 960, 540  # one panel, a 16:9 screen
+SW, SH = 480, 270  # one panel, a 16:9 screen
+DARK, BRIGHT = (0.10, 0.11, 0.13), (0.78, 0.80, 0.82)
 
 toc = open(os.path.join(ADDON, "StealthCombatUI_Forever.toc"), encoding="utf-8").read()
 files = [l.strip() for l in toc.splitlines() if l.strip().endswith(".lua")]
@@ -21,88 +25,128 @@ srcs = {f: open(os.path.join(ADDON, f), encoding="utf-8").read() for f in files}
 mocks = 'MOCK_CLASS = "WARLOCK"\n' + open(os.path.join(ROOT, "tests", "mocks.lua")).read()
 
 lua = LuaRuntime(unpack_returned_tuples=True)
-load = lua.eval('''function(mocks, names, srcs)
+ns = lua.eval('''function(mocks, names, srcs)
   assert(load(mocks, "mocks"))()
   local ns = {}
   for i = 1, #names do assert(load(srcs[names[i]], names[i]))("StealthCombatUI", ns) end
   fire("ADDON_LOADED", "StealthCombatUI")
   math.randomseed(17)
   return ns
-end''')
-ns = load(mocks, lua.table(*files), lua.table_from(srcs))
-snap = lua.eval('''function(ns, seconds, fadeAfter)
+end''')(mocks, lua.table(*files), lua.table_from(srcs))
+start = lua.eval('function(ns) ns.Nightfall.Test() end')
+advance = lua.eval('''function(ns, s)
   local N = ns.Nightfall
-  N.Test()
-  local function run(s) for _ = 1, math.floor(s * 60 + 0.5) do clock = clock + 1/60; local u = N.frame:GetScript("OnUpdate"); if u then u(N.frame, 1/60) end end end
-  run(seconds)
-  if fadeAfter then clock = N.testUntil + 0.01; run(fadeAfter) end
-  local out = {}
-  local function add(t)
-    if t.shown == false or not t.texture or not t.w then return end
-    local a = t.anchors and t.anchors[#t.anchors]
-    out[#out + 1] = { tex = t.texture, w = t.w, h = t.h, x = a and a[4] or 0, y = a and a[5] or 0, alpha = t.alpha or 1,
-      mirror = t.texCoord and t.texCoord[1] == 1, col = t.col }
+  for _ = 1, math.floor(s * 60 + 0.5) do
+    clock = clock + 1/60
+    local u = N.frame:GetScript("OnUpdate"); if u then u(N.frame, 1/60) end
   end
-  for _, s in ipairs({ N.left, N.right }) do add(s.smoke) end
-  add(N.ring)
-  for _, s in ipairs({ N.left, N.right }) do add(s.flare) end
-  for _, w in ipairs(N.wisps) do add(w) end
-  add(N.flash)
+end''')
+consume = lua.eval('function(ns) local N = ns.Nightfall; N.testUntil = clock; N.Check(true) end')
+collect = lua.eval('''function(ns)
+  local N = ns.Nightfall
+  local out = {}
+  if not N.frame:IsShown() then return out, 0, "hidden" end
+  for _, w in ipairs(N.wisps) do
+    for _, pair in ipairs(w) do
+      for j = 1, 2 do
+        local t = pair[j]
+        local a = t.anchors[#t.anchors]
+        out[#out + 1] = { tex = "wisps", w = t.w, h = t.h, x = a[4], y = a[5], alpha = t.alpha, rot = 0,
+          u0 = math.min(t.texCoord[1], t.texCoord[2]), v0 = t.texCoord[3], mirror = t.texCoord[1] > t.texCoord[2],
+          add = pair.look[2] == "ADD", r = t.col[1], g = t.col[2], b = t.col[3] }
+      end
+    end
+  end
+  for _, p in ipairs(N.puffs) do
+    for _, t in ipairs({ p.a, p.b }) do
+      local a = t.anchors[#t.anchors]
+      out[#out + 1] = { tex = "mist", w = t.w, h = t.w, x = a[4], y = a[5], alpha = t.alpha, rot = t.rotation or 0,
+        u0 = t.texCoord[1], v0 = t.texCoord[3], add = p.kind[3] == "ADD", r = t.col[1], g = t.col[2], b = t.col[3] }
+    end
+  end
   return out, N.frame:GetAlpha(), N.state
 end''')
 
-cache = {}
-def texture(path):
-    name = path.split("\\")[-1]
-    if name not in cache:
-        cache[name] = np.asarray(Image.open(os.path.join(ADDON, "Textures", name + ".tga")).convert("RGBA"), np.float32) / 255
-    return cache[name], name
+ATLAS = {
+    "mist": (np.asarray(Image.open(os.path.join(ADDON, "Textures", "nightfall_mist.tga")).convert("RGBA")), 4, 4),
+    "wisps": (np.asarray(Image.open(os.path.join(ADDON, "Textures", "nightfall_wisps.tga")).convert("RGBA")), 8, 4),
+}
+WISPS = os.environ.get("NO_WISPS") is None  # NO_WISPS=1: the procedural mist alone, to compare
 
 def background(base):
     img = np.ones((SH, SW, 3), np.float32) * np.array(base, np.float32)
-    yy = np.linspace(0, 1, SH)[:, None, None]
-    img *= 0.85 + 0.25 * (1 - yy)                       # a little lighter up top
-    pil = Image.fromarray((img * 255).astype(np.uint8))
-    d = ImageDraw.Draw(pil)                             # a stand-in figure where your character stands
+    img *= (0.85 + 0.25 * (1 - np.linspace(0, 1, SH)))[:, None, None]
+    pil = Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8))
+    d = ImageDraw.Draw(pil)
     cx, cy = SW // 2, SH // 2
-    d.ellipse([cx - 18, cy - 112, cx + 18, cy - 72], fill=(28, 26, 32))
-    d.polygon([(cx - 34, cy - 70), (cx + 34, cy - 70), (cx + 46, cy + 62), (cx - 46, cy + 62)], fill=(28, 26, 32))
-    d.ellipse([cx - 70, cy + 52, cx + 70, cy + 74], fill=(40, 40, 44))
+    fig = (70, 64, 60) if base == DARK else (40, 36, 34)
+    d.ellipse([cx - 9, cy - 56, cx + 9, cy - 36], fill=fig)
+    d.polygon([(cx - 17, cy - 35), (cx + 17, cy - 35), (cx + 23, cy + 31), (cx - 23, cy + 31)], fill=fig)
     return np.asarray(pil, np.float32) / 255
 
-def render(seconds, fadeAfter=None, base=(0.33, 0.34, 0.36)):
-    layers, falpha, state = snap(ns, seconds, fadeAfter)
+def render(base, label):
+    layers, falpha, state = collect(ns)
     img = background(base)
     k = SH / 100.0  # the mock UIParent is 100 units tall
     for i in range(1, len(layers) + 1):
         L = layers[i]
-        tex, name = texture(L["tex"])
-        w, h = max(1, int(L["w"] * k)), max(1, int(L["h"] * k))
-        im = Image.fromarray((tex * 255).astype(np.uint8), "RGBA").resize((w, h), Image.BICUBIC)
+        a = L["alpha"] * falpha
+        if a < 0.004:
+            continue
+        if L["tex"] == "wisps" and not WISPS:
+            continue
+        atlas, cols, rows = ATLAS[L["tex"]]
+        cw, ch = atlas.shape[1] // cols, atlas.shape[0] // rows
+        cx0, cy0 = int(round(L["u0"] * cols)) * cw, int(round(L["v0"] * rows)) * ch
+        cell = Image.fromarray(atlas[cy0:cy0 + ch, cx0:cx0 + cw])
         if L["mirror"]:
-            im = im.transpose(Image.FLIP_LEFT_RIGHT)
+            cell = cell.transpose(Image.FLIP_LEFT_RIGHT)
+        sw, sh = max(2, int(L["w"] * k)), max(2, int(L["h"] * k))
+        im = cell.resize((sw, sh), Image.BICUBIC).rotate(np.degrees(L["rot"]), Image.BICUBIC)
         t = np.asarray(im, np.float32) / 255
-        col = np.array([L["col"][1], L["col"][2], L["col"][3]], np.float32) if L["col"] else np.ones(3, np.float32)
-        rgb, a = t[..., :3] * col, t[..., 3] * L["alpha"] * falpha
-        cx, cy = SW / 2 + L["x"] * k, SH / 2 - L["y"] * k
-        x0, y0 = int(cx - w / 2), int(cy - h / 2)
-        xa, ya, xb, yb = max(0, x0), max(0, y0), min(SW, x0 + w), min(SH, y0 + h)
+        rgb = t[..., :3] * np.array([L["r"], L["g"], L["b"]], np.float32)
+        al = t[..., 3:] * a
+        x0, y0 = int(SW / 2 + L["x"] * k - sw / 2), int(SH / 2 - L["y"] * k - sh / 2)
+        xa, ya, xb, yb = max(0, x0), max(0, y0), min(SW, x0 + sw), min(SH, y0 + sh)
         if xa >= xb or ya >= yb:
             continue
-        rgb, a = rgb[ya - y0:yb - y0, xa - x0:xb - x0], a[ya - y0:yb - y0, xa - x0:xb - x0, None]
+        rgb, al = rgb[ya - y0:yb - y0, xa - x0:xb - x0], al[ya - y0:yb - y0, xa - x0:xb - x0]
         dst = img[ya:yb, xa:xb]
-        if name == "nightfall_smoke":
-            img[ya:yb, xa:xb] = dst * (1 - a) + rgb * a
-        else:
-            img[ya:yb, xa:xb] = np.clip(dst + rgb * a, 0, 1)
+        img[ya:yb, xa:xb] = np.clip(dst + rgb * al, 0, 1) if L["add"] else dst * (1 - al) + rgb * al
     pil = Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8))
-    ImageDraw.Draw(pil).text((12, 10), "%s (%.2f s)" % (state, seconds if fadeAfter is None else fadeAfter), fill=(230, 230, 230))
+    if label:
+        ImageDraw.Draw(pil).text((6, 4), "%s %s" % (label, state), fill=(220, 220, 220) if base == DARK else (30, 30, 30))
     return pil
 
-sheet = Image.new("RGB", (SW * 3 + 8, SH * 2 + 4), (10, 10, 10))
-for row, base in enumerate([(0.33, 0.34, 0.36), (0.80, 0.82, 0.84)]):
-    for i, p in enumerate([render(0.10, None, base), render(1.6, None, base), render(1.6, 0.12, base)]):
-        sheet.paste(p, (i * (SW + 4), row * (SH + 4)))
-out = os.path.join(ROOT, "docs", "nightfall-preview.png")
+# the still sheet: 8 moments over ~2 s (billow in, swirl, disperse), dark row and bright row
+moments = [(0.10, None), (0.25, None), (0.45, None), (0.90, None), (1.40, None), (1.90, None), (0.15, "out"), (0.35, "out")]
+sheet = Image.new("RGB", (SW * 8 + 14, SH * 2 + 2), (0, 0, 0))
+for row, base in enumerate([DARK, BRIGHT]):
+    lua.execute("math.randomseed(17)")
+    start(ns)
+    now, consumed = 0.0, False
+    for i, (when, kind) in enumerate(moments):
+        if kind == "out" and not consumed:
+            consume(ns); consumed, now = True, 0.0
+        advance(ns, when - now); now = when
+        sheet.paste(render(base, "%.2fs" % when), (i * (SW + 2), row * (SH + 2)))
+SUFFIX = "" if WISPS else "-nowisps"
+out = os.path.join(ROOT, "docs", "nightfall-preview%s.png" % SUFFIX)
 sheet.save(out)
-print("wrote", os.path.normpath(out))
+
+# the animation: 15 frames a second, dark and bright side by side
+frames = []
+lua.execute("math.randomseed(17)")
+start(ns)
+for i in range(60):
+    if i == 45:
+        consume(ns)
+    advance(ns, 1 / 15)
+    pair = Image.new("RGB", (SW * 2 + 2, SH), (0, 0, 0))
+    pair.paste(render(DARK, None), (0, 0))
+    pair.paste(render(BRIGHT, None), (SW + 2, 0))
+    pair = pair.resize((pair.width * 3 // 4, pair.height * 3 // 4), Image.LANCZOS)
+    frames.append(pair.quantize(colors=160, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG))
+gif = os.path.join(ROOT, "docs", "nightfall-preview%s.gif" % SUFFIX)
+frames[0].save(gif, save_all=True, append_images=frames[1:], duration=67, loop=0, optimize=True)
+print("wrote", os.path.normpath(out), "and", os.path.normpath(gif))

@@ -20,5 +20,6 @@ worked out by `tools/questdata/make_brd_tiles.py` from WoW: Forever's own game d
 
 ## Art and music made for this addon
 
+- The Nightfall pop-up's curling wisps (`Textures/nightfall_wisps.tga`): cut by `tools/art/nightfall_wisps.py` from a clip of smoke on black that Rose Laine made for this addon with Google Veo (the clip itself isn't in the repository). Its soft base mist (`Textures/nightfall_mist.tga`) is drawn in code by `tools/art/nightfall_art.py`.
 - Kentucky Jake's frontier AFK scenes (`Textures/frontier_*`, `Sounds/frontier_*`, `Sounds/afk_frontier*`): made by Rose Laine for this addon. The paintings with Google Gemini, the videos of them with Google Veo, the soundtrack ("A Woodsman's Rest", "Last Light at the Creek", "Pine Needle Prayer", "After the Last Chore") with Google's Lyria in Gemini. The fire's crackle is cut from the videos' own sound. The videos and the soundtrack come only with a GitHub Desktop copy of the repository (`StealthCombatUI/.gitattributes` keeps them out of the download).
 

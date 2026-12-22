@@ -1,11 +1,12 @@
 -- StealthCombatUI — Nightfall pop-up (warlocks)
--- When Nightfall procs (the Shadow Trance buff: your next Shadow Bolt is instant), two flares of
--- violet shadowflame with fel-green hearts rise either side of your character, smoke curling
--- behind them, a faint sigil ring on the ground and wisps drifting up. It bursts in, breathes
--- while the buff lasts (faster in its last 3 seconds when the game shows the time), and fades
--- quickly once your instant Shadow Bolt uses it. Like the spell alerts of later expansions, but
--- in your own warlock's colours (the art is drawn by tools/art/nightfall_art.py, the whoosh by
--- tools/music/nightfall_sound.py).
+-- When Nightfall procs (the Shadow Trance buff: your next Shadow Bolt is instant), a living
+-- shadow mist coils round your character: near-black violet smoke with a faint fel-green glow
+-- inside, rising from the ground round your feet and curling up your sides, always moving. It
+-- billows in, swirls and breathes while the buff lasts (quicker in its last 3 seconds when the game
+-- shows the time), and disperses outward and up once your instant Shadow Bolt uses it. Like the
+-- spell alerts of later expansions, but your own: a soft base mist drawn in code
+-- (tools/art/nightfall_art.py), curling wisps cut from Rose's own smoke clip
+-- (tools/art/nightfall_wisps.py), and a whoosh (tools/music/nightfall_sound.py).
 --
 -- How it knows (whichever the game allows):
 --   1. your buffs: Shadow Trance by spell number, name or icon (C_UnitAuras, then UnitBuff)
@@ -35,8 +36,7 @@ local TRANCE = 17941   -- Shadow Trance, the buff Nightfall gives
 local TRANCE_ICON = 136223 -- Spell_Shadow_Twilight
 local LASTS = 10       -- Shadow Trance's duration
 local SHADOW_BOLT = { 686, 695, 705, 1088, 1106, 7641, 11659, 11660, 11661, 25307 } -- ranks 1-10
-local IN, OUT, TEST = 0.22, 0.30, 4.5
-local WISPS = 10
+local IN, OUT, TEST = 0.40, 0.50, 4.5
 local PI2 = math.pi * 2
 
 local function DB() return ns.db.nightfall end
@@ -138,7 +138,16 @@ local function GameAlertShowing()
     return ns.Hidden.Str(cv) ~= "0" -- switched off: the game draws nothing, so ours shows
 end
 
--- === THE POP-UP ===============================================================
+-- === THE MIST ================================================================
+-- Soft puffs of smoke, each a flipbook (Textures\nightfall_mist: 16 frames of curling smoke in a
+-- 4x4 atlas, seamless in time) crossfading frame to frame so it never steps. They rise from the
+-- ground round your feet and coil up your sides, circling you (half one way, half the other),
+-- turning as they go, growing and thinning out toward your head so you stay readable:
+--   dark   near-black violet, blended: the shadow itself
+--   violet faint violet light, added: so it still reads on a dark night
+--   fel    a faint fel-green glow low inside it
+-- On a proc the mist billows out from you and thickens; while it lasts it keeps swirling and
+-- breathes slowly; when your Shadow Bolt uses it, it disperses outward and up.
 
 local f = CreateFrame("Frame", "SCUI_Nightfall", UIParent)
 f:SetFrameStrata("BACKGROUND") -- behind every window, over the world
@@ -148,86 +157,122 @@ f:EnableMouse(false)
 f:Hide()
 N.frame = f
 
-local function Tex(file, layer, blend, sub)
-    local t = f:CreateTexture(nil, layer, nil, sub or 0)
-    t:SetTexture(TEX .. file)
-    t:SetBlendMode(blend)
+local CELLS, GRID = 16, 4
+local KINDS = {
+    --          count blend    sub colour                    alpha  size (x u)   rise (x u)   fps
+    { "dark",   14,  "BLEND", 0, { 0.09, 0.03, 0.13 },     0.62, 0.42, 0.78, 0.18, 0.34, 4, 7 },
+    { "violet",  6,  "ADD",   2, { 0.40, 0.15, 0.70 },     0.38, 0.46, 0.80, 0.16, 0.30, 3, 6 },
+    { "fel",     3,  "ADD",   3, { 0.26, 0.80, 0.16 },     0.24, 0.40, 0.56, 0.04, 0.10, 4, 6 },
+}
+N.puffs = {}
+local function Layer(kind)
+    local t = f:CreateTexture(nil, "ARTWORK", nil, kind[4])
+    t:SetTexture(TEX .. "nightfall_mist")
+    t:SetBlendMode(kind[3])
+    t:SetVertexColor(kind[5][1], kind[5][2], kind[5][3])
     return t
 end
-
--- two sides, mirrored: smoke behind (dark, blended), the flare over it (light, added)
-local function Side(dir)
-    local s = { dir = dir }
-    s.smoke = Tex("nightfall_smoke", "BACKGROUND", "BLEND")
-    s.flare = Tex("nightfall_flare", "ARTWORK", "ADD")
-    if dir > 0 then -- the art is the left side; the right is its mirror
-        s.smoke:SetTexCoord(1, 0, 0, 1)
-        s.flare:SetTexCoord(1, 0, 0, 1)
+for _, kind in ipairs(KINDS) do
+    for i = 1, kind[2] do
+        local p = { kind = kind, dir = (i % 2 == 0) and 1 or -1 }
+        p.a, p.b = Layer(kind), Layer(kind) -- two frames, crossfading
+        table.insert(N.puffs, p)
     end
-    return s
 end
-N.left, N.right = Side(-1), Side(1)
-N.ring = Tex("nightfall_ring", "BORDER", "ADD")
-N.flash = Tex("glow", "OVERLAY", "ADD")
-N.flash:SetVertexColor(0.72, 0.42, 1.0)
+
+-- Curling wisps up your sides, from Rose's own smoke clip (Textures\nightfall_wisps: 32 frames of
+-- one column of smoke, 8x4 cells of 128x256, a seamless 12 fps loop; tools/art/nightfall_wisps.py).
+-- The right side is the left mirrored, out of step with it. Each is drawn dark (the shadow) and
+-- faintly violet (so it shows at night), crossfading frame to frame like the puffs.
+local WISP_CELLS, WISP_COLS, WISP_ROWS = 32, 8, 4
 N.wisps = {}
-for i = 1, WISPS do
-    local w = Tex("nightfall_wisp", "OVERLAY", "ADD", 1)
-    w:Hide()
-    N.wisps[i] = w
+for i, dir in ipairs({ -1, 1 }) do
+    local w = { dir = dir, off = (i - 1) * 13 }
+    for _, look in ipairs({ { "dark", "BLEND", 1, { 0.08, 0.02, 0.12 }, 0.50 }, { "violet", "ADD", 4, { 0.46, 0.24, 0.78 }, 0.20 } }) do
+        local pair = { look = look }
+        for j = 1, 2 do
+            local t = f:CreateTexture(nil, "ARTWORK", nil, look[3])
+            t:SetTexture(TEX .. "nightfall_wisps")
+            t:SetBlendMode(look[2])
+            t:SetVertexColor(look[4][1], look[4][2], look[4][3])
+            pair[j] = t
+        end
+        table.insert(w, pair)
+    end
+    table.insert(N.wisps, w)
 end
 
 -- sizes, from the screen's height so it looks the same at any UI scale (and on a 4K TV)
 local L = {}
+N.L = L
 function N.Layout()
     local db = DB()
     local H = ns.Hidden.Num(UIParent:GetHeight()) or 768
     local u = H * (tonumber(db.size) or 1)
     L.u = u
     L.cy = H * (tonumber(db.height) or 0) / 100
-    L.fw, L.fh = 0.20 * u, 0.40 * u
-    L.sw, L.sh = 0.25 * u, 0.48 * u
-    L.gap = 0.20 * u * (tonumber(db.spread) or 1)
-    L.rw, L.rh, L.ry = 0.50 * u, 0.125 * u, -0.19 * u
-    L.wisp = 0.045 * u
-    N.ring:SetSize(L.rw, L.rh)
-    N.ring:ClearAllPoints()
-    N.ring:SetPoint("CENTER", f, "CENTER", 0, L.cy + L.ry)
-    for _, s in ipairs({ N.left, N.right }) do
-        s.flare:SetSize(L.fw, L.fh)
-        s.smoke:SetSize(L.sw, L.sh)
-    end
+    L.ground = -0.20 * u                          -- your feet
+    L.rx = 0.15 * u * (tonumber(db.spread) or 1)  -- how wide the mist coils round you
+    L.ry = 0.045 * u                              -- the coil seen at a slant
+    L.size = 1.0 * u                              -- (a puff fills about half its square)
+    L.ww, L.wh = 0.30 * u, 0.50 * u               -- a wisp column
 end
 ns.On("UI_SCALE_CHANGED", function() N.Layout() end)
 ns.On("DISPLAY_SIZE_CHANGED", function() N.Layout() end)
 
--- one side at a scale (s) and pushed out (push), the smoke drifting (drift)
-local function PlaceSide(side, s, push, drift)
-    local x = side.dir * (L.gap + L.fw * 0.5 * s + push)
-    side.flare:SetSize(L.fw * s, L.fh * s)
-    side.flare:ClearAllPoints()
-    side.flare:SetPoint("CENTER", f, "CENTER", x, L.cy)
-    side.smoke:SetSize(L.sw * s, L.sh * s)
-    side.smoke:ClearAllPoints()
-    side.smoke:SetPoint("CENTER", f, "CENTER", x + side.dir * L.u * 0.015, L.cy - L.u * 0.02 + drift)
+local function rand(a, b) return a + math.random() * (b - a) end
+
+-- a puff starts again at the ground somewhere round you (part way through its life: when the
+-- mist first comes, so it's already full)
+local function Spawn(p, partway)
+    local k = p.kind
+    p.ang = rand(0, PI2)
+    p.spin = p.dir * rand(0.45, 1.0)          -- round you, radians a second
+    p.life = rand(2.4, 3.8)
+    p.age = partway and rand(0, p.life * 0.8) or 0
+    p.rise = rand(k[9], k[10]) * L.u           -- how high it climbs over its life
+    p.s0, p.s1 = k[7] * rand(0.85, 1.1), k[8] * rand(0.85, 1.15)
+    p.rot, p.vrot = rand(0, PI2), -p.dir * rand(0.15, 0.45)
+    p.fps, p.off = rand(k[11], k[12]), rand(0, CELLS)
+    p.reach = rand(0.75, 1.15)
 end
 
--- wisps: little shadowflames rising off the flares and the ring
-local function Spawn(w)
-    local fromRing = math.random() < 0.4
-    if fromRing then
-        local a = math.random() * PI2
-        w.x, w.y = math.cos(a) * L.rw * 0.42, L.ry + math.sin(a) * L.rh * 0.42
-    else
-        local dir = math.random() < 0.5 and -1 or 1
-        w.x = dir * (L.gap + L.fw * (0.3 + math.random() * 0.5))
-        w.y = (math.random() - 0.6) * L.fh * 0.8
+local function Cell(t, c)
+    local x, y = c % GRID, math.floor(c / GRID)
+    t:SetTexCoord(x / GRID, (x + 1) / GRID, y / GRID, (y + 1) / GRID)
+end
+
+local function WispCell(tex, c, dir)
+    local x, y = c % WISP_COLS, math.floor(c / WISP_COLS)
+    local l, r = x / WISP_COLS, (x + 1) / WISP_COLS
+    if dir > 0 then l, r = r, l end -- the right side: mirrored
+    tex:SetTexCoord(l, r, y / WISP_ROWS, (y + 1) / WISP_ROWS)
+end
+
+-- the wisp columns: rooted at your feet either side, swaying a little; they rise as the mist
+-- billows in, and blow outward and up as it disperses
+local function DrawWisps(E, burst, phase)
+    local fr0 = phase * 12
+    for _, w in ipairs(N.wisps) do
+        local fr = (fr0 + w.off) % WISP_CELLS
+        local c0 = math.floor(fr)
+        local k = fr - c0
+        local h = L.wh * (0.55 + 0.45 * E) * (1 + 0.3 * burst)
+        local wd = L.ww * (1 + 0.5 * burst)
+        local x = w.dir * (L.rx * 0.9 * E * (1 + 1.4 * burst) + math.sin(phase * 0.7 + w.off) * L.u * 0.01)
+        local y = L.ground - 0.15 * h + h * 0.5 + burst * L.u * 0.18
+        for _, pair in ipairs(w) do
+            local a = pair.look[5]
+            WispCell(pair[1], c0, w.dir); WispCell(pair[2], (c0 + 1) % WISP_CELLS, w.dir)
+            for j = 1, 2 do
+                pair[j]:SetSize(wd, h)
+                pair[j]:ClearAllPoints()
+                pair[j]:SetPoint("CENTER", f, "CENTER", x, L.cy + y)
+            end
+            pair[1]:SetAlpha(a * (1 - k * k))
+            pair[2]:SetAlpha(a * (1 - (1 - k) * (1 - k)))
+        end
     end
-    w.vx, w.vy = (math.random() - 0.5) * L.u * 0.03, L.u * (0.06 + math.random() * 0.08)
-    w.life, w.age = 1.1 + math.random() * 0.9, 0
-    w.size = L.wisp * (0.6 + math.random() * 0.8)
-    if math.random() < 0.3 then w:SetVertexColor(0.55, 1.0, 0.35) else w:SetVertexColor(0.75, 0.45, 1.0) end
-    w:Show()
 end
 
 local t, phase, outFrom, stopAt = 0, 0, 1, nil
@@ -235,49 +280,52 @@ local function Animate(_, elapsed)
     elapsed = math.min(elapsed or 0, 0.1)
     t, phase = t + elapsed, phase + elapsed
     local now = GetTime()
-    local alpha, s, push, flash = 1, 1, 0, 0
+    local I, E, burst = 1, 1, 0     -- intensity, how far out it has billowed, dispersal (0..1)
     if N.state == "in" then
         local k = math.min(1, t / IN)
         local e = 1 - (1 - k) * (1 - k)
-        alpha, s, flash = e, 1.35 - 0.35 * e, (1 - k) * 0.9
-        if N.soft then s, flash = 1, 0 end
+        I, E = e, N.soft and 1 or (0.45 + 0.55 * e)
         if k >= 1 then N.state, t = "loop", 0 end
     elseif N.state == "loop" then
         local fast = N.endsAt and N.endsAt - now < 3
-        local rate = fast and 2.4 or 0.9
-        alpha = 0.80 + 0.17 * math.sin(phase * PI2 * rate) + 0.03 * math.sin(phase * 23.7)
-        s = 1 + 0.025 * math.sin(phase * PI2 * rate * 0.5)
+        I = fast and (0.80 + 0.20 * math.sin(phase * PI2 * 1.1)) or (0.90 + 0.10 * math.sin(phase * PI2 * 0.3))
         if stopAt and now >= stopAt then N.Check(true) end
     elseif N.state == "out" then
         local k = math.min(1, t / OUT)
-        alpha, s, push = outFrom * (1 - k), 1 + 0.12 * k, L.u * 0.05 * k
+        burst = 1 - (1 - k) * (1 - k)
+        I = outFrom * (1 - k)
         if k >= 1 then N.Hide() return end
     end
-    f:SetAlpha(math.max(0, math.min(1, alpha)))
-    local drift = math.sin(phase * 1.3) * L.u * 0.012
-    PlaceSide(N.left, s, push, drift)
-    PlaceSide(N.right, s, push, -drift)
-    N.ring:SetAlpha(0.55 + 0.25 * math.sin(phase * 2.1))
-    if flash > 0 then
-        N.flash:SetSize(L.u * (0.55 + 0.5 * (1 - flash)), L.u * (0.55 + 0.5 * (1 - flash)))
-        N.flash:SetAlpha(flash)
-        N.flash:Show()
-    else
-        N.flash:Hide()
-    end
-    for _, w in ipairs(N.wisps) do
-        if not w.life or w.age >= w.life then
-            if N.state ~= "out" and math.random() < elapsed * 3 then Spawn(w) else w:Hide() end
+    f:SetAlpha(math.max(0, math.min(1, I)))
+    DrawWisps(E, burst, phase)
+    for _, p in ipairs(N.puffs) do
+        p.age = p.age + elapsed
+        if p.age >= p.life then Spawn(p) end
+        p.ang = p.ang + p.spin * elapsed * (1 + burst)
+        p.rot = p.rot + p.vrot * elapsed
+        local k = p.age / p.life
+        local side = math.sin(p.ang)
+        local front = math.cos(p.ang)
+        local coil = L.rx * E * p.reach * (1 - 0.35 * k) * (1 + 1.6 * burst) -- curls in as it climbs
+        local x = side * coil
+        local y = L.ground + p.rise * k - front * L.ry * E + burst * L.u * 0.22
+        local size = L.size * (p.s0 + (p.s1 - p.s0) * k) * (0.7 + 0.3 * E) * (1 + 0.6 * burst)
+        -- thickest low and at your sides; thin in front of you and toward your head
+        local a = p.kind[6] * math.sin(math.min(1, k) * math.pi) ^ 0.8 * (1 - 0.45 * k)
+        a = a * (p.kind[1] == "fel" and (0.45 + 0.55 * math.abs(side)) or (0.25 + 0.75 * math.abs(side)))
+        -- the flipbook: two frames, crossfading
+        local fr = (phase * p.fps + p.off) % CELLS
+        local c0 = math.floor(fr)
+        local w = fr - c0
+        Cell(p.a, c0); Cell(p.b, (c0 + 1) % CELLS)
+        for _, tex in ipairs({ p.a, p.b }) do
+            tex:SetSize(size, size)
+            tex:ClearAllPoints()
+            tex:SetPoint("CENTER", f, "CENTER", x, L.cy + y)
+            tex:SetRotation(p.rot)
         end
-        if w.life and w.age < w.life then
-            w.age = w.age + elapsed
-            w.x, w.y = w.x + w.vx * elapsed, w.y + w.vy * elapsed
-            local k = w.age / w.life
-            w:SetSize(w.size * (1 - 0.5 * k), w.size * (1 - 0.5 * k))
-            w:ClearAllPoints()
-            w:SetPoint("CENTER", f, "CENTER", w.x, L.cy + w.y)
-            w:SetAlpha(math.sin(math.min(1, k) * math.pi) * 0.9)
-        end
+        p.a:SetAlpha(a * (1 - w * w))
+        p.b:SetAlpha(a * (1 - (1 - w) * (1 - w)))
     end
 end
 
@@ -285,17 +333,17 @@ function N.Hide()
     f:SetScript("OnUpdate", nil)
     f:Hide()
     N.state, N.source = nil, nil
-    for _, w in ipairs(N.wisps) do w.life = nil; w:Hide() end
 end
 
 local function Show(source, quiet, soft)
     N.source = source
     if N.state == "in" or N.state == "loop" then return end
     N.Layout()
-    if N.state == "out" then -- back before it finished fading: rise again from where it is
+    if N.state == "out" then -- back before it finished dispersing: gather again from where it is
         t = IN * (f:GetAlpha() or 0)
     else
         t, phase = 0, 0
+        for _, p in ipairs(N.puffs) do Spawn(p, true) end
         if not quiet then ns.PlayEffect("nightfall_proc.ogg", DB().volume, "SFX") end
     end
     N.state, N.soft = "in", soft and true or nil
