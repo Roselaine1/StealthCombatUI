@@ -1,6 +1,7 @@
 """Runs the real Nightfall pop-up code (Nightfall.lua) offline and draws what it shows, at three
-moments (bursting in, looping, fading out), over a neutral background with a stand-in figure
-where your character stands. Writes docs/nightfall-preview.png.
+moments (bursting in, looping, fading out), over a neutral background and a bright one (snow,
+daylight: hard texture edges show there first), with a stand-in figure where your character
+stands. Writes docs/nightfall-preview.png.
 
 Run:  python3 tools/art/preview_nightfall.py   (needs lupa, numpy and Pillow)
 """
@@ -57,8 +58,8 @@ def texture(path):
         cache[name] = np.asarray(Image.open(os.path.join(ADDON, "Textures", name + ".tga")).convert("RGBA"), np.float32) / 255
     return cache[name], name
 
-def background():
-    img = np.ones((SH, SW, 3), np.float32) * np.array([0.33, 0.34, 0.36], np.float32)
+def background(base):
+    img = np.ones((SH, SW, 3), np.float32) * np.array(base, np.float32)
     yy = np.linspace(0, 1, SH)[:, None, None]
     img *= 0.85 + 0.25 * (1 - yy)                       # a little lighter up top
     pil = Image.fromarray((img * 255).astype(np.uint8))
@@ -69,9 +70,9 @@ def background():
     d.ellipse([cx - 70, cy + 52, cx + 70, cy + 74], fill=(40, 40, 44))
     return np.asarray(pil, np.float32) / 255
 
-def render(seconds, fadeAfter=None):
+def render(seconds, fadeAfter=None, base=(0.33, 0.34, 0.36)):
     layers, falpha, state = snap(ns, seconds, fadeAfter)
-    img = background()
+    img = background(base)
     k = SH / 100.0  # the mock UIParent is 100 units tall
     for i in range(1, len(layers) + 1):
         L = layers[i]
@@ -98,10 +99,10 @@ def render(seconds, fadeAfter=None):
     ImageDraw.Draw(pil).text((12, 10), "%s (%.2f s)" % (state, seconds if fadeAfter is None else fadeAfter), fill=(230, 230, 230))
     return pil
 
-panels = [render(0.10), render(1.6), render(1.6, 0.12)]
-sheet = Image.new("RGB", (SW * 3 + 8, SH), (10, 10, 10))
-for i, p in enumerate(panels):
-    sheet.paste(p, (i * (SW + 4), 0))
+sheet = Image.new("RGB", (SW * 3 + 8, SH * 2 + 4), (10, 10, 10))
+for row, base in enumerate([(0.33, 0.34, 0.36), (0.80, 0.82, 0.84)]):
+    for i, p in enumerate([render(0.10, None, base), render(1.6, None, base), render(1.6, 0.12, base)]):
+        sheet.paste(p, (i * (SW + 4), row * (SH + 4)))
 out = os.path.join(ROOT, "docs", "nightfall-preview.png")
 sheet.save(out)
 print("wrote", os.path.normpath(out))

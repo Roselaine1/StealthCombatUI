@@ -338,10 +338,13 @@ else
   ok(not f:IsShown() and f:GetScript("OnUpdate") == nil, "Nightfall: hidden, and nothing runs every frame")
   learn(25307, "Shadow Bolt", "Rank 10")
   local trance = { name = "Shadow Trance", spellId = 17941, icon = 136223 }
-  local auraList, sbCast = {}, 3.0
+  local auraList, sbCast, restricted, byIdCalls = {}, 3.0, false, 0
   C_UnitAuras = {
-    GetPlayerAuraBySpellID = function(id) for _, a in ipairs(auraList) do if not issecretvalue(a.spellId) and a.spellId == id then return a end end end,
-    GetAuraDataByIndex = function(u, i) return u == "player" and auraList[i] or nil end,
+    GetPlayerAuraBySpellID = function(id)
+      byIdCalls = byIdCalls + 1
+      if restricted then error("restricted in combat") end
+      for _, a in ipairs(auraList) do if not issecretvalue(a.spellId) and a.spellId == id then return a end end end,
+    GetAuraDataByIndex = function(u, i) byIndexCalls = (byIndexCalls or 0) + 1; return u == "player" and auraList[i] or nil end,
   }
   local spellInfo = C_Spell.GetSpellInfo
   C_Spell.GetSpellInfo = function(name)
@@ -380,6 +383,7 @@ else
   Gone(); Settle(0.6)
 
   -- in a fight the game can hide every buff's details: no errors, and Shadow Bolt's cast time tells
+  restricted = true
   local hidden = { name = SECRET, spellId = SECRET, icon = SECRET, expirationTime = SECRET, duration = SECRET }
   sbCast = 0
   auraList = { hidden }; fire("UNIT_AURA", "player")
@@ -403,7 +407,37 @@ else
   Settle(0.6)
   fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", SECRET); fire("SPELL_ACTIVATION_OVERLAY_SHOW", SECRET, SECRET, SECRET)
   ok(not f:IsShown() and #errors == 0, "Nightfall: hidden spell numbers in the game's events change nothing")
+  restricted = false
   auraList = {}; sbCast = 3.0; fire("UNIT_AURA", "player"); Settle(0.6)
+
+  -- a fight can drop Shadow Trance from the list addons see: an instant Shadow Bolt still shows it
+  sbCast = 0; fire("UNIT_AURA", "player")
+  ok(f:IsShown() and N.source == "cast time", "Nightfall: buff not listed, but Shadow Bolt is instant: shown")
+  sbCast = 3.0; fire("UNIT_AURA", "player"); Settle(0.6)
+  ok(not f:IsShown(), "Nightfall: and Shadow Bolt's cast time back: gone")
+
+  -- the game answers plainly that Shadow Trance isn't on: no need to go through every buff
+  auraList = { { name = "Demon Armor", spellId = 11735 } }; byIndexCalls = 0; fire("UNIT_AURA", "player")
+  ok(byIndexCalls == 0, "Nightfall: Shadow Trance plainly not on: the buffs aren't gone through one by one")
+  auraList = {}
+  -- a buff end time already past (or 0) never makes it look again every frame
+  local stale = { name = "Shadow Trance", spellId = 17941, icon = 136223, expirationTime = GetTime() - 1 }
+  auraList = { stale }; fire("UNIT_AURA", "player")
+  byIdCalls = 0; Settle(1)
+  ok(f:IsShown() and byIdCalls <= 6, "Nightfall: an end time in the past: looked at a few times a second, not every frame (" .. byIdCalls .. ")")
+  stale.expirationTime = 0; fire("UNIT_AURA", "player")
+  byIdCalls = 0; Settle(1)
+  ok(f:IsShown() and byIdCalls <= 6 and N.endsAt == nil, "Nightfall: an end time of 0 is no end time (" .. byIdCalls .. ")")
+  Gone(); Settle(0.6)
+
+  -- the buff list a moment behind your Shadow Bolt: if it comes back, quietly, no second burst
+  Proc(); Settle(0.5)
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 25307)
+  played = {}
+  Settle(0.4); runTimers()
+  ok(f:IsShown() and N.soft and not Played("nightfall_proc"), "Nightfall: back within a second of a Shadow Bolt: quiet, no burst")
+  Settle(0.5)
+  Gone(); Settle(0.6)
 
   -- the game's own spell alert for Shadow Trance: ours steps aside, so it's never doubled
   cvars.displaySpellActivationOverlays = "1"
@@ -421,6 +455,22 @@ else
   cvars.displaySpellActivationOverlays = "0"; N.Check()
   ok(f:IsShown(), "Nightfall: the game's spell alerts switched off: ours shows")
   fire("SPELL_ACTIVATION_OVERLAY_HIDE"); Gone(); Settle(0.6)
+  cvars.displaySpellActivationOverlays = "1"
+  -- the game's alert never sticks: a hidden spell number when it goes, a loading screen, or the buff ending
+  fire("SPELL_ACTIVATION_OVERLAY_SHOW", 17941); Proc()
+  ok(not f:IsShown(), "Nightfall: (the game's alert up)")
+  fire("SPELL_ACTIVATION_OVERLAY_HIDE", SECRET)
+  ok(f:IsShown(), "Nightfall: the game's alert gone with a hidden spell number: ours comes")
+  Gone(); Settle(0.6)
+  fire("SPELL_ACTIVATION_OVERLAY_SHOW", 17941); fire("PLAYER_ENTERING_WORLD", false, true); Proc()
+  ok(f:IsShown(), "Nightfall: a loading screen clears the game's alert")
+  Gone(); Settle(0.6)
+  fire("SPELL_ACTIVATION_OVERLAY_SHOW", 17941); Proc()
+  ok(not f:IsShown(), "Nightfall: (the game's alert up again)")
+  Gone(); Settle(0.6); Proc()
+  ok(f:IsShown(), "Nightfall: the buff ended without the game saying its alert went: the next proc shows ours")
+  Gone(); Settle(0.6)
+  cvars.displaySpellActivationOverlays = nil
 
   -- the module switched off in settings: it goes quiet straight away
   ns.db.nightfall.enabled = false

@@ -11,11 +11,15 @@
 --   1. your buffs: Shadow Trance by spell number, name or icon (C_UnitAuras, then UnitBuff)
 --   2. when a fight hides your buffs' details: Shadow Bolt's cast time (0 = instant = the proc)
 --   3. the game's own glow on Shadow Bolt (SPELL_ACTIVATION_OVERLAY_GLOW_SHOW/HIDE), if it has one
---   Casting Shadow Bolt ends it at once. When nothing can be read it keeps what it last saw, and
+--   Any of them saying it's up shows it (a fight can drop the buff from the list addons see); the
+--   glow counts only when the buffs can't be read. Casting Shadow Bolt ends it at once, and if it
+--   comes back within a second it fades in quietly, without a second burst or whoosh. When nothing can be read it keeps what it last saw, and
 --   never stays longer than Shadow Trance's 10 seconds. A hidden (secret) value is never
 --   compared or counted with: it's treated as "can't tell".
 -- If the game shows its own spell alert for Shadow Trance (SPELL_ACTIVATION_OVERLAY_SHOW), this
--- one steps aside so it's never doubled ("Step aside for the game's own alert" in settings).
+-- one steps aside so it's never doubled ("Step aside for the game's own alert" in settings). That
+-- alert never sticks: it's cleared when its end comes with an unreadable spell number, on a
+-- loading screen, and when the buff ends.
 --
 -- Only a plain frame on UIParent, never protected, so nothing taints. Its OnUpdate is set only
 -- while it shows and cleared when it hides: nothing runs per frame the rest of the time.
@@ -87,9 +91,9 @@ local function FromAuras()
     local hidden, asked = false, false
     local function found(d) return true, ns.Hidden.Num(d.expirationTime) end
     if A and A.GetPlayerAuraBySpellID then
-        asked = true
-        local d = S(A.GetPlayerAuraBySpellID, TRANCE)
-        if type(d) == "table" then return found(d) end
+        local ok, d = pcall(A.GetPlayerAuraBySpellID, TRANCE)
+        if ok and type(d) == "table" then return found(d) end
+        if ok and d == nil then return false end -- a plain answer: not on (no need to go through them all)
     end
     local byIndex = A and (A.GetBuffDataByIndex or A.GetAuraDataByIndex)
     if byIndex then
@@ -107,8 +111,8 @@ local function FromAuras()
         for i = 1, 40 do
             local ok, bName, bIcon, _, _, _, bExp, _, _, _, bID = pcall(UnitBuff, "player", i)
             if not ok or bName == nil then break end
-            if IsTrance(bID, bName, bIcon) then return true, ns.Hidden.Num(bExp) end
-            if ns.IsSecret(bName) then hidden = true end
+            if IsTrance(bID, ns.Hidden.Value(bName), bIcon) then return true, ns.Hidden.Num(bExp) end
+            if ns.Hidden.Value(bName) == nil then hidden = true end
         end
     end
     if hidden or not asked then return nil end
@@ -126,6 +130,7 @@ end
 local glow = nil       -- the game's glow on Shadow Bolt: true / false once it has said, nil before
 local gameAlert = false -- the game's own spell alert for Shadow Trance is up
 local guardUntil = 0   -- just after a Shadow Bolt: don't believe a buff list that hasn't caught up
+local lastBolt = -100  -- when you last cast Shadow Bolt (a re-show soon after is quiet)
 
 local function GameAlertShowing()
     if not gameAlert or not DB().deferToGame then return false end
@@ -235,6 +240,7 @@ local function Animate(_, elapsed)
         local k = math.min(1, t / IN)
         local e = 1 - (1 - k) * (1 - k)
         alpha, s, flash = e, 1.35 - 0.35 * e, (1 - k) * 0.9
+        if N.soft then s, flash = 1, 0 end
         if k >= 1 then N.state, t = "loop", 0 end
     elseif N.state == "loop" then
         local fast = N.endsAt and N.endsAt - now < 3
@@ -282,7 +288,7 @@ function N.Hide()
     for _, w in ipairs(N.wisps) do w.life = nil; w:Hide() end
 end
 
-local function Show(source, quiet)
+local function Show(source, quiet, soft)
     N.source = source
     if N.state == "in" or N.state == "loop" then return end
     N.Layout()
@@ -292,7 +298,7 @@ local function Show(source, quiet)
         t, phase = 0, 0
         if not quiet then ns.PlayEffect("nightfall_proc.ogg", DB().volume, "SFX") end
     end
-    N.state = "in"
+    N.state, N.soft = "in", soft and true or nil
     f:SetScript("OnUpdate", Animate)
     f:Show()
     Animate(f, 0)
@@ -315,11 +321,19 @@ function N.Check(atDeadline)
         N.source = nil
     end
     if not db.enabled then N.on = false; Fade() return end
-    local on, endsAt = FromAuras()
-    local source = "buff"
-    if on == nil then on, endsAt, source = FromCastTime(), nil, "cast time" end
-    if on == nil and glow ~= nil then on, source = glow, "glow" end
-    if on and GetTime() < guardUntil then on = false end
+    local now = GetTime()
+    local auras, endsAt = FromAuras()
+    local cast = FromCastTime()
+    -- any sign it's up wins (a fight can drop it from the buff list addons see); the glow only
+    -- counts when the buffs can't be read
+    local on, source
+    if auras == true then on, source = true, "buff"
+    elseif cast == true then on, source, endsAt = true, "cast time", nil
+    elseif glow == true and auras == nil then on, source, endsAt = true, "glow", nil
+    elseif auras == false or cast == false or glow == false then on = false
+    end
+    if endsAt and endsAt <= 0 then endsAt = nil end
+    if on and now < guardUntil then on = false end
     if on == nil then -- can't tell: keep what it last saw, up to Shadow Trance's length
         on = N.on and not atDeadline
         source = N.source or source
@@ -327,16 +341,20 @@ function N.Check(atDeadline)
     local was = N.on
     N.on = on and true or false
     if not N.on then
+        if was then gameAlert = false end -- the buff is over, so the game's alert is too (if it never said)
         N.endsAt, stopAt = nil, nil
         Fade()
         return
     end
     if not was or endsAt or atDeadline then
         N.endsAt = endsAt
-        stopAt = endsAt and (endsAt + 0.1) or (GetTime() + LASTS + 0.5)
+        stopAt = endsAt and math.max(endsAt + 0.1, now + 0.25) or (now + LASTS + 0.5)
     end
     if GameAlertShowing() then Fade() return end
-    Show(source, was) -- the whoosh only for a new proc
+    -- the whoosh and burst only for a new proc; back within a second of a Shadow Bolt (a buff
+    -- list catching up, or the next proc straight away) it just fades in
+    local soft = now - lastBolt < 1
+    Show(source, was or soft, soft)
 end
 
 -- Plays it for a few seconds, so you can see it and set its size and place (the Test button).
@@ -349,11 +367,12 @@ function N.Test()
 end
 
 ns.On("UNIT_AURA", function(_, unit) if unit == "player" then N.Check() end end)
-ns.On("PLAYER_ENTERING_WORLD", function() N.Check() end)
+ns.On("PLAYER_ENTERING_WORLD", function() gameAlert = false; N.Check() end) -- (no alert outlives a loading screen)
 ns.On("PLAYER_DEAD", function() N.Check() end)
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
     if unit ~= "player" or not IsBolt(spellID) then return end
-    guardUntil = GetTime() + 0.3 -- the trance is spent, whatever the buff list says this instant
+    lastBolt = GetTime()
+    guardUntil = lastBolt + 0.3 -- the trance is spent, whatever the buff list says this instant
     if N.source ~= "test" then N.on = false; N.endsAt, stopAt = nil, nil; Fade() end
     C_Timer.After(0.35, function() N.Check() end)
 end)
@@ -365,7 +384,8 @@ ns.On("SPELL_ACTIVATION_OVERLAY_SHOW", function(_, spellID)
     if IsTranceID(spellID) or IsBolt(spellID) then gameAlert = true; N.Check() end
 end)
 ns.On("SPELL_ACTIVATION_OVERLAY_HIDE", function(_, spellID)
-    if spellID == nil or IsTranceID(spellID) or IsBolt(spellID) then gameAlert = false; N.Check() end
+    -- no number, or one that can't be read: it may be ours, so don't let it stick
+    if ns.Hidden.Num(spellID) == nil or IsTranceID(spellID) or IsBolt(spellID) then gameAlert = false; N.Check() end
 end)
 
 N.Layout()

@@ -1,16 +1,17 @@
 """Draws the Nightfall pop-up's textures for StealthCombatUI (Nightfall.lua), from scratch:
 
-  Textures/nightfall_flare.tga  256x512  the left flare: a crescent of violet shadowflame bowing
+  Textures/nightfall_flare.tga  128x256  the left flare: a crescent of violet shadowflame bowing
                                          away from your character, tongues licking up, a hot
                                          core, fel-green fire along its inner edge and three
                                          small sigils burning in it (drawn ADD; the right flare
                                          is its mirror)
-  Textures/nightfall_smoke.tga  256x512  dark violet smoke curling up behind the flare (BLEND)
+  Textures/nightfall_smoke.tga  128x256  dark violet smoke curling up behind the flare (BLEND)
   Textures/nightfall_ring.tga   512x128  a sigil ring on the ground, seen at a slant (ADD)
   Textures/nightfall_wisp.tga    64x64   a small white wisp of flame (ADD; tinted in game)
 
 Run:  python3 tools/art/nightfall_art.py   (needs numpy and Pillow)
 Then: python3 tools/art/preview_nightfall.py  to see it as the addon lays it out.
+Every texture fades to nothing at its edges, with a 2 px fully clear border.
 """
 import os
 import numpy as np
@@ -54,17 +55,27 @@ def noise(u, v, fu, fv, octaves=4, seed=0):
     return total / norm
 
 
+def edge_fade(w, h, border=2):
+    """1 inside, easing to 0 toward every edge, and a border of fully clear pixels (no hard edges,
+    no bleeding when the game filters the texture)."""
+    x = np.minimum(np.arange(w), np.arange(w)[::-1]).astype(np.float32)
+    y = np.minimum(np.arange(h), np.arange(h)[::-1]).astype(np.float32)
+    fx = sstep(border, border + max(4, w * 0.10), x)
+    fy = sstep(border, border + max(4, h * 0.08), y)
+    return fy[:, None] * fx[None, :]
+
+
 def save_light(name, light, w, h):
     """Light for ADD blending: colour normalised, strength in alpha."""
     light = down(light, w, h)
-    a = np.clip(light.max(axis=2), 0, 1)
+    a = np.clip(light.max(axis=2), 0, 1) * edge_fade(w, h)
     rgb = np.where(a[..., None] > 1e-4, light / np.maximum(light.max(axis=2, keepdims=True), 1e-4), 0)
     img = np.dstack([np.clip(rgb, 0, 1) * 255, a * 255]).astype(np.uint8)
     Image.fromarray(img, "RGBA").save(os.path.join(OUT, name + ".tga"), compression=None)
 
 
 def save_rgba(name, rgb, a, w, h):
-    rgb, a = down(rgb, w, h), down(a, w, h)
+    rgb, a = down(rgb, w, h), down(a, w, h) * edge_fade(w, h)
     img = np.dstack([np.clip(rgb, 0, 1) * 255, np.clip(a, 0, 1) * 255]).astype(np.uint8)
     Image.fromarray(img, "RGBA").save(os.path.join(OUT, name + ".tga"), compression=None)
 
@@ -81,7 +92,7 @@ def arc(v):
 
 
 def flare():
-    W, H = 256, 512
+    W, H = 128, 256
     u, v = grid(W, H)
     # the fire wavers: the line pushed sideways by noise that changes up the flare
     wob = (noise(u, v, 2.0, 5.0, 3, seed=3) - 0.5) * 0.10
@@ -106,7 +117,7 @@ def flare():
     sig = np.zeros_like(u)
     for sv in (0.30, 0.52, 0.72):
         cu, _ = arc(np.float32(sv))
-        x, y = (u - cu) * 256, (v - sv) * 512
+        x, y = (u - cu) * 256, (v - sv) * 512  # (measured as if 256x512, so it scales with the texture)
         r = np.hypot(x, y)
         ring = np.exp(-((r - 9) / 1.2) ** 2)
         tri = np.zeros_like(r)  # a downward triangle inside the ring
@@ -125,7 +136,7 @@ def flare():
 
 
 def smoke():
-    W, H = 256, 512
+    W, H = 128, 256
     u, v = grid(W, H)
     c, hw = arc(v)
     curl = (noise(u, v, 3.0, 2.5, 4, seed=21) - 0.5) * 0.30
