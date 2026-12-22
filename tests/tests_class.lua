@@ -543,7 +543,7 @@ else
   local bx, by = Spread()
   N.testUntil = clock; N.Check(true); Settle(0.3)
   local ax, ay = Spread()
-  ok(N.state == "out" and ax > bx + 0.08 * N.L.u and ay > by + 0.08 * N.L.u,
+  ok(N.state == "out" and ax > bx * 1.4 and ay > by + 0.08 * N.L.u,
     ("Nightfall: used, the mist disperses outward (%.1f -> %.1f) and up (%.1f -> %.1f)"):format(bx, ax, by, ay))
   -- back while it disperses: it gathers from where it is, no snap inward
   ns.db.nightfall.volume = 0
