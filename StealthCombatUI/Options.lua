@@ -113,6 +113,12 @@ local OPTIONS = {
     { "tumblers.volume", "Tumbler volume", "How loud the pins' clicks, the plug turning and the pins dropping are. All the way down: silent.", nil, { 0, 1, 0.25 }, classes = { ROGUE = true } },
     { "killcam.enabled", "Kill-cam", "When your Eviscerate is the killing blow, the target's last look plays in a small window: its face drained gray, a slash, CASE CLOSED. Show it (below) to see it and drag it where you want it.", nil, nil, classes = { ROGUE = true } },
     { "killcam.volume", "Kill-cam volume", "How loud the kill-cam's slash and stamp sounds are. All the way down: silent. When the kill is a player's and your PvP kill sound is on, they stay quiet so your kill sound plays alone.", nil, { 0, 1, 0.25 }, classes = { ROGUE = true } },
+    { "nightfall.enabled", "Nightfall pop-up", "Flares of shadowflame either side of your character while Shadow Trance makes your next Shadow Bolt instant.", nil, nil, classes = { WARLOCK = true } },
+    { "nightfall.size", "Nightfall pop-up size", "How big the flares are, measured from your screen's height (so it looks the same at any UI scale).", function() if ns.Nightfall then ns.Nightfall.Layout() end end, { 0.5, 2, 0.05 }, classes = { WARLOCK = true } },
+    { "nightfall.height", "Nightfall pop-up height", "Up or down from the middle of the screen (% of its height), to sit round your character.", function() if ns.Nightfall then ns.Nightfall.Layout() end end, { -30, 30, 1, "%d%%" }, classes = { WARLOCK = true } },
+    { "nightfall.spread", "Nightfall flares apart", "How far apart the two flares stand, either side of your character.", function() if ns.Nightfall then ns.Nightfall.Layout() end end, { 0.5, 2, 0.05 }, classes = { WARLOCK = true } },
+    { "nightfall.volume", "Nightfall sound volume", "How loud the shadowy whoosh is when it procs. All the way down: silent.", nil, { 0, 1, 0.25 }, classes = { WARLOCK = true } },
+    { "nightfall.deferToGame", "Step aside for the game's own alert", "If the game shows its own spell alert for Shadow Trance, this one stays hidden so it isn't doubled. Off: both show.", nil, nil, classes = { WARLOCK = true } },
     { "camp.enabled", "Camp button", "At a campfire with room, a button opens a ring of your camp items: click one to put it down. Right-click the button: not at this fire." },
     { "lockpick.enabled", "One-click lockpicking window", "When a lockbox is in your bags, one button picks it, then opens it.", only = "ROGUE" },
     { "restock.enabled", "Restock at vendors", "Buys what's missing from your restock list when you open a vendor that sells it. Edit the list with the button below, or the Restock button on your bags and vendor windows." },
@@ -169,7 +175,7 @@ local PATH_MODULE = {
     spellFX = "SpellFX", kit = "ClassKit", buffs = "Buffs", sparkles = "Cursor", wisp = "Wisp", pvpSounds = "PvPSounds", stealthMusic = "StealthMusic", afkScreen = "AFKScreen",
     wardrobe = "Wardrobe", bags = "Bags", toasts = "Toasts", lure = "Lure", lockpick = "Lockpick", restock = "Restock",
     warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns", questClean = "QuestClean", rareAlert = "RareAlert", codec = "Codec", intel = "Intel", camp = "Camp",
-    narrator = "Narrator", tumblers = "Tumblers", killcam = "KillCam",
+    narrator = "Narrator", tumblers = "Tumblers", killcam = "KillCam", nightfall = "Nightfall",
 }
 local PATH_EXCEPTIONS = { ["hud.finisher"] = "Finisher", ["sparkles.npcs"] = "Wisp" }
 local SEGMENT_MODULE = { kit = "ClassKit", hud = "HUD", lure = "Lure", toasts = "Toasts", farm = "FarmTracker",

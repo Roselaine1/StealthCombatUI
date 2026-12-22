@@ -329,6 +329,128 @@ if MOCK_CLASS ~= "WARLOCK" and MOCK_CLASS ~= "HUNTER" then
   FightEnd()
 end
 
+-- Nightfall: a pop-up around your character while Shadow Trance makes your next Shadow Bolt instant
+if MOCK_CLASS ~= "WARLOCK" then
+  ok(not ns.moduleLoaded.Nightfall and ns.Nightfall == nil and SCUI_Nightfall == nil, "no Nightfall pop-up for a " .. ns.ClassName())
+else
+  local N, f = ns.Nightfall, SCUI_Nightfall
+  ok(ns.moduleLoaded.Nightfall and N and f, "Nightfall pop-up loaded for a warlock")
+  ok(not f:IsShown() and f:GetScript("OnUpdate") == nil, "Nightfall: hidden, and nothing runs every frame")
+  learn(25307, "Shadow Bolt", "Rank 10")
+  local trance = { name = "Shadow Trance", spellId = 17941, icon = 136223 }
+  local auraList, sbCast = {}, 3.0
+  C_UnitAuras = {
+    GetPlayerAuraBySpellID = function(id) for _, a in ipairs(auraList) do if not issecretvalue(a.spellId) and a.spellId == id then return a end end end,
+    GetAuraDataByIndex = function(u, i) return u == "player" and auraList[i] or nil end,
+  }
+  local spellInfo = C_Spell.GetSpellInfo
+  C_Spell.GetSpellInfo = function(name)
+    if name == "Shadow Bolt" or name == 25307 then return { spellID = 25307, name = "Shadow Bolt", castTime = sbCast } end
+    return spellInfo(name)
+  end
+  local function Played(file) for _, p in ipairs(played) do if p:find(file, 1, true) then return true end end end
+  local function Settle(s) for _ = 1, math.floor((s or 1) / 0.05 + 0.5) do clock = clock + 0.05; tick(0.05) end end
+  local function Proc(a) trance.expirationTime = GetTime() + 10; auraList = { a or trance }; fire("UNIT_AURA", "player") end
+  local function Gone() auraList = {}; fire("UNIT_AURA", "player") end
+
+  -- a proc: it bursts in with a whoosh, then loops
+  played = {}
+  ns.db.nightfall.volume = 0.5
+  Proc()
+  ok(f:IsShown() and N.state == "in" and f:GetScript("OnUpdate") ~= nil, "Nightfall proc: the pop-up bursts in")
+  ok(Played("nightfall_proc_50.ogg"), "Nightfall proc: its whoosh, at half volume")
+  Settle(0.6)
+  ok(N.state == "loop" and f:GetAlpha() > 0.5, "Nightfall: then pulses while it lasts")
+  -- your instant Shadow Bolt uses it: a quick fade, then nothing per frame
+  Gone()
+  ok(N.state == "out", "Nightfall used: it fades")
+  Settle(0.6)
+  ok(not f:IsShown() and N.state == nil and f:GetScript("OnUpdate") == nil, "Nightfall used: hidden, no per-frame work")
+  -- volume all the way down: silent
+  played = {}
+  ns.db.nightfall.volume = 0
+  Proc(); Settle(0.5)
+  ok(f:IsShown() and not Played("nightfall_proc"), "Nightfall volume at 0: shown, silent")
+  Gone(); Settle(0.6)
+  ns.db.nightfall.volume = 0.5
+  -- an aura seen on a Shadow Bolt cast ends it even before the buff list updates
+  Proc(); Settle(0.5)
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 25307)
+  ok(N.state == "out", "Nightfall: an instant Shadow Bolt ends it")
+  Gone(); Settle(0.6)
+
+  -- in a fight the game can hide every buff's details: no errors, and Shadow Bolt's cast time tells
+  local hidden = { name = SECRET, spellId = SECRET, icon = SECRET, expirationTime = SECRET, duration = SECRET }
+  sbCast = 0
+  auraList = { hidden }; fire("UNIT_AURA", "player")
+  ok(f:IsShown() and N.source == "cast time" and #errors == 0, "Nightfall, buffs hidden: seen from the instant Shadow Bolt " .. table.concat(errors, " | "))
+  sbCast = 3.0; fire("UNIT_AURA", "player")
+  ok(N.state == "out", "Nightfall, buffs hidden: Shadow Bolt back to its cast time ends it")
+  Settle(0.6)
+  -- nothing readable at all: it never guesses on, never errors, and doesn't stay up forever
+  sbCast = 0; fire("UNIT_AURA", "player"); Settle(0.5)
+  sbCast = SECRET; fire("UNIT_AURA", "player")
+  ok(f:IsShown() and #errors == 0, "Nightfall, everything hidden: it keeps what it last saw")
+  Settle(11)
+  ok(not f:IsShown() and f:GetScript("OnUpdate") == nil, "Nightfall, everything hidden: gone after Shadow Trance's 10 seconds")
+  fire("UNIT_AURA", "player")
+  ok(not f:IsShown(), "Nightfall, everything hidden: never comes on from nothing")
+  -- the game's own glow on Shadow Bolt says so too
+  fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 25307)
+  ok(f:IsShown(), "Nightfall: the game lighting up Shadow Bolt shows it")
+  fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 25307)
+  ok(N.state == "out", "Nightfall: and the glow going ends it")
+  Settle(0.6)
+  fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", SECRET); fire("SPELL_ACTIVATION_OVERLAY_SHOW", SECRET, SECRET, SECRET)
+  ok(not f:IsShown() and #errors == 0, "Nightfall: hidden spell numbers in the game's events change nothing")
+  auraList = {}; sbCast = 3.0; fire("UNIT_AURA", "player"); Settle(0.6)
+
+  -- the game's own spell alert for Shadow Trance: ours steps aside, so it's never doubled
+  cvars.displaySpellActivationOverlays = "1"
+  fire("SPELL_ACTIVATION_OVERLAY_SHOW", 17941, 449486, "LEFT", 1, 255, 255, 255)
+  Proc()
+  ok(not f:IsShown() and N.on, "Nightfall: the game's own spell alert is up, so ours stays hidden")
+  fire("SPELL_ACTIVATION_OVERLAY_HIDE", 17941)
+  ok(f:IsShown(), "Nightfall: the game's alert gone while it lasts: ours comes")
+  fire("SPELL_ACTIVATION_OVERLAY_SHOW", 17941, 449486, "LEFT", 1, 255, 255, 255)
+  ok(N.state == "out", "Nightfall: the game's alert back: ours steps aside")
+  Settle(0.6)
+  ns.db.nightfall.deferToGame = false; N.Check()
+  ok(f:IsShown(), "Nightfall: set to show beside the game's: both")
+  ns.db.nightfall.deferToGame = true; N.Check(); Settle(0.6)
+  cvars.displaySpellActivationOverlays = "0"; N.Check()
+  ok(f:IsShown(), "Nightfall: the game's spell alerts switched off: ours shows")
+  fire("SPELL_ACTIVATION_OVERLAY_HIDE"); Gone(); Settle(0.6)
+
+  -- the module switched off in settings: it goes quiet straight away
+  ns.db.nightfall.enabled = false
+  Proc()
+  ok(not f:IsShown(), "Nightfall switched off: nothing shows")
+  Gone(); ns.db.nightfall.enabled = true
+
+  -- size and place: follow the settings, sized to the screen
+  N.Layout(); local w0 = N.left.flare.w
+  ns.db.nightfall.size = 1.5; N.Layout()
+  ok(N.left.flare.w > w0 * 1.4, "Nightfall: the size setting makes it bigger")
+  ns.db.nightfall.size = 1
+
+  -- the Test button in its settings plays it, out of combat, then it fades by itself
+  ns.OpenSettings("Nightfall")
+  local test
+  for _, w in ipairs(SCUI_ModulesWindow.pane.widgets) do
+    if w.kind == "Button" and type(w.text) == "string" and w.text:find("Test", 1, true) then test = w end
+  end
+  ok(test ~= nil, "Nightfall: a Test button in its settings")
+  played = {}
+  if test then scripts[test].OnClick(test) end
+  ok(f:IsShown() and N.source == "test" and Played("nightfall_proc"), "Nightfall Test: plays the pop-up and its sound")
+  Settle(6)
+  ok(not f:IsShown() and f:GetScript("OnUpdate") == nil, "Nightfall Test: fades by itself")
+  SCUI_ModulesWindow:Hide()
+  C_Spell.GetSpellInfo = spellInfo
+  C_UnitAuras = { GetAuraDataByIndex = function(u, i) return units[u] and units[u].auras[i] end }
+end
+
 -- every settings button for this class runs without an error (buffs, tools, conjure amounts)
 do
   local clicked, buffButtons = 0, 0

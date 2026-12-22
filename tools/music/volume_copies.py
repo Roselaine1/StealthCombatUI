@@ -9,7 +9,7 @@ loud); ns.PlayEffect picks the one nearest the slider. Run this again after chan
 import os, subprocess
 
 SOUNDS = os.path.join(os.path.dirname(__file__), "..", "..", "StealthCombatUI", "Sounds")
-EFFECTS = ["lock_click", "lock_open", "lock_fail", "noir_rain_inside", "noir_rain_outside", "frontier_fire_inside", "frontier_fire_outside", "killcam_slash", "killcam_stamp"]
+EFFECTS = ["lock_click", "lock_open", "lock_fail", "noir_rain_inside", "noir_rain_outside", "frontier_fire_inside", "frontier_fire_outside", "killcam_slash", "killcam_stamp", "nightfall_proc"]
 
 for name in EFFECTS:
     src = os.path.join(SOUNDS, name + ".ogg")

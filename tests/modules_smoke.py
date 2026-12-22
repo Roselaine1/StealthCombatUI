@@ -51,12 +51,18 @@ for _ = 1, 10 do tick(0.1) end
 runTimers()
 local loaded = 0
 for _ in pairs(ns.moduleLoaded) do loaded = loaded + 1 end
-return table.concat(errors, " | "), loaded, (off and ns.moduleLoaded[off]) and "STILL LOADED" or ""
+-- a module that's off leaves nothing behind: no frame, no table, no events of its own
+local left = ""
+if off == "Nightfall" and (ns.Nightfall or _G.SCUI_Nightfall) then left = "LEFT FRAMES" end
+for _, f in ipairs(allFrames) do
+  for ev in pairs(f.events or {}) do if off == "Nightfall" and ev:find("^SPELL_ACTIVATION_OVERLAY") then left = "LEFT EVENTS" end end
+end
+return table.concat(errors, " | "), loaded, ((off and ns.moduleLoaded[off]) and "STILL LOADED" or "") .. left
 '''
 
-def run(off, all_off=False):
+def run(off, all_off=False, klass="ROGUE"):
     lua = LuaRuntime(unpack_returned_tuples=True)
-    lua.execute('MOCK_CLASS = "ROGUE"')
+    lua.execute('MOCK_CLASS = "%s"' % klass)
     lua.execute(mocks_src)
     fn = lua.eval("function(code, ...) return assert(load(code, 'smoke'))(...) end")
     return fn(SCRIPT, lua.table(*files), lua.table_from(srcs), off, all_off)
@@ -68,6 +74,13 @@ bad = 0
 for k in [None] + keys + ["ALL"]:
     errs, loaded, still = run(None if k in (None, "ALL") else k, k == "ALL")
     label = "all on" if k is None else ("all off" if k == "ALL" else k + " off")
+    status = "ok " if not errs and not still else "BAD"
+    if status == "BAD": bad += 1
+    print(f"{status} {label:18s} {loaded:2d} modules running  {still} {errs[:300]}")
+# class-only modules of other classes: on, and off
+for klass, k in [("WARLOCK", None), ("WARLOCK", "Nightfall")]:
+    errs, loaded, still = run(k, False, klass)
+    label = klass.lower() + (": all on" if k is None else ": " + k + " off")
     status = "ok " if not errs and not still else "BAD"
     if status == "BAD": bad += 1
     print(f"{status} {label:18s} {loaded:2d} modules running  {still} {errs[:300]}")

@@ -2117,7 +2117,10 @@ ok(table.concat(printed, " "):find("OtherAddon: Foo"), "/stealthui bars also lis
 do
   local n = 0
   for _ in pairs(ns.moduleLoaded) do n = n + 1 end
-  ok(n == #ns.MODULE_INFO, ("every module running by default (%d of %d)"):format(n, #ns.MODULE_INFO))
+  local mine = 0 -- (other classes' modules, like the warlock's Nightfall pop-up, don't load for a rogue)
+  for _, m in ipairs(ns.MODULE_INFO) do if ns.ModuleBlocked(m.key) ~= "class" then mine = mine + 1 end end
+  ok(n == mine and mine == #ns.MODULE_INFO - 1, ("every module running by default (%d of %d)"):format(n, mine))
+  ok(not ns.moduleLoaded.Nightfall and ns.Nightfall == nil and SCUI_Nightfall == nil, "no Nightfall pop-up for a rogue")
   SlashCmdList.STEALTHUI("options")
   local win = SCUI_ModulesWindow
   local listed = false

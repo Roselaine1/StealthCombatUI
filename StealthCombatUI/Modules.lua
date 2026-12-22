@@ -163,6 +163,7 @@ local ACTIONS = {
         { "Put the window back", "brd reset" },
     },
     Tumblers = { { "Show the lock", "tumblers" } },
+    Nightfall = { { "Test: play the pop-up", "nightfall" } },
     KillCam = {
         { "Show it (drag to move)", "killcam" },
         { "Put it back", "killcam reset" },
