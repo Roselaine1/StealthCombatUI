@@ -336,6 +336,14 @@ else
   local N, f = ns.Nightfall, SCUI_Nightfall
   ok(ns.moduleLoaded.Nightfall and N and f, "Nightfall pop-up loaded for a warlock")
   ok(not f:IsShown() and f:GetScript("OnUpdate") == nil, "Nightfall: hidden, and nothing runs every frame")
+  do -- the mist is sized to the character's race: a gnome gets a smaller one than a night elf
+    local real = UnitRace
+    N.Layout(); local tall = N.L.u
+    UnitRace = function() return "Gnome", "Gnome" end
+    N.Layout(); local small = N.L.u
+    UnitRace = real; N.Layout()
+    ok(small < tall * 0.6 and small > 0, "Nightfall: a gnome's mist is smaller (" .. math.floor(small) .. " vs " .. math.floor(tall) .. ")")
+  end
   learn(25307, "Shadow Bolt", "Rank 10")
   local trance = { name = "Shadow Trance", spellId = 17941, icon = 136223 }
   local auraList, sbCast, restricted, byIdCalls = {}, 3.0, false, 0

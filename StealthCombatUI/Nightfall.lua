@@ -205,10 +205,18 @@ end
 -- sizes, from the screen's height so it looks the same at any UI scale (and on a 4K TV)
 local L = {}
 N.L = L
+-- how tall each race stands next to a human, so the mist hugs the character it's drawn round
+-- (the size slider then scales that)
+N.RACE_SIZE = { Gnome = 0.55, Dwarf = 0.8, Goblin = 0.6, Tauren = 1.15 }
+function N.RaceSize()
+    local _, race = UnitRace("player")
+    race = ns.Hidden.Str(race)
+    return race and N.RACE_SIZE[race] or 1
+end
 function N.Layout()
     local db = DB()
     local H = ns.Hidden.Num(UIParent:GetHeight()) or 768
-    local u = H * (tonumber(db.size) or 1)
+    local u = H * (tonumber(db.size) or 1) * N.RaceSize()
     L.u = u
     L.cy = H * (tonumber(db.height) or 0) / 100
     L.ground = -0.20 * u                          -- your feet
