@@ -245,16 +245,15 @@ local HALF = 0.5 / GRID
 local SQ = 1 / math.sqrt(2)
 function N.CellCoords(c, rot)
     local cu, cv = (c % GRID + 0.5) / GRID, (math.floor(c / GRID) + 0.5) / GRID
-    local cs, sn = math.cos(rot), math.sin(rot)
-    -- a screen corner (dx, dy: up is +) samples the texture at the middle + that corner turned back
-    local function at(dx, dy)
-        local rx, ry = (dx * cs + dy * sn) * SQ, (-dx * sn + dy * cs) * SQ
-        return cu + rx * HALF, cv - ry * HALF
-    end
-    local ulx, uly = at(-1, 1)
-    local llx, lly = at(-1, -1)
-    local urx, ury = at(1, 1)
-    local lrx, lry = at(1, -1)
+    -- a screen corner (dx, dy: up is +) samples the middle + that corner turned back;
+    -- with |dx| = |dy| = 1 the four corners only need these two sums (no closure per call)
+    local k = SQ * HALF
+    local cs, sn = math.cos(rot) * k, math.sin(rot) * k
+    local p, q = cs + sn, cs - sn -- (dx*cs + dy*sn) and (-dx*sn + dy*cs) for the corners
+    local ulx, uly = cu - q, cv - p
+    local llx, lly = cu - p, cv + q
+    local urx, ury = cu + p, cv - q
+    local lrx, lry = cu + q, cv + p
     return ulx, uly, llx, lly, urx, ury, lrx, lry
 end
 local function Cell(t, c, rot) t:SetTexCoord(N.CellCoords(c, rot)) end
