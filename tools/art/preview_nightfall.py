@@ -6,12 +6,13 @@ mist's look and motion can be judged without the game:
   docs/nightfall-preview.gif  the same, moving: it billows in, swirls, then disperses
 
 A stand-in figure marks where your character stands.
-Run:  python3 tools/art/preview_nightfall.py   (needs lupa, numpy and Pillow)
+Run:  python3 tools/art/preview_nightfall.py   (needs lupa, numpy, scipy and Pillow)
 """
 import os
 import numpy as np
 from lupa import LuaRuntime
 from PIL import Image, ImageDraw
+from scipy.ndimage import map_coordinates
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
@@ -51,8 +52,9 @@ collect = lua.eval('''function(ns)
       for j = 1, 2 do
         local t = pair[j]
         local a = t.anchors[#t.anchors]
-        out[#out + 1] = { tex = "wisps", w = t.w, h = t.h, x = a[4], y = a[5], alpha = t.alpha, rot = 0,
-          u0 = math.min(t.texCoord[1], t.texCoord[2]), v0 = t.texCoord[3], mirror = t.texCoord[1] > t.texCoord[2],
+        local c = t.texCoord -- left, right, top, bottom
+        out[#out + 1] = { tex = "wisps", w = t.w, h = t.h, x = a[4], y = a[5], alpha = t.alpha,
+          ulx = c[1], uly = c[3], llx = c[1], lly = c[4], urx = c[2], ury = c[3],
           add = pair.look[2] == "ADD", r = t.col[1], g = t.col[2], b = t.col[3] }
       end
     end
@@ -60,17 +62,29 @@ collect = lua.eval('''function(ns)
   for _, p in ipairs(N.puffs) do
     for _, t in ipairs({ p.a, p.b }) do
       local a = t.anchors[#t.anchors]
-      out[#out + 1] = { tex = "mist", w = t.w, h = t.w, x = a[4], y = a[5], alpha = t.alpha, rot = t.rotation or 0,
-        u0 = t.texCoord[1], v0 = t.texCoord[3], add = p.kind[3] == "ADD", r = t.col[1], g = t.col[2], b = t.col[3] }
+      local c = t.texCoord -- the four corners, as the game gets them: UL, LL, UR, LR
+      out[#out + 1] = { tex = "mist", w = t.w, h = t.w, x = a[4], y = a[5], alpha = t.alpha,
+        ulx = c[1], uly = c[2], llx = c[3], lly = c[4], urx = c[5], ury = c[6],
+        add = p.kind[3] == "ADD", r = t.col[1], g = t.col[2], b = t.col[3] }
     end
   end
   return out, N.frame:GetAlpha(), N.state
 end''')
 
-ATLAS = {
-    "mist": (np.asarray(Image.open(os.path.join(ADDON, "Textures", "nightfall_mist.tga")).convert("RGBA")), 4, 4),
-    "wisps": (np.asarray(Image.open(os.path.join(ADDON, "Textures", "nightfall_wisps.tga")).convert("RGBA")), 8, 4),
-}
+ATLAS = {name: np.asarray(Image.open(os.path.join(ADDON, "Textures", "nightfall_%s.tga" % name)).convert("RGBA"), np.float32) / 255
+         for name in ("mist", "wisps")}
+
+
+def sample(atlas, L, sw, sh):
+    """The quad's pixels, read from the atlas through its texture coordinates exactly as given
+    to the game (corners UL, LL, UR; the fourth follows): turned, mirrored or plain alike."""
+    s = (np.arange(sw) + 0.5)[None, :] / sw
+    t = (np.arange(sh) + 0.5)[:, None] / sh
+    u = L["ulx"] + s * (L["urx"] - L["ulx"]) + t * (L["llx"] - L["ulx"])
+    v = L["uly"] + s * (L["ury"] - L["uly"]) + t * (L["lly"] - L["uly"])
+    H, W = atlas.shape[:2]
+    coords = [v * H - 0.5, u * W - 0.5]
+    return np.dstack([map_coordinates(atlas[..., ch], coords, order=1, mode="nearest") for ch in range(4)])
 WISPS = os.environ.get("NO_WISPS") is None  # NO_WISPS=1: the procedural mist alone, to compare
 
 def background(base):
@@ -95,15 +109,8 @@ def render(base, label):
             continue
         if L["tex"] == "wisps" and not WISPS:
             continue
-        atlas, cols, rows = ATLAS[L["tex"]]
-        cw, ch = atlas.shape[1] // cols, atlas.shape[0] // rows
-        cx0, cy0 = int(round(L["u0"] * cols)) * cw, int(round(L["v0"] * rows)) * ch
-        cell = Image.fromarray(atlas[cy0:cy0 + ch, cx0:cx0 + cw])
-        if L["mirror"]:
-            cell = cell.transpose(Image.FLIP_LEFT_RIGHT)
         sw, sh = max(2, int(L["w"] * k)), max(2, int(L["h"] * k))
-        im = cell.resize((sw, sh), Image.BICUBIC).rotate(np.degrees(L["rot"]), Image.BICUBIC)
-        t = np.asarray(im, np.float32) / 255
+        t = sample(ATLAS[L["tex"]], L, sw, sh)
         rgb = t[..., :3] * np.array([L["r"], L["g"], L["b"]], np.float32)
         al = t[..., 3:] * a
         x0, y0 = int(SW / 2 + L["x"] * k - sw / 2), int(SH / 2 - L["y"] * k - sh / 2)

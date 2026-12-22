@@ -486,15 +486,38 @@ else
   ok(N.L.rx > rx0 * 1.9 and math.abs(N.L.size - size0) < 1e-6, "Nightfall: spread makes the mist coil wider")
   ns.db.nightfall.spread = 1; N.Layout()
 
-  -- the mist moves: puffs swirl round you, rise, turn, and their flipbook frames crossfade
+  -- the mist moves: puffs swirl round you, rise and turn; their flipbook frames advance and crossfade
   N.Test(); Settle(0.5)
   local p = N.puffs[1]
-  local x1 = p.a.anchors[#p.a.anchors][4]; local rot1, cell1 = p.a.rotation, p.a.texCoord[1] .. p.a.texCoord[3]
+  local x1, rot1 = p.a.anchors[#p.a.anchors][4], p.rot
+  local frames1 = {}
+  for i, q in ipairs(N.puffs) do frames1[i] = q.frame end
   Settle(0.5)
-  ok(p.a.anchors[#p.a.anchors][4] ~= x1 and p.a.rotation ~= rot1, "Nightfall: the mist keeps moving (swirling, turning)")
-  local mixed = false
-  for _, q in ipairs(N.puffs) do if q.a.alpha > 0.01 and q.b.alpha > 0.01 then mixed = true end end
-  ok(mixed, "Nightfall: flipbook frames crossfade (" .. cell1 .. ")")
+  ok(p.a.anchors[#p.a.anchors][4] ~= x1 and p.rot ~= rot1, "Nightfall: the mist keeps moving (swirling, turning)")
+  local advanced = 0
+  for i, q in ipairs(N.puffs) do if q.frame ~= frames1[i] then advanced = advanced + 1 end end
+  ok(advanced >= #N.puffs - 2, ("Nightfall: flipbook frames advance over time (%d of %d puffs)"):format(advanced, #N.puffs))
+  -- the two crossfading frames together are exactly the puff's strength: no flicker at the frame rate
+  local even, mixed = true, false
+  for _, q in ipairs(N.puffs) do
+    local A, B = q.a.alpha, q.b.alpha
+    if A > 0.01 and B > 0.01 then mixed = true end
+    local sum = q.kind[3] == "ADD" and (A + B) or (1 - (1 - A) * (1 - B))
+    if math.abs(sum - math.min(q.alpha, 0.999)) > 1e-6 then even = false end
+  end
+  ok(mixed and even, "Nightfall: frames crossfade, and the pair adds up to one puff (added light and blended smoke)")
+  -- turning is done in texture space and never reaches outside the puff's own cell
+  local inside = true
+  for c = 0, 15 do
+    local x0, y0 = (c % 4) / 4, math.floor(c / 4) / 4
+    for k = 0, 71 do
+      local co = { N.CellCoords(c, k * math.pi / 36 + 0.013) }
+      for n = 1, 8, 2 do
+        if co[n] < x0 - 1e-9 or co[n] > x0 + 0.25 + 1e-9 or co[n + 1] < y0 - 1e-9 or co[n + 1] > y0 + 0.25 + 1e-9 then inside = false end
+      end
+    end
+  end
+  ok(inside and #p.a.texCoord == 8, "Nightfall: a turned puff's texture corners always stay inside its own cell")
   local wl, wr = N.wisps[1][1][1], N.wisps[2][1][1]
   local wc, wa = wl.texCoord[1], wl.alpha
   ok(wr.texCoord[1] > wr.texCoord[2] and wl.texCoord[1] < wl.texCoord[2], "Nightfall: the right wisps mirror the left")
@@ -504,12 +527,33 @@ else
   for _, q in ipairs(N.puffs) do if q.kind[3] == "BLEND" then dark = dark + 1 else glow = glow + 1 end end
   ok(dark >= 10 and glow >= 6 and #N.puffs * 2 <= 48, ("Nightfall: %d dark puffs, %d glowing ones"):format(dark, glow))
   -- consumed: it disperses outward and up, not just fading
-  local function Spreadness() local m = 0 for _, q in ipairs(N.puffs) do local a = q.a.anchors[#q.a.anchors] m = m + math.abs(a[4]) + a[5] end return m end
-  local before = Spreadness()
+  local function Spread()
+    local sx, sy = 0, 0
+    for _, q in ipairs(N.puffs) do local a = q.a.anchors[#q.a.anchors]; sx = sx + math.abs(a[4]); sy = sy + a[5] end
+    return sx / #N.puffs, sy / #N.puffs
+  end
+  local bx, by = Spread()
   N.testUntil = clock; N.Check(true); Settle(0.3)
-  ok(N.state == "out" and Spreadness() > before * 1.3, "Nightfall: used, the mist disperses outward and up")
-  Settle(0.4)
-
+  local ax, ay = Spread()
+  ok(N.state == "out" and ax > bx + 0.08 * N.L.u and ay > by + 0.08 * N.L.u,
+    ("Nightfall: used, the mist disperses outward (%.1f -> %.1f) and up (%.1f -> %.1f)"):format(bx, ax, by, ay))
+  -- back while it disperses: it gathers from where it is, no snap inward
+  ns.db.nightfall.volume = 0
+  N.Test(); Settle(0.0)
+  N.testUntil = clock; N.Check(true); Settle(0.25)
+  local ox = Spread()
+  N.testUntil = nil; Proc(); Settle(0.05)
+  local rx = Spread()
+  ok(N.state == "in" and rx > ox * 0.85, ("Nightfall: back mid-dispersal, no snap inward (%.1f -> %.1f)"):format(ox, rx))
+  Gone(); Settle(0.6)
+  -- used mid-billow: it disperses from where it had got to, no snap outward
+  Proc(); Settle(0.1)
+  local mx = Spread()
+  Gone(); Settle(0.05)
+  local nx = Spread()
+  ok(N.state == "out" and nx < mx * 1.45, ("Nightfall: used mid-billow, no snap outward (%.1f -> %.1f)"):format(mx, nx))
+  Settle(0.6)
+  ns.db.nightfall.volume = 0.5
   -- the Test button in its settings plays it, out of combat, then it fades by itself
   ns.OpenSettings("Nightfall")
   local test

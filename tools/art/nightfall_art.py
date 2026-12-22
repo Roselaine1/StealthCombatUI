@@ -10,9 +10,10 @@
 The smoke is domain-warped fractal noise (fbm warped by fbm), whose sample points travel round
 circles as the frames go by: after one turn every point is back where it began, so it loops.
 Each puff fades to nothing by 58% of the way from its cell's middle to its edge (and every cell
-keeps a 2 px fully clear border): a sprite turned to any angle shows the corners of its cell
-square, which reach 41% into the next cell, and there it finds nothing. So no edge, seam or
-piece of a neighbour can show however the addon scales, turns or overlaps them.
+keeps a 2 px fully clear border). The addon turns a puff in texture space: it samples a square
+turned round the cell's middle whose corners sit on the cell's edge, so it never reads outside
+the cell, and that square's inner circle (71% of the way out) holds the whole puff. So no edge,
+seam or piece of a neighbour can show however the addon scales, turns or overlaps them.
 
 Run:  python3 tools/art/nightfall_art.py   (needs numpy and Pillow)
 Then: python3 tools/art/preview_nightfall.py  to see it moving as the addon lays it out.

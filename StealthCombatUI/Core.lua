@@ -138,7 +138,7 @@ ns.DEFAULTS = {
         enabled = true,           -- the pop-up round your character when Nightfall procs (Nightfall.lua, warlocks)
         size    = 1,              -- how big, from the screen's height
         height  = 0,              -- up or down from the screen's centre, in % of its height
-        spread  = 1,              -- how far apart the two flares stand
+        spread  = 1,              -- how wide the mist coils round you
         volume  = 0.5,            -- its whoosh (0: silent)
         deferToGame = true,       -- hide it while the game shows its own spell alert for Shadow Trance
     },
@@ -562,7 +562,7 @@ ns.MODULE_INFO = {
     { key = "ClassTools",  cat = "class",     label = "Class tools buttons", desc = "The buttons on that bar: poisons, food and water, healthstones, scrolls and the rest.", requires = { "ClassKit" } },
     { key = "Buffs",       cat = "class",     label = "Buff helper",         desc = "One button that buffs whoever is missing your buff, at the best rank for their level.", requires = { "ClassKit" }, setting = "buffs.enabled" },
     { key = "SliceTimer",  cat = "class",     label = "Slice and Dice timer", desc = "The Slice and Dice icon at the start of your cooldown strip, with the seconds your buff has left on it: yellow under 6, red and pulsing under 3, greyed \"off\" in a fight without it.", classes = { ROGUE = true }, setting = "sliceTimer.enabled" },
-    { key = "Nightfall",   cat = "class",     label = "Nightfall pop-up",    desc = "When Nightfall procs (Shadow Trance: your next Shadow Bolt is instant), violet shadowflame flares rise either side of your character with fel-green hearts, smoke and a sigil ring, and fade as your instant Shadow Bolt uses it. Test it (below) to see it and set its size and place.", classes = { WARLOCK = true }, setting = "nightfall.enabled" },
+    { key = "Nightfall",   cat = "class",     label = "Nightfall pop-up",    desc = "When Nightfall procs (Shadow Trance: your next Shadow Bolt is instant), a living shadow mist coils round your character: dark violet smoke with a faint fel-green glow, rising from your feet and curling up your sides. It disperses as your instant Shadow Bolt uses it. Test it (below) to see it and set its size and place.", classes = { WARLOCK = true }, setting = "nightfall.enabled" },
     { key = "Ledger",      cat = "class",     label = "Shadow Ledger",       desc = "Counts what pickpocketing and lockboxes earn you, with gold per hour.", classes = { ROGUE = true } },
     { key = "Lockpick",    cat = "class",     label = "Lockpicking",         desc = "One-click lockpicking: a button that picks the lock, then opens the box.", requires = { "Ledger" }, classes = { ROGUE = true }, setting = "lockpick.enabled" },
     { key = "Wardrobe",    cat = "gear",      label = "Wardrobe",            desc = "Automatic gear swapping for each situation: gathering, fishing, swimming, running, stealth." },

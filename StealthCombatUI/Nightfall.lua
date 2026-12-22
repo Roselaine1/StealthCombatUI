@@ -214,7 +214,7 @@ function N.Layout()
     L.ground = -0.20 * u                          -- your feet
     L.rx = 0.15 * u * (tonumber(db.spread) or 1)  -- how wide the mist coils round you
     L.ry = 0.045 * u                              -- the coil seen at a slant
-    L.size = 1.0 * u                              -- (a puff fills about half its square)
+    L.size = 0.72 * u                             -- (a puff fills most of its turned square)
     L.ww, L.wh = 0.30 * u, 0.50 * u               -- a wisp column
 end
 ns.On("UI_SCALE_CHANGED", function() N.Layout() end)
@@ -237,9 +237,37 @@ local function Spawn(p, partway)
     p.reach = rand(0.75, 1.15)
 end
 
-local function Cell(t, c)
-    local x, y = c % GRID, math.floor(c / GRID)
-    t:SetTexCoord(x / GRID, (x + 1) / GRID, y / GRID, (y + 1) / GRID)
+-- A puff's cell, turned: the turn is done in texture space (SetTexCoord with its four corners),
+-- sampling a square turned round the cell's middle whose corners sit half a cell from it, so
+-- every corner stays inside the cell at any angle (the puff fits that square's inner circle).
+-- Returns UL, LL, UR, LR (x, y each).
+local HALF = 0.5 / GRID
+local SQ = 1 / math.sqrt(2)
+function N.CellCoords(c, rot)
+    local cu, cv = (c % GRID + 0.5) / GRID, (math.floor(c / GRID) + 0.5) / GRID
+    local cs, sn = math.cos(rot), math.sin(rot)
+    -- a screen corner (dx, dy: up is +) samples the texture at the middle + that corner turned back
+    local function at(dx, dy)
+        local rx, ry = (dx * cs + dy * sn) * SQ, (-dx * sn + dy * cs) * SQ
+        return cu + rx * HALF, cv - ry * HALF
+    end
+    local ulx, uly = at(-1, 1)
+    local llx, lly = at(-1, -1)
+    local urx, ury = at(1, 1)
+    local lrx, lry = at(1, -1)
+    return ulx, uly, llx, lly, urx, ury, lrx, lry
+end
+local function Cell(t, c, rot) t:SetTexCoord(N.CellCoords(c, rot)) end
+
+-- Crossfading two frames so the sum stays even (no flicker at the frame rate): added light
+-- splits its strength; blended smoke splits its cover, so the two layers together cover as one.
+local function Crossfade(t1, t2, a, w, add)
+    if add then
+        t1:SetAlpha(a * (1 - w)); t2:SetAlpha(a * w)
+    else
+        a = math.min(a, 0.999)
+        t1:SetAlpha(1 - (1 - a) ^ (1 - w)); t2:SetAlpha(1 - (1 - a) ^ w)
+    end
 end
 
 local function WispCell(tex, c, dir)
@@ -269,13 +297,24 @@ local function DrawWisps(E, burst, phase)
                 pair[j]:ClearAllPoints()
                 pair[j]:SetPoint("CENTER", f, "CENTER", x, L.cy + y)
             end
-            pair[1]:SetAlpha(a * (1 - k * k))
-            pair[2]:SetAlpha(a * (1 - (1 - k) * (1 - k)))
+            Crossfade(pair[1], pair[2], a, k, pair.look[2] == "ADD")
         end
     end
 end
 
 local t, phase, outFrom, stopAt = 0, 0, 1, nil
+-- where the billow starts from (a fresh proc: from nothing, gathered in close; back while it was
+-- dispersing: from where it was), and where the last frame left it
+local from = { I = 0, E = 0.45, burst = 0 }
+local last = { E = 1, burst = 0 }
+local outE = 1
+
+local function PlacePuff(tex, size, x, y)
+    tex:SetSize(size, size)
+    tex:ClearAllPoints()
+    tex:SetPoint("CENTER", f, "CENTER", x, y)
+end
+
 local function Animate(_, elapsed)
     elapsed = math.min(elapsed or 0, 0.1)
     t, phase = t + elapsed, phase + elapsed
@@ -284,7 +323,9 @@ local function Animate(_, elapsed)
     if N.state == "in" then
         local k = math.min(1, t / IN)
         local e = 1 - (1 - k) * (1 - k)
-        I, E = e, N.soft and 1 or (0.45 + 0.55 * e)
+        I = from.I + (1 - from.I) * e
+        E = from.E + (1 - from.E) * e
+        burst = from.burst * (1 - e)
         if k >= 1 then N.state, t = "loop", 0 end
     elseif N.state == "loop" then
         local fast = N.endsAt and N.endsAt - now < 3
@@ -293,10 +334,11 @@ local function Animate(_, elapsed)
     elseif N.state == "out" then
         local k = math.min(1, t / OUT)
         burst = 1 - (1 - k) * (1 - k)
-        I = outFrom * (1 - k)
+        I, E = outFrom * (1 - k), outE -- (dispersing from however far it had billowed)
         if k >= 1 then N.Hide() return end
     end
     f:SetAlpha(math.max(0, math.min(1, I)))
+    last.E, last.burst = E, burst
     DrawWisps(E, burst, phase)
     for _, p in ipairs(N.puffs) do
         p.age = p.age + elapsed
@@ -316,16 +358,11 @@ local function Animate(_, elapsed)
         -- the flipbook: two frames, crossfading
         local fr = (phase * p.fps + p.off) % CELLS
         local c0 = math.floor(fr)
-        local w = fr - c0
-        Cell(p.a, c0); Cell(p.b, (c0 + 1) % CELLS)
-        for _, tex in ipairs({ p.a, p.b }) do
-            tex:SetSize(size, size)
-            tex:ClearAllPoints()
-            tex:SetPoint("CENTER", f, "CENTER", x, L.cy + y)
-            tex:SetRotation(p.rot)
-        end
-        p.a:SetAlpha(a * (1 - w * w))
-        p.b:SetAlpha(a * (1 - (1 - w) * (1 - w)))
+        p.frame, p.alpha = c0, a
+        Cell(p.a, c0, p.rot); Cell(p.b, (c0 + 1) % CELLS, p.rot)
+        PlacePuff(p.a, size, x, L.cy + y)
+        PlacePuff(p.b, size, x, L.cy + y)
+        Crossfade(p.a, p.b, a, fr - c0, p.kind[3] == "ADD")
     end
 end
 
@@ -339,10 +376,12 @@ local function Show(source, quiet, soft)
     N.source = source
     if N.state == "in" or N.state == "loop" then return end
     N.Layout()
+    t = 0
     if N.state == "out" then -- back before it finished dispersing: gather again from where it is
-        t = IN * (f:GetAlpha() or 0)
+        from.I, from.E, from.burst = f:GetAlpha() or 0, last.E, last.burst
     else
-        t, phase = 0, 0
+        phase = 0
+        from.I, from.E, from.burst = 0, soft and 1 or 0.45, 0
         for _, p in ipairs(N.puffs) do Spawn(p, true) end
         if not quiet then ns.PlayEffect("nightfall_proc.ogg", DB().volume, "SFX") end
     end
@@ -354,7 +393,7 @@ end
 
 local function Fade()
     if N.state == nil or N.state == "out" then return end
-    outFrom, t, N.state = f:GetAlpha() or 1, 0, "out"
+    outFrom, outE, t, N.state = f:GetAlpha() or 1, last.E, 0, "out"
 end
 
 -- === STATE ====================================================================
