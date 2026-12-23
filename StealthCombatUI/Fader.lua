@@ -215,7 +215,7 @@ driver:SetScript("OnUpdate", function(_, frameTime)
     local travelling  = db.hideWhenMounted and not combatish and IsMounted and IsMounted()
     local enemyTarget = db.showOnEnemyTarget and not travelling and HasEnemyTarget()
     local recovering  = not combatish and not travelling and db.showWhenRecovering and IsRecovering()
-    local base        = combatish or forceShow or peek
+    local base        = combatish or forceShow or peek or ns.padUp -- on the controller, HomePoint decides what's on screen
 
     ctx.combatish, ctx.forceShow, ctx.peek, ctx.enemyTarget = combatish, forceShow, peek, enemyTarget
     ctx.recovering, ctx.travelling = recovering, travelling
@@ -225,7 +225,7 @@ driver:SetScript("OnUpdate", function(_, frameTime)
         base or recovering or sensors.player:IsMouseOver() or MouseOver(PlayerFrame), elapsed)
     ctx.playerAlpha = pAlpha
     if IsSafeFrame(PlayerFrame) then
-        if not InCombatLockdown() and not PlayerFrame:IsShown() then PlayerFrame:Show() end
+        if not InCombatLockdown() and not ns.padUp and not PlayerFrame:IsShown() then PlayerFrame:Show() end
         ApplyAlpha(PlayerFrame, pAlpha * (ns.PortraitStealthFade and ns.PortraitStealthFade() or 1))
     end
 
@@ -251,7 +251,7 @@ driver:SetScript("OnUpdate", function(_, frameTime)
     local bfAlpha = UpdateGroupAlpha(state.buffs, base or IsOverBuffs(), elapsed)
     for _, f in ipairs({ BuffFrame, DebuffFrame }) do
         if IsSafeFrame(f) then
-            if not f:IsShown() then f:Show() end
+            if not f:IsShown() and not ns.padUp then f:Show() end
             ApplyAlpha(f, bfAlpha)
         end
     end
@@ -274,7 +274,7 @@ driver:SetScript("OnUpdate", function(_, frameTime)
     for _, name in ipairs(DAMAGE_METER_NAMES) do ApplyAlpha(_G[name], dmAlpha) end
 
     -- Chat: typing, hover, a recent whisper/party/guild message, or peek
-    if db.chat.fade then
+    if db.chat.fade and not ns.padUp then
         local cAlpha = UpdateGroupAlpha(state.chat, forceShow or peek or IsTypingInChat()
             or sensors.chat:IsMouseOver() or (now - lastChatPing < db.chat.holdTime), elapsed)
         for i = 1, NUM_CHAT do
@@ -300,6 +300,7 @@ end)
 -- === STARTUP ==================================================================
 
 ns.On("PLAYER_ENTERING_WORLD", function()
+    if ns.padUp then return end
     if IsSafeFrame(MinimapCluster) then MinimapCluster:Show(); MinimapCluster:SetAlpha(1) end
     if IsSafeFrame(Minimap) then Minimap:Show(); Minimap:SetAlpha(1) end
     if IsSafeFrame(PlayerFrame) and not InCombatLockdown() and not PlayerFrame:IsShown() then

@@ -181,7 +181,7 @@ end
 
 local pulse = 0
 local function Update(elapsed)
-    if not (ns.db.sliceTimer and ns.db.sliceTimer.enabled) then f:Hide() return end
+    if ns.padUp or not (ns.db.sliceTimer and ns.db.sliceTimer.enabled) then f:Hide() return end
     local left, icon, aura = Left()
     local inFight = UnitAffectingCombat("player")
     -- not found among your buffs: timed from your cast if you cast it; and when the game hid

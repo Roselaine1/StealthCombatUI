@@ -104,6 +104,13 @@ local ACTIONS = {
         { "Move the HUD (click again to lock)", "hud move" },
         { "Put the HUD back", "hud reset" },
     },
+    Controller = {
+        { "Controller settings", "controller" },
+        { function()
+            local hp = _G.HomePoint
+            return "Swap by itself: " .. OnOffWord(hp and hp.db and hp.db.auto)
+        end, "controller swap" },
+    },
     SpellFX = { { "Show every effect", "fx test" } },
     Cooldowns = { { "Put the strip back", "cooldowns reset" } },
     PvPSounds = {

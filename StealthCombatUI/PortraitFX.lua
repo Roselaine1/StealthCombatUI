@@ -419,7 +419,7 @@ end
 local function Step(o, dt)
     local db = ns.db.portraitFX
     local fx = o.fx
-    if (o.which == "target" and not db.target) or not Follow(o) then Quiet(o) return end
+    if ns.padUp or (o.which == "target" and not db.target) or not Follow(o) then Quiet(o) return end
     o.under:Show(); o.over:Show()
     fx.t = fx.t + dt
     local strength = db.strength or 1

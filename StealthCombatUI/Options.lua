@@ -38,6 +38,7 @@ local OPTIONS = {
 
     { "CLASS" }, -- shows as your class name
     { "hud.enabled", "Health / power HUD", "A slim health and mana, rage or energy display under your character (with combo points for rogues and druids). Hold your peek key (Alt) and drag it to move it." },
+    { "controller.enabled", "Controller", "The gamepad interface, and swapping to it when you touch the pad." },
     { "interrupt.enabled", "Interrupt cue", "Your interrupt glows blue on your bars while the target casts something you can stop.",
         function() if ns.RebuildInterruptGlow then ns.RebuildInterruptGlow(); ns.CheckInterrupt() end end },
     { "cooldowns.enabled", "Cooldown strip", "Your big cooldowns in a row under your character, with a flash when each is ready.",
@@ -171,7 +172,7 @@ end
 local PATH_MODULE = {
     alwaysShow = "Fader", showOnEnemyTarget = "Fader", showWhenRecovering = "Fader", hideWhenMounted = "Fader",
     showMenusInTown = "Fader", linger = "Fader", chat = "Fader", cursorTooltip = "Cursor", autoDarnassian = "Language",
-    uiScale = "UIScale", portraitFX = "PortraitFX", hud = "HUD", interrupt = "Interrupt", cooldowns = "Cooldowns",
+    uiScale = "UIScale", portraitFX = "PortraitFX", hud = "HUD", controller = "Controller", interrupt = "Interrupt", cooldowns = "Cooldowns",
     spellFX = "SpellFX", kit = "ClassKit", buffs = "Buffs", sparkles = "Cursor", wisp = "Wisp", pvpSounds = "PvPSounds", stealthMusic = "StealthMusic", afkScreen = "AFKScreen",
     wardrobe = "Wardrobe", bags = "Bags", toasts = "Toasts", lure = "Lure", lockpick = "Lockpick", restock = "Restock",
     warnings = "Warnings", merchant = "Merchant", auction = "Auction", turnIns = "TurnIns", questClean = "QuestClean", rareAlert = "RareAlert", codec = "Codec", intel = "Intel", camp = "Camp",

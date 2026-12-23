@@ -160,7 +160,7 @@ local function Apply(ic)
 end
 
 local function Update()
-    if shown == 0 then strip:Hide() return end
+    if shown == 0 or ns.padUp then strip:Hide() return end
     local cooling = false
     for i = 1, shown do
         if Apply(icons[i]) then cooling = true end

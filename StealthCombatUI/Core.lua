@@ -53,6 +53,7 @@ ns.DEFAULTS = {
         timers   = true,          -- Slice and Dice and weapon poison / imbue bars (rogues, shamans)
         finisher = true,          -- finisher buttons glow at full combo points (rogues, druids)
     },
+    controller = { enabled = false }, -- the gamepad interface (Controller.lua), and swapping to it by itself
     interrupt = { enabled = true }, -- your interrupt glows while the target casts something you can stop
     cooldowns = { enabled = true }, -- your big cooldowns in a row under your character
     portraitFX = {                -- effects around Blizzard's player and target portraits
@@ -549,6 +550,7 @@ ns.MODULE_INFO = {
     { key = "UIScale",     cat = "interface", label = "UI scale",            desc = "Shrink the whole interface below the game's 64% minimum, and keep your choice." },
     { key = "Fader",       cat = "interface", label = "Fader",               desc = "Hides the default UI while you explore; each part comes back in combat, on hover, or while you hold Alt." },
     { key = "HUD",         cat = "interface", label = "HUD",                 desc = "Slim health, energy and combo bars under your character, with Slice and Dice and poison timers.", requires = { "Fader" }, setting = "hud.enabled" },
+    { key = "Controller",  cat = "interface", label = "Controller",          desc = "Play with a gamepad: a Final Fantasy XI-style interface (hold L2 or R2 for macros, menus with a pointing hand) comes up when you touch the pad, and steps aside when you use the keyboard or mouse. In a fight the swap waits until it's over.", setting = "controller.enabled" },
     { key = "PortraitFX",  cat = "interface", label = "Portrait effects",    desc = "Your class's effect around the portraits on Blizzard's player and target frames; smoke ribbons in stealth, a red glow in combat.", requires = { "SpellFX" } },
     { key = "Cursor",      cat = "interface", label = "Cursor",              desc = "Tooltips follow the mouse, and things you can click in the world sparkle under it." },
     { key = "Toasts",      cat = "interface", label = "Loot pop-ups",        desc = "Loot and coins pop up beside your character instead of piling up in chat.", setting = "toasts.enabled" },

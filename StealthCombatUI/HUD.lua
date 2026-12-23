@@ -296,12 +296,12 @@ end)
 ns.AddFadeStep(function(elapsed, ctx)
     local db = ns.db.hud
     local goal = 0
-    if db.enabled then
+    if db.enabled and not ns.padUp then
         goal = math.max(ctx.barsAlpha or 0, stealthed and 0.85 or 0)
         if moving then goal = 1 end
     end
     ns.ApplyAlpha(hud, goal)
-    SetDragReady(db.enabled and (moving or ctx.peek) and true or false)
+    SetDragReady(db.enabled and not ns.padUp and (moving or ctx.peek) and true or false)
 
     local vGoal = (db.vignette and stealthed) and 1 or 0
     local cur = vignette:GetAlpha()

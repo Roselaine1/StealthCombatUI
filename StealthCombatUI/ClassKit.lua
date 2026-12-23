@@ -464,7 +464,7 @@ end
 local function Refresh()
     if not ns.db or InCombatLockdown() then return end
     if next(armed) or barDriven then Disarm() end
-    if not ns.db.kit.enabled then
+    if not ns.db.kit.enabled or ns.padUp then
         if bar then bar:Hide() end
         return
     end
@@ -558,7 +558,7 @@ end
 -- buttons can change): each tool's combat form gets a button, works in combat, and a state
 -- driver lets the game show it when its macro conditions say so.
 local function Arm()
-    if InCombatLockdown() or not ns.db or not ns.db.kit.enabled or not RegisterStateDriver then return end
+    if InCombatLockdown() or not ns.db or not ns.db.kit.enabled or ns.padUp or not RegisterStateDriver then return end
     local forms, now = {}, GetTime()
     for _, tool in ipairs(tools) do
         if tool.combat and ForMe(tool) and (snoozed[tool.key] or 0) < now then
